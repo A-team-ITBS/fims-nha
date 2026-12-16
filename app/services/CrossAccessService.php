@@ -35,12 +35,109 @@ class CrossAccessService
     private string $tablePools    = 'fims.cash_pools';
     private string $tableBank     = 'fims.bank_accounts';
     private string $tableCashPos  = 'fims.cash_position';
+    private string $tableDv       = 'fims.disbursement_vouchers';
 
     /** The transfer_type values this module's Cash Movements tab lists/stats. */
     private const MOVEMENT_TYPES = ['CROSS_ACCESS', 'INTER_ACCOUNT', 'POOL_MOVEMENT', 'REVERSION'];
 
     /** Of those, the three TREASURY's own summary cards cover (Reversion has no card — it's a plain filter option). */
     private const STAT_TYPES = ['CROSS_ACCESS', 'INTER_ACCOUNT', 'POOL_MOVEMENT'];
+
+    // Movement/Pool Requests scoping: Treasury (rc_id '014') is the approver — it reviews
+    // everyone's queue, so it's never restricted. Everyone else (FMD and any other requester)
+    // only sees requests THEY submitted (requested_by = them), same split as "Treasury approves;
+    // FMD requests and uploads" — OR, for a true Regional account (rc_id tagged directly on
+    // fims.bank_accounts, e.g. R01-R11), requests that touch THEIR OWN account even if someone
+    // else in that region submitted it. (FMD/Accounting/GSD/Treasury share untagged Main Office
+    // bank accounts — bank_accounts.rc_id is NULL for all of them — so requested_by is the only
+    // signal that works for a Department-level requester like FMD; the OR covers both cases.)
+    private const RC_TREASURY = '014'; // Treasury Department
+    private const RC_FMD      = '013'; // Financial Management Department
+
+    private function isTreasuryUser(int $userId): bool
+    {
+        if ($userId <= 0) {
+            return false;
+        }
+        try {
+            return GlobalService::getUserRcId($userId) === self::RC_TREASURY;
+        } catch (\Exception $e) {
+            return false;
+        }
+    }
+
+    // uac.users.user_level_id = '-1' is the built-in "System Administrator" level (see
+    // uac.user_levels — "bypasses all permission checks") — a Super Admin should see
+    // everything on this page regardless of their own rc_id, same as Treasury for the data
+    // scope, but ALSO still get both sides of the request workflow's buttons (Request/Upload
+    // AND Approve/Reject/Generate), unlike Treasury which never requests.
+    private function isSuperAdmin(int $userId): bool
+    {
+        if ($userId <= 0) {
+            return false;
+        }
+
+        return (string) App\ExecuteScalar('SELECT user_level_id FROM uac.users WHERE user_id = ' . $userId, 'DB') === '-1';
+    }
+
+    /** Bypasses the requested_by/account restriction entirely — Treasury (approves everyone's
+     *  queue) or a Super Admin (sees everything, period). */
+    private function seesAllRequests(int $userId): bool
+    {
+        return $this->isTreasuryUser($userId) || $this->isSuperAdmin($userId);
+    }
+
+    private function currentUserRcId(int $userId): ?string
+    {
+        if ($userId <= 0) {
+            return null;
+        }
+        try {
+            return GlobalService::getUserRcId($userId);
+        } catch (\Exception $e) {
+            return null;
+        }
+    }
+
+    /** "requested_by = me" alone means every other FMD officer sees nothing but their OWN
+     *  individual submissions — on a shared department queue that's the actual bug behind
+     *  "nothing shows on all FMD accounts": the 5 test requests in this DB were submitted by
+     *  treasury_officer/superadmin, not by the specific FMD user_id being tested, so a strict
+     *  per-user match hides even same-department requests. Broadened to "requested by anyone in
+     *  MY OWN rc_id" (department) — any FMD officer sees every other FMD officer's requests, not
+     *  just their own — via requested_by joined back to uac.users.rc_id, since the request row
+     *  itself has no rc_id column of its own. */
+    private function requesterDeptFilter(string $alias, string $rcId): string
+    {
+        return "EXISTS (SELECT 1 FROM uac.users ru WHERE ru.user_id = {$alias}.requested_by AND ru.rc_id = {$this->str($rcId)})";
+    }
+
+    /** Feeds the page's own UI gating (ca.canRequest/ca.canApprove) — same rule
+     *  getMovementRequests()/getPoolRequests() already enforce server-side on the data; this just
+     *  lets the frontend hide Treasury-only buttons (Approve/Reject/Generate FTLA) from FMD and
+     *  FMD-only buttons (Request Movement/Request New Pool/Upload Document) from Treasury,
+     *  instead of showing controls that would just fail server-side anyway. A Super Admin gets
+     *  both — "show all" — rather than being treated as Treasury-only. */
+    public function getCurrentUserScope(int $userId): array
+    {
+        $isTreasury = $this->isTreasuryUser($userId);
+        $isSuperAdmin = $this->isSuperAdmin($userId);
+
+        return ['success' => true, 'data' => [
+            'can_request' => !$isTreasury || $isSuperAdmin,
+            'can_approve' => $isTreasury || $isSuperAdmin,
+        ]];
+    }
+
+    /** member_accounts (jsonb array of {bank_account_id,...}) EXISTS-match against $rcId. */
+    private function poolMemberRcFilter(string $alias, string $rcId): string
+    {
+        return "EXISTS (
+            SELECT 1 FROM jsonb_array_elements({$alias}.member_accounts) m
+            JOIN {$this->tableBank} mba ON mba.bank_account_id = (m->>'bank_account_id')::int
+            WHERE mba.rc_id = {$this->str($rcId)}
+        )";
+    }
 
     // ── small SQL helpers (same shape as FtlaService's) ──
 
@@ -142,17 +239,38 @@ class CrossAccessService
 
     // ══════════════════════════════════════════════════════
     // REVERSION MONITORING — is_temporary CROSS_ACCESS/INTER_ACCOUNT transfers that still need
-    // a REVERSION movement sent back. "Reversed" is determined by a REAL link (fims.fund_
-    // transfers.reverses_transfer_id — "02 - alter_table/90"), not by guessing from matching
-    // accounts/amounts/dates (same reasoning as the Collections duplicate-detection fix).
+    // a REVERSION movement sent back. A reversion can be paid back in installments — several
+    // REVERSION-type fund_transfers rows can each reverses_transfer_id the SAME original one
+    // ("02 - alter_table/90") — so how much has come back is the SUM of all of them, not just
+    // whether any exist. reversion_status (OUTSTANDING/PARTIALLY_REVERTED/REVERTED) is that sum
+    // compared against the original transfer_amount; Urgency (OVERDUE/DUE_SOON/ON_TRACK) is a
+    // separate dimension — the remaining balance is still due by the same date regardless of how
+    // much has already come back, so it keeps applying through PARTIALLY_REVERTED too, only
+    // dropping away once REVERTED. Both FMD and Treasury see the exact same numbers here — this
+    // query has no requested_by-style filter, same as the rest of Reversion Monitoring.
     // ══════════════════════════════════════════════════════
 
     private const REVERSION_DUE_SOON_DAYS = 7;
 
-    /** 'OVERDUE' | 'DUE_SOON' | 'ON_TRACK' | 'NO_DUE_DATE' | 'REVERSED' for one row from the query both methods below share. */
+    /** 'OUTSTANDING' | 'PARTIALLY_REVERTED' | 'REVERTED' from how much of transfer_amount the
+     *  summed reverted_amount (reversionMonitoringSql()'s own subquery) actually covers. */
+    private function reversionStatus(array $row): string
+    {
+        $reverted = round((float) ($row['reverted_amount'] ?? 0), 2);
+        $total    = round((float) $row['transfer_amount'], 2);
+        if ($reverted <= 0) {
+            return 'OUTSTANDING';
+        }
+
+        return $reverted >= $total ? 'REVERTED' : 'PARTIALLY_REVERTED';
+    }
+
+    /** 'OVERDUE' | 'DUE_SOON' | 'ON_TRACK' | 'NO_DUE_DATE' | 'REVERSED' (fully REVERTED — same
+     *  label FMD/Treasury already saw before installments existed, kept so existing filters/
+     *  badges don't need their own migration) for one row from the query both methods share. */
     private function reversionUrgency(array $row): string
     {
-        if (!empty($row['reversed_by_id'])) {
+        if ($this->reversionStatus($row) === 'REVERTED') {
             return 'REVERSED';
         }
         if (empty($row['repayment_due_date'])) {
@@ -173,31 +291,49 @@ class CrossAccessService
                         ft.repayment_due_date, ft.purpose, ft.from_bank_account_id, ft.to_bank_account_id,
                         fb.account_name AS from_account_name, fb.bank_name AS from_bank_name,
                         tb.account_name AS to_account_name, tb.bank_name AS to_bank_name,
-                        rev.fund_transfer_id AS reversed_by_id, rev.ftla_number AS reversed_by_ftla_number
+                        COALESCE(rev.reverted_amount, 0) AS reverted_amount,
+                        rev.reversed_by_ftla_numbers
                  FROM {$this->tableFt} ft
                  LEFT JOIN {$this->tableBank} fb ON fb.bank_account_id = ft.from_bank_account_id
                  LEFT JOIN {$this->tableBank} tb ON tb.bank_account_id = ft.to_bank_account_id
-                 LEFT JOIN {$this->tableFt} rev ON rev.reverses_transfer_id = ft.fund_transfer_id AND rev.status <> 'CANCELLED'
+                 LEFT JOIN LATERAL (
+                     SELECT SUM(r.transfer_amount) AS reverted_amount,
+                            STRING_AGG(r.ftla_number, ', ' ORDER BY r.transfer_date) AS reversed_by_ftla_numbers
+                       FROM {$this->tableFt} r
+                      WHERE r.reverses_transfer_id = ft.fund_transfer_id AND r.status <> 'CANCELLED'
+                 ) rev ON TRUE
                  WHERE ft.is_temporary = TRUE
                    AND ft.transfer_type IN ('CROSS_ACCESS', 'INTER_ACCOUNT')
                    AND ft.status <> 'CANCELLED'";
     }
 
-    /** "Needs Reversion" stat card: counts/amounts of OVERDUE + DUE_SOON (REVERSED/ON_TRACK/NO_DUE_DATE excluded). */
+    /** Adds reversion_status and remaining_amount (transfer_amount - reverted_amount, floored at
+     *  0) to a row already carrying reverted_amount from reversionMonitoringSql(). */
+    private function withReversionStatus(array $row): array
+    {
+        $row['reversion_status'] = $this->reversionStatus($row);
+        $row['remaining_amount'] = max(0.0, round((float) $row['transfer_amount'] - (float) ($row['reverted_amount'] ?? 0), 2));
+
+        return $row;
+    }
+
+    /** "Needs Reversion" stat card: counts/REMAINING amounts of OVERDUE + DUE_SOON (REVERTED/
+     *  ON_TRACK/NO_DUE_DATE excluded) — a partially-reverted transfer only counts what's still
+     *  actually outstanding, not its original full amount. */
     public function getReversionStats(): array
     {
         try {
-            $rows = App\ExecuteRowsAssociative($this->reversionMonitoringSql(), 'DB') ?: [];
+            $rows = array_map([$this, 'withReversionStatus'], App\ExecuteRowsAssociative($this->reversionMonitoringSql(), 'DB') ?: []);
             $overdue = ['count' => 0, 'amount' => 0.0];
             $dueSoon = ['count' => 0, 'amount' => 0.0];
             foreach ($rows as $r) {
                 $urgency = $this->reversionUrgency($r);
                 if ($urgency === 'OVERDUE') {
                     $overdue['count']++;
-                    $overdue['amount'] += (float) $r['transfer_amount'];
+                    $overdue['amount'] += (float) $r['remaining_amount'];
                 } elseif ($urgency === 'DUE_SOON') {
                     $dueSoon['count']++;
-                    $dueSoon['amount'] += (float) $r['transfer_amount'];
+                    $dueSoon['amount'] += (float) $r['remaining_amount'];
                 }
             }
 
@@ -213,14 +349,17 @@ class CrossAccessService
         }
     }
 
-    /** $params['urgency']: OVERDUE | DUE_SOON | ON_TRACK | NO_DUE_DATE | REVERSED | '' (all). */
+    /** $params['urgency']: OVERDUE | DUE_SOON | ON_TRACK | NO_DUE_DATE | REVERSED | '' (all).
+     *  $params['reversion_status']: OUTSTANDING | PARTIALLY_REVERTED | REVERTED | '' (all) — a
+     *  second, independent filter dimension (see this section's own docblock on why the two
+     *  don't collapse into one enum). */
     public function getReversionMonitoring(array $params): array
     {
         try {
-            $rows = App\ExecuteRowsAssociative(
+            $rows = array_map([$this, 'withReversionStatus'], App\ExecuteRowsAssociative(
                 $this->reversionMonitoringSql() . ' ORDER BY ft.repayment_due_date ASC NULLS LAST, ft.transfer_date ASC',
                 'DB'
-            ) ?: [];
+            ) ?: []);
             foreach ($rows as &$r) {
                 $r['urgency'] = $this->reversionUrgency($r);
             }
@@ -229,6 +368,10 @@ class CrossAccessService
             $urgencyFilter = strtoupper(trim((string) ($params['urgency'] ?? '')));
             if ($urgencyFilter !== '') {
                 $rows = array_values(array_filter($rows, fn ($r) => $r['urgency'] === $urgencyFilter));
+            }
+            $statusFilter = strtoupper(trim((string) ($params['reversion_status'] ?? '')));
+            if ($statusFilter !== '') {
+                $rows = array_values(array_filter($rows, fn ($r) => $r['reversion_status'] === $statusFilter));
             }
 
             $page  = max(1, (int) ($params['page'] ?? 1));
@@ -245,14 +388,17 @@ class CrossAccessService
     }
 
     /**
-     * Outstanding (not yet reversed) temporary transfers — feeds the "Reverses Transfer" picker
-     * shown when Transfer Type = REVERSION in the Cash Movements modal.
+     * Temporary transfers not yet FULLY reverted (OUTSTANDING or PARTIALLY_REVERTED) — feeds the
+     * "Reverses Transfer" picker shown when Transfer Type = REVERSION in the Cash Movements
+     * modal. remaining_amount (not the original transfer_amount) is what a new installment
+     * against one of these should default to — see this page's own loadOutstandingTemporary
+     * Transfers()/JS, which reads remaining_amount for its amount auto-fill.
      */
     public function getOutstandingTemporaryTransfers(): array
     {
         try {
-            $rows = App\ExecuteRowsAssociative($this->reversionMonitoringSql(), 'DB') ?: [];
-            $rows = array_values(array_filter($rows, fn ($r) => empty($r['reversed_by_id'])));
+            $rows = array_map([$this, 'withReversionStatus'], App\ExecuteRowsAssociative($this->reversionMonitoringSql(), 'DB') ?: []);
+            $rows = array_values(array_filter($rows, fn ($r) => $r['reversion_status'] !== 'REVERTED'));
 
             return ['success' => true, 'data' => $rows];
         } catch (\Exception $e) {
@@ -584,7 +730,7 @@ class CrossAccessService
     private string $tableMovementRequests = 'fims.cross_access_requests';
     private string $tablePoolRequests     = 'fims.cash_pool_requests';
 
-    public function getMovementRequests(array $params): array
+    public function getMovementRequests(array $params, int $userId = 0): array
     {
         try {
             $where = ['1=1'];
@@ -594,28 +740,157 @@ class CrossAccessService
             if (!empty($params['transfer_type'])) {
                 $where[] = 'r.transfer_type = ' . $this->str(strtoupper((string) $params['transfer_type']));
             }
+            if (!$this->seesAllRequests($userId)) {
+                $rcId = $this->currentUserRcId($userId);
+                $cond = "r.requested_by = {$userId}";
+                if ($rcId !== null) {
+                    $cond = "({$cond} OR " . $this->requesterDeptFilter('r', $rcId) . " OR fb.rc_id = {$this->str($rcId)} OR tb.rc_id = {$this->str($rcId)})";
+                }
+                $where[] = $cond;
+            }
             $whereSql = implode(' AND ', $where);
 
             $page  = max(1, (int) ($params['page'] ?? 1));
             $limit = max(1, (int) ($params['page_size'] ?? 15));
-            $total = (int) App\ExecuteScalar("SELECT COUNT(*) FROM {$this->tableMovementRequests} r WHERE {$whereSql}", 'DB');
-            $rows  = App\ExecuteRowsAssociative(
-                "SELECT r.*, fb.account_name AS from_account_name, fb.bank_name AS from_bank_name,
-                        tb.account_name AS to_account_name, tb.bank_name AS to_bank_name
-                 FROM {$this->tableMovementRequests} r
+            $joinSql = "FROM {$this->tableMovementRequests} r
                  LEFT JOIN {$this->tableBank} fb ON fb.bank_account_id = r.from_bank_account_id
                  LEFT JOIN {$this->tableBank} tb ON tb.bank_account_id = r.to_bank_account_id
-                 WHERE {$whereSql}
+                 LEFT JOIN uac.users ru ON ru.user_id = r.requested_by
+                 LEFT JOIN fims.disbursement_vouchers dv ON dv.dv_id = r.dv_id
+                 WHERE {$whereSql}";
+            $total = (int) App\ExecuteScalar("SELECT COUNT(*) {$joinSql}", 'DB');
+            $rows  = App\ExecuteRowsAssociative(
+                "SELECT r.*, fb.account_name AS from_account_name, fb.bank_name AS from_bank_name,
+                        tb.account_name AS to_account_name, tb.bank_name AS to_bank_name,
+                        NULLIF(TRIM(CONCAT(ru.first_name, ' ', ru.last_name)), '') AS requested_by_name,
+                        dv.dv_no AS dv_no
+                 {$joinSql}
                  ORDER BY r.status = 'PENDING' DESC, r.requested_at DESC
                  LIMIT {$limit} OFFSET " . (($page - 1) * $limit),
                 'DB'
             ) ?: [];
 
-            return ['success' => true, 'data' => $rows, 'total' => $total];
+            return ['success' => true, 'data' => $this->withSupportingDocumentViewUrls($rows), 'total' => $total];
         } catch (\Exception $e) {
             App\LogError('CrossAccessService::getMovementRequests ' . $e->getMessage());
 
             return ['success' => false, 'message' => 'Failed to load Movement Requests.'];
+        }
+    }
+
+    /** DVs for the Movement Request form's "Linked DV" picker — a plain bounded list (most recent
+     *  first), same "scoped select, no live search" convention as check-processing.php's own
+     *  #prepDvSelect (CheckProcessingService::getDvsForPrep()); unlike that one this isn't limited
+     *  to FOR_TREASURY DVs — a movement can reference a DV at any stage. */
+    public function getDvsForLinking(): array
+    {
+        try {
+            $rows = App\ExecuteRowsAssociative(
+                "SELECT dv_id, dv_no, claimant_name, net_amount FROM {$this->tableDv}
+                 ORDER BY dv_date DESC NULLS LAST, dv_id DESC LIMIT 200",
+                'DB'
+            ) ?: [];
+
+            return ['success' => true, 'data' => $rows];
+        } catch (\Exception $e) {
+            App\LogError('CrossAccessService::getDvsForLinking ' . $e->getMessage());
+
+            return ['success' => false, 'message' => 'Failed to load Disbursement Vouchers.'];
+        }
+    }
+
+    // supporting_document_url stores a stable reference — the object-storage key POST
+    // /upload/file returns (see uploadMovementDocument()) — never a browsable URL by itself (an
+    // object key isn't public, and a presigned view URL expires after an hour, so one can't just
+    // be stored once and reused). Each read resolves a fresh supporting_document_view_url via
+    // FileUploadServices::viewUrlFor(), same "resolve on read" precedent as Collections' own
+    // withDepositSlipViewUrls()/FTLA's _resolveAttachmentUrls() — the page's own "Document ↗"
+    // link must use THIS field, not the raw stored key (that 404s as a bare storage path).
+    private function withSupportingDocumentViewUrls(array $rows): array
+    {
+        if (!$rows) {
+            return $rows;
+        }
+        $fileUploads = new FileUploadServices();
+
+        return array_map(static function (array $row) use ($fileUploads) {
+            $row['supporting_document_view_url'] = $fileUploads->viewUrlFor($row['supporting_document_url'] ?? null);
+
+            return $row;
+        }, $rows);
+    }
+
+    /** Treasury asking FMD to submit a Movement Request — e.g. Treasury notices an account running
+     *  low and wants FMD to request the Cross Access to cover it, rather than waiting for FMD to
+     *  notice on its own. Just a notification (NotificationService::toRc() fans it out to every
+     *  active FMD user); it doesn't create or pre-fill anything — FMD still opens Request Movement
+     *  itself from the link. */
+    public function notifyFmd(array $body, int $userId): array
+    {
+        $message = trim((string) ($body['message'] ?? ''));
+        if ($message === '') {
+            return ['success' => false, 'message' => 'A message for FMD is required.'];
+        }
+        $dvId       = (int) ($body['dv_id'] ?? 0);
+        $transferId = (int) ($body['transfer_id'] ?? 0);
+
+        try {
+            $senderName = trim((string) (App\ExecuteScalar(
+                "SELECT TRIM(CONCAT(first_name, ' ', last_name)) FROM uac.users WHERE user_id = {$userId}",
+                'DB'
+            ) ?: ''));
+            $path = 'CrossAccessAndReversionPage';
+            try {
+                $link = (string) App\GetUrl($path);
+            } catch (\Throwable $e) {
+                $link = $path;
+            }
+            $link = '/' . ltrim($link, '/');
+
+            // Picking a DV (header button) or a transfer (a Needs Reversion row's own "Notify for
+            // Reversion") is optional — it just tells FMD WHAT needs the request (and pre-links it
+            // on FMD's Request Movement form via the link's dv_id/reverses, see this page's own
+            // DOMContentLoaded handler), rather than leaving FMD to figure that out from the
+            // free-text message alone. At most one of these is ever set, driven by which modal
+            // state (ca_notifyContext) the frontend was in when it sent.
+            $extraLine = '';
+            $subject   = 'Treasury requests a Cross Access movement';
+            if ($dvId > 0) {
+                $dv = App\ExecuteRow(
+                    "SELECT dv_no, claimant_name, net_amount FROM {$this->tableDv} WHERE dv_id = {$dvId}",
+                    'DB'
+                );
+                if ($dv) {
+                    $extraLine = " DV {$dv['dv_no']} ({$dv['claimant_name']}, ₱" . number_format((float) $dv['net_amount'], 2) . ') needs it.';
+                    $link .= (str_contains($link, '?') ? '&' : '?') . 'dv_id=' . $dvId;
+                }
+            } elseif ($transferId > 0) {
+                $transfer = App\ExecuteRow(
+                    "SELECT ftla_number, transfer_amount, repayment_due_date FROM {$this->tableFt} WHERE fund_transfer_id = {$transferId}",
+                    'DB'
+                );
+                if ($transfer) {
+                    $due = $transfer['repayment_due_date'] ? substr((string) $transfer['repayment_due_date'], 0, 10) : '—';
+                    $extraLine = " {$transfer['ftla_number']} (₱" . number_format((float) $transfer['transfer_amount'], 2) . ", due {$due}) needs a Reversion.";
+                    $link      .= (str_contains($link, '?') ? '&' : '?') . 'reverses=' . $transferId;
+                    $subject   = 'Treasury requests a Reversion';
+                }
+            }
+
+            $body = $message . $extraLine . ($senderName !== '' ? " — {$senderName}, Treasury" : '');
+            $count   = NotificationService::toRc(self::RC_FMD, $subject, $body, $link, [
+                'sender_id' => $userId ?: null,
+            ]);
+
+            if ($count === 0) {
+                return ['success' => false, 'message' => 'No active FMD users were found to notify.'];
+            }
+
+            return ['success' => true, 'message' => "Notified {$count} FMD user(s)."];
+        } catch (\Exception $e) {
+            App\LogError('CrossAccessService::notifyFmd ' . $e->getMessage());
+
+            return ['success' => false, 'message' => 'Failed to notify FMD.'];
         }
     }
 
@@ -638,30 +913,63 @@ class CrossAccessService
         if ($purpose === '') {
             return ['success' => false, 'message' => 'Purpose is required.'];
         }
-        $justification = trim((string) ($body['justification'] ?? ''));
-        if ($justification === '') {
-            return ['success' => false, 'message' => 'A justification for this request is required.'];
-        }
         $reversesId = (int) ($body['reverses_transfer_id'] ?? 0);
         if ($transferType === 'REVERSION' && $reversesId <= 0) {
             return ['success' => false, 'message' => 'Select which outstanding transfer this Reversion reverses.'];
+        }
+        $dvId = (int) ($body['dv_id'] ?? 0);
+        // Due Date is required for CROSS_ACCESS/INTER_ACCOUNT — those are therefore always
+        // temporary/repayable transfers (tracked by Reversion Monitoring). A REVERSION has no due
+        // date of its own: it IS the repayment of an earlier temporary transfer, so it's never
+        // itself temporary.
+        $dueDate = trim((string) ($body['repayment_due_date'] ?? ''));
+        if ($transferType !== 'REVERSION' && $dueDate === '') {
+            return ['success' => false, 'message' => 'Due Date is required.'];
+        }
+        $isTemporary = $transferType !== 'REVERSION';
+        $reversionSource = $transferType === 'REVERSION' ? trim((string) ($body['expected_reversion_source'] ?? '')) : '';
+
+        // Additional From Accounts (CROSS_ACCESS only — the merged-in Cash Pooling capability):
+        // each an extra From account/amount pair swept into the same To account as the primary
+        // leg, replacing what used to require defining a whole separate Cash Pool first.
+        $extraLegs = [];
+        if ($transferType === 'CROSS_ACCESS' && is_array($body['additional_from_legs'] ?? null)) {
+            foreach ($body['additional_from_legs'] as $leg) {
+                $legAccountId = (int) ($leg['bank_account_id'] ?? 0);
+                $legAmount    = $leg['amount'] ?? null;
+                if ($legAccountId <= 0 || !is_numeric($legAmount) || (float) $legAmount <= 0) {
+                    continue;
+                }
+                if ($legAccountId === $fromId || $legAccountId === $toId) {
+                    return ['success' => false, 'message' => 'An Additional From Account can\'t be the same as the primary From Account or the To Account.'];
+                }
+                $extraLegs[] = ['bank_account_id' => $legAccountId, 'amount' => round((float) $legAmount, 2)];
+            }
         }
 
         try {
             $row = App\ExecuteRow(
                 "INSERT INTO {$this->tableMovementRequests}
                     (transfer_type, from_bank_account_id, to_bank_account_id, transfer_date,
-                     transfer_amount, purpose, justification, reverses_transfer_id, status, requested_by, requested_at)
+                     transfer_amount, purpose, reverses_transfer_id, is_temporary,
+                     repayment_due_date, dv_id, expected_reversion_source, additional_from_legs,
+                     status, requested_by, requested_at)
                  VALUES (
                     {$this->str($transferType)}, {$this->intOrNull($fromId ?: null)}, {$toId},
                     {$this->dateOrNull($body['transfer_date'] ?? null)}, {$this->decimal($amount)},
-                    {$this->str($purpose)}, {$this->str($justification)}, {$this->intOrNull($reversesId ?: null)},
+                    {$this->str($purpose)}, {$this->intOrNull($reversesId ?: null)},
+                    " . ($isTemporary ? 'TRUE' : 'FALSE') . ', ' . $this->dateOrNull($isTemporary ? $dueDate : null) . ",
+                    {$this->intOrNull($dvId ?: null)}, {$this->str($reversionSource)}, {$this->str(json_encode($extraLegs))}::jsonb,
                     'PENDING', {$userId}, CURRENT_TIMESTAMP
                  ) RETURNING request_id",
                 'DB'
             );
 
-            return ['success' => true, 'message' => 'Movement Request submitted for approval.', 'data' => ['request_id' => (int) $row['request_id']], 'httpCode' => 201];
+            $year = date('Y');
+            $requestNumber = 'MR-' . $year . '-' . str_pad((string) $row['request_id'], 5, '0', STR_PAD_LEFT);
+
+            return ['success' => true, 'message' => "Movement Request {$requestNumber} submitted for approval.",
+                'data' => ['request_id' => (int) $row['request_id'], 'request_number' => $requestNumber], 'httpCode' => 201];
         } catch (\Exception $e) {
             App\LogError('CrossAccessService::requestMovement ' . $e->getMessage());
 
@@ -669,14 +977,80 @@ class CrossAccessService
         }
     }
 
+    // Approve -> Upload Document -> Generate (see migration "97 - cross_access_requests_add_
+    // document_upload_stage.sql"): FMD requests -> Treasury approves (this method — just a
+    // review decision, no FTLA yet) -> FMD uploads the approved supporting document
+    // (uploadMovementDocument()), which now auto-chains straight into generateMovementFtla() —
+    // Treasury no longer has to come back and click a separate "Generate FTLA" button once the
+    // document is attached. generateMovementFtla() itself is kept as a standalone method/endpoint
+    // purely as a manual retry path for the rare case the auto-chain's FtlaService::create() call
+    // fails right after upload (document attached, DOCUMENT_UPLOADED, but no FTLA yet).
     public function approveMovementRequest(int $id, int $userId): array
     {
-        $req = App\ExecuteRow("SELECT * FROM {$this->tableMovementRequests} WHERE request_id = {$id}", 'DB');
+        $req = App\ExecuteRow("SELECT request_id, status FROM {$this->tableMovementRequests} WHERE request_id = {$id}", 'DB');
         if (!$req) {
             return ['success' => false, 'message' => "Movement Request #{$id} not found.", 'httpCode' => 404];
         }
         if ($req['status'] !== 'PENDING') {
             return ['success' => false, 'message' => "Movement Request #{$id} is already {$req['status']}."];
+        }
+
+        App\Execute(
+            "UPDATE {$this->tableMovementRequests} SET
+                status = 'APPROVED', reviewed_by = {$userId}, reviewed_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
+             WHERE request_id = {$id}",
+            'DB'
+        );
+
+        return ['success' => true, 'message' => "Movement Request #{$id} approved — awaiting the approved supporting document before the FTLA can be generated."];
+    }
+
+    /** FMD's step after Treasury's approval — attaches the approved supporting document (already
+     *  uploaded via the shared /api/upload/file endpoint, same as Collections' deposit slip),
+     *  then immediately generates the FTLA — no separate Treasury click needed. */
+    public function uploadMovementDocument(int $id, string $documentUrl, int $userId): array
+    {
+        $req = App\ExecuteRow("SELECT request_id, status FROM {$this->tableMovementRequests} WHERE request_id = {$id}", 'DB');
+        if (!$req) {
+            return ['success' => false, 'message' => "Movement Request #{$id} not found.", 'httpCode' => 404];
+        }
+        if ($req['status'] !== 'APPROVED') {
+            return ['success' => false, 'message' => "Movement Request #{$id} must be Approved before a supporting document can be uploaded (currently {$req['status']})."];
+        }
+        if ($documentUrl === '') {
+            return ['success' => false, 'message' => 'A supporting document is required.'];
+        }
+
+        App\Execute(
+            "UPDATE {$this->tableMovementRequests} SET
+                status = 'DOCUMENT_UPLOADED', supporting_document_url = {$this->str($documentUrl)},
+                document_uploaded_by = {$userId}, document_uploaded_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
+             WHERE request_id = {$id}",
+            'DB'
+        );
+
+        // Auto-chain straight into FTLA generation — see this method's own docblock. If this
+        // leg fails (e.g. FtlaService::create() rejects it), the document is still attached and
+        // status stays DOCUMENT_UPLOADED for a manual retry via generateMovementFtla()/"Generate
+        // FTLA", so nothing is lost — just report the upload succeeded but generation didn't.
+        $generated = $this->generateMovementFtla($id, $userId);
+        if (!($generated['success'] ?? false)) {
+            return ['success' => true, 'message' => "Supporting document uploaded for Movement Request #{$id}, but FTLA generation failed: " . ($generated['message'] ?? 'unknown error') . ' You can retry generation once the issue is resolved.'];
+        }
+
+        return $generated;
+    }
+
+    /** Treasury's final step — the actual FtlaService::create() call this used to make
+     *  immediately on approval, now gated on the approved supporting document being on file. */
+    public function generateMovementFtla(int $id, int $userId): array
+    {
+        $req = App\ExecuteRow("SELECT * FROM {$this->tableMovementRequests} WHERE request_id = {$id}", 'DB');
+        if (!$req) {
+            return ['success' => false, 'message' => "Movement Request #{$id} not found.", 'httpCode' => 404];
+        }
+        if ($req['status'] !== 'DOCUMENT_UPLOADED') {
+            return ['success' => false, 'message' => "Movement Request #{$id} needs its approved supporting document uploaded before the FTLA can be generated (currently {$req['status']})."];
         }
 
         $ftla = new FtlaService();
@@ -688,6 +1062,8 @@ class CrossAccessService
             'transfer_amount'      => $req['transfer_amount'],
             'purpose'              => $req['purpose'],
             'reverses_transfer_id' => $req['reverses_transfer_id'],
+            'is_temporary'         => $req['is_temporary'],
+            'repayment_due_date'   => $req['repayment_due_date'],
             // Same convention as Cash Movements/Pool Movement's own direct-create path — always
             // DRAFT so it lands in FTLA Preparation for review before anyone submits it onward.
             'status'               => 'DRAFT',
@@ -696,15 +1072,50 @@ class CrossAccessService
             return $result;
         }
 
+        // Additional From Accounts (CROSS_ACCESS only — the merged-in Cash Pooling capability):
+        // one more fund_transfers row per extra leg, same To account/purpose/date, exactly how
+        // createPoolMovement() always generated one row per checked member account. A leg failing
+        // here doesn't undo the primary FTLA already created above — same "tolerate partial
+        // failure, report it" precedent that loop used.
+        $extraIds = [];
+        $extraErrors = [];
+        foreach (json_decode((string) ($req['additional_from_legs'] ?? '[]'), true) ?: [] as $leg) {
+            $legResult = $ftla->create([
+                'transfer_type'        => $req['transfer_type'],
+                'transfer_date'        => $req['transfer_date'] ?: date('Y-m-d'),
+                'from_bank_account_id' => $leg['bank_account_id'] ?? null,
+                'to_bank_account_id'   => $req['to_bank_account_id'],
+                'transfer_amount'      => $leg['amount'] ?? 0,
+                'purpose'              => $req['purpose'],
+                'is_temporary'         => $req['is_temporary'],
+                'repayment_due_date'   => $req['repayment_due_date'],
+                'status'               => 'DRAFT',
+            ], $userId);
+            if ($legResult['success'] ?? false) {
+                $extraIds[] = (int) ($legResult['data']['fund_transfer_id'] ?? 0);
+            } else {
+                $extraErrors[] = $legResult['message'] ?? 'unknown error';
+            }
+        }
+
         App\Execute(
             "UPDATE {$this->tableMovementRequests} SET
-                status = 'APPROVED', fund_transfer_id = " . (int) ($result['data']['fund_transfer_id'] ?? 0) . ",
-                reviewed_by = {$userId}, reviewed_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
+                status = 'GENERATED', fund_transfer_id = " . (int) ($result['data']['fund_transfer_id'] ?? 0) . ",
+                additional_fund_transfer_ids = " . ($extraIds ? "ARRAY[" . implode(',', $extraIds) . ']' : "'{}'") . ",
+                generated_by = {$userId}, generated_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
              WHERE request_id = {$id}",
             'DB'
         );
 
-        return ['success' => true, 'message' => 'Movement Request approved — FTLA ' . ($result['data']['ftla_number'] ?? '') . ' created.', 'data' => $result['data']];
+        $message = 'FTLA ' . ($result['data']['ftla_number'] ?? '') . ' generated for Movement Request #' . $id . '.';
+        if ($extraIds) {
+            $message .= ' ' . count($extraIds) . ' additional From Account FTLA(s) generated too.';
+        }
+        if ($extraErrors) {
+            $message .= ' ' . count($extraErrors) . ' additional From Account(s) failed: ' . implode('; ', $extraErrors);
+        }
+
+        return ['success' => true, 'message' => $message, 'data' => $result['data']];
     }
 
     public function rejectMovementRequest(int $id, array $body, int $userId): array
@@ -738,12 +1149,21 @@ class CrossAccessService
     // stored data. Editing an existing pool is untouched.
     // ══════════════════════════════════════════════════════
 
-    public function getPoolRequests(array $params): array
+    public function getPoolRequests(array $params, int $userId = 0): array
     {
         try {
             $where = ['1=1'];
             if (!empty($params['status'])) {
                 $where[] = 'status = ' . $this->str(strtoupper((string) $params['status']));
+            }
+            if (!$this->seesAllRequests($userId)) {
+                $rcId = $this->currentUserRcId($userId);
+                $cond = "requested_by = {$userId}";
+                if ($rcId !== null) {
+                    $cond = "({$cond} OR " . $this->requesterDeptFilter((string) $this->tablePoolRequests, $rcId)
+                        . ' OR ' . $this->poolMemberRcFilter((string) $this->tablePoolRequests, $rcId) . ')';
+                }
+                $where[] = $cond;
             }
             $whereSql = implode(' AND ', $where);
 

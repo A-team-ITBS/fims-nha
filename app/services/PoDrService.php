@@ -42,6 +42,12 @@ class PoDrService
     ];
 
     /**
+     * Supplies accounts (Inventory Held for Consumption: Office, Electrical, Janitorial, Medical / Dental / Laboratory Supplies, Construction Materials): also offered in the Account Code picker, after the property
+     * accounts. NOT in PRIORITY_ACCOUNTS: a supplies row never needs items (needsItems() / the form's AMP_ITEM_ACCOUNTS stay property-only).
+     */
+    private const SUPPLIES_ACCOUNTS = ['1-04-04-010-01', '1-04-04-010-02', '1-04-04-010-03', '1-04-04-070', '1-04-04-130'];   // + Medical, Dental and Laboratory Supplies, Construction Materials
+
+    /**
      * Does this account row need items? Only a row of ITEM_MIN_AMOUNT or more whose account is a property / equipment category
      * (PRIORITY_ACCOUNTS, or a sub-ledger of one, e.g. 1-06-05-020-01). Any other account — whatever the amount — has no item validation.
      */
@@ -576,13 +582,15 @@ class PoDrService
             // With nothing typed, ONLY the property / equipment accounts (PRIORITY_ACCOUNTS and their sub-ledgers) are offered; once the
             // user types, the whole chart of accounts is searched (the property accounts still come first).
             $prio = implode(',', array_map(fn($c) => $this->q($c), self::PRIORITY_ACCOUNTS));
+            $sup  = implode(',', array_map(fn($c) => $this->q($c), self::SUPPLIES_ACCOUNTS));      // offered too (after the property accounts)
             if (trim($search) === '' && !$all) {   // $all: every account is offered even with nothing typed (the pro-forma of the Property Records page)
-                $where .= " AND (c.account_code IN ({$prio}) OR p.account_code IN ({$prio}))";
+                $where .= " AND (c.account_code IN ({$prio}, {$sup}) OR p.account_code IN ({$prio}, {$sup}))";
             }
             $rows = App\ExecuteRows(
                 "SELECT account_code, account_title FROM (
                     SELECT DISTINCT ON (c.account_code) c.account_code, c.account_title,
-                           CASE WHEN c.account_code IN ({$prio}) OR p.account_code IN ({$prio}) THEN 0 ELSE 1 END AS prio
+                           CASE WHEN c.account_code IN ({$prio}) OR p.account_code IN ({$prio}) THEN 0
+                                WHEN c.account_code IN ({$sup}) OR p.account_code IN ({$sup}) THEN 1 ELSE 2 END AS prio
                       FROM fims.chart_of_accounts c
                       LEFT JOIN fims.chart_of_accounts p ON p.account_id = c.parent_account_id
                      WHERE {$where}
@@ -725,7 +733,7 @@ class PoDrService
     }
 
     /** One entry per PO number: { po_number, iar_number, …, receipts: [ … ] } (paginated). */
-    public function fetchAlls(int $page = 1, int $limit = 10, string $search = '', string $rcId = '', string $vendorId = '', string $dateFrom = '', string $dateTo = ''): array
+    public function fetchAlls(int $page = 1, int $limit = 10, string $search = '', string $rcId = '', string $vendorId = '', string $dateFrom = '', string $dateTo = '', string $accepted = ''): array
     {
         try {
             $where = '1=1';
@@ -761,6 +769,15 @@ class PoDrService
                 $where .= " AND EXISTS (SELECT 1 FROM fims.budget_allocation f WHERE {$rfa})";
             }
 
+            // the Inspected card (every delivery accepted — Actions → Delivery Acceptance) counts over the same search / filters, and its filter keeps only those
+            $inspected = (int) App\ExecuteScalar("SELECT COUNT(*) FROM {$this->h} i WHERE {$where} AND i.delivery_accepted IS TRUE", 'DB');
+            $open      = (int) App\ExecuteScalar("SELECT COUNT(*) FROM {$this->h} i WHERE {$where} AND i.delivery_accepted IS NOT TRUE", 'DB');   // the PO card: not delivery accepted yet
+            if ($accepted === '1') {
+                $where .= ' AND i.delivery_accepted IS TRUE';
+            } elseif ($accepted === '0') {
+                $where .= ' AND i.delivery_accepted IS NOT TRUE';
+            }
+
             $limit  = max(1, $limit);
             $page   = max(1, $page);
             $offset = ($page - 1) * $limit;
@@ -793,7 +810,7 @@ class PoDrService
             return [
                 'success'    => true,
                 'data'       => $data,
-                'summary'    => ['total_po_amount' => round($sumPo, 2), 'total_dr_amount' => round($sumDr, 2)],
+                'summary'    => ['total_po_amount' => round($sumPo, 2), 'total_dr_amount' => round($sumDr, 2), 'inspected' => $inspected, 'po' => $open],
                 'pagination' => [
                     'total'        => $total,
                     'per_page'     => $limit,
@@ -929,6 +946,9 @@ class PoDrService
             }
             if ($found) {
                 App\Execute("UPDATE {$this->h} SET line_transaction = " . $this->jsonSql($drs) . ' WHERE po_number = ' . $this->q($poNumber), 'DB');
+                // the reference number of the JEV (journal_entry_vouchers.doc_ref_no): the delivery receipt number it records, like the SWA number of an infrastructure record's JEV
+                // (Treasury / Collections JEVs do the same with their own source document); only an empty one is filled
+                App\Execute("UPDATE fims.journal_entry_vouchers SET doc_ref_no = " . $this->q(mb_substr($drNumber, 0, 50)) . " WHERE jev_id = " . (int) $jevId . " AND COALESCE(TRIM(doc_ref_no), '') = ''", 'DB');
             }
             App\Execute('COMMIT', 'DB');
 

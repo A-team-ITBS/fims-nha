@@ -6,7 +6,21 @@ use PHPMaker2024\FIMS\Service\InfraIarService;
 
 $InfraIarService = new InfraIarService();
 
+// Who is asking (Regional / District office, Accounting Department, administrator): the Infrastructure tab routes below show a Regional / District
+// user their own offices' projects only and keep the Accounting Department to the pro-forma JEV — InfraIarService::forUser(). It runs AFTER the JWT
+// middleware (it is added before it, so Slim runs it after) because it reads the user id that middleware sets.
+$infraUser = function (\Psr\Http\Message\ServerRequestInterface $request, \Psr\Http\Server\RequestHandlerInterface $handler) use ($InfraIarService) {
+    $InfraIarService->forUser((int) $request->getAttribute('user_id'));
+
+    return $handler->handle($request);
+};
+
 // IAR Module — Infrastructure tab (fims.statement_work_accomplishments). Account Code search: GET /po-dr/accounts?all=1&search=
+
+// What the page offers the logged-in user: { role, add, edit, proforma, status } — Regional / District office, Accounting Department, administrator (InfraIarService::capabilities())
+$app->get('/infra-iar/me', function ($request, $response, $args) use ($InfraIarService) {
+    return $response->withJson(['success' => true, 'data' => $InfraIarService->capabilities((int) $request->getAttribute('user_id'))]);
+})->add($jwtMiddleware);
 
 // List (paginated; ?search= on the IAR no., RFA no., project, location, program, contractor, work items)
 $app->get('/infra-iar/list', function ($request, $response, $args) use ($InfraIarService) {
@@ -18,23 +32,23 @@ $app->get('/infra-iar/list', function ($request, $response, $args) use ($InfraIa
         (string) ($params['search'] ?? ''),
         (string) ($params['rc_id'] ?? ''),        // filter: Regional Office/District Office
         (string) ($params['vendor_id'] ?? ''),    // filter: Contractor
-        (string) ($params['status'] ?? '')        // a card: ongoing | transfer | completed
+        (string) ($params['status'] ?? '')        // a card: ongoing | transfer | completed | pending_jev
     ));
-})->add($jwtMiddleware);
+})->add($infraUser)->add($jwtMiddleware);
 
 // Upload MOA/Transfer (Infrastructure tab → Actions): the Project Reference and the MOA / transfer documents.
 $app->get('/infra-iar/moa', function ($request, $response, $args) use ($InfraIarService) {
     $params = $request->getQueryParams();
 
     return $response->withJson($InfraIarService->moaRead((int) ($params['id'] ?? 0)));
-})->add($jwtMiddleware);
+})->add($infraUser)->add($jwtMiddleware);
 
 $app->post('/infra-iar/moa-save', function ($request, $response, $args) use ($InfraIarService) {
     $params = $request->getQueryParams();
     $result = $InfraIarService->moaSave((int) ($params['id'] ?? 0), $request->getParsedBody() ?: [], (int) $request->getAttribute('user_id'));
 
     return $response->withJson($result, $result['httpCode'] ?? ($result['success'] ? 200 : 400));
-})->add($jwtMiddleware);
+})->add($infraUser)->add($jwtMiddleware);
 
 // Edit the Project Reference (the Project Code of the lifecycle pages): body { reference_number }.
 $app->post('/infra-iar/reference-save', function ($request, $response, $args) use ($InfraIarService) {
@@ -43,7 +57,7 @@ $app->post('/infra-iar/reference-save', function ($request, $response, $args) us
     $result = $InfraIarService->referenceSave((int) ($params['id'] ?? 0), (string) ($body['reference_number'] ?? ''));
 
     return $response->withJson($result, $result['httpCode'] ?? ($result['success'] ? 200 : 400));
-})->add($jwtMiddleware);
+})->add($infraUser)->add($jwtMiddleware);
 
 // Merchandise Inventory → Ledger Card of a project (?id= the record): the project as transferred, the dispositions (awards recorded to the Sales Register) and the balance.
 $app->get('/infra-iar/ledger-card', function ($request, $response, $args) use ($InfraIarService) {
@@ -55,50 +69,57 @@ $app->get('/infra-iar/ledger-card', function ($request, $response, $args) use ($
 // The cards of the Infrastructure tab: { ongoing, for_transfer, completed } by physical accomplishment.
 $app->get('/infra-iar/summary', function ($request, $response, $args) use ($InfraIarService) {
     return $response->withJson($InfraIarService->infraSummary());
-})->add($jwtMiddleware);
+})->add($infraUser)->add($jwtMiddleware);
 
 // Values of the list's Regional Office/District Office and Contractor filter dropdowns
 $app->get('/infra-iar/filter-options', function ($request, $response, $args) use ($InfraIarService) {
     return $response->withJson($InfraIarService->filterOptions());
-})->add($jwtMiddleware);
+})->add($infraUser)->add($jwtMiddleware);
 
 // RFA picker: approved Infrastructure RFAs without a PO that have no IAR yet, with the project details to load
 $app->get('/infra-iar/rfas', function ($request, $response, $args) use ($InfraIarService) {
     $params = $request->getQueryParams();
 
     return $response->withJson($InfraIarService->searchRfas((string) ($params['search'] ?? '')));
-})->add($jwtMiddleware);
+})->add($infraUser)->add($jwtMiddleware);
 
 // Read one (?id=)
 $app->get('/infra-iar/read', function ($request, $response, $args) use ($InfraIarService) {
     $params = $request->getQueryParams();
     $result = $InfraIarService->fetchById((int) ($params['id'] ?? 0));
 
+    return $response->withJson($result, $result['httpCode'] ?? ($result['success'] ? 200 : 404));
+})->add($infraUser)->add($jwtMiddleware);
+
+// History of a record's details (?id=): the changes logged in the UAC audit trail (uac.audit_logs)
+$app->get('/infra-iar/history', function ($request, $response, $args) use ($InfraIarService) {
+    $result = $InfraIarService->history((int) ($request->getQueryParams()['id'] ?? 0));
+
     return $response->withJson($result, $result['success'] ? 200 : 404);
-})->add($jwtMiddleware);
+})->add($infraUser)->add($jwtMiddleware);
 
 // Add
 $app->post('/infra-iar/add', function ($request, $response, $args) use ($InfraIarService) {
     $result = $InfraIarService->create($request->getParsedBody() ?: [], (int) $request->getAttribute('user_id'));
 
-    return $response->withJson($result, $result['success'] ? 201 : 400);
-})->add($jwtMiddleware);
+    return $response->withJson($result, $result['httpCode'] ?? ($result['success'] ? 201 : 400));
+})->add($infraUser)->add($jwtMiddleware);
 
 // Update (?id=) — location, project cost, dates, contract duration and the Statement of Work items only
 $app->put('/infra-iar/update', function ($request, $response, $args) use ($InfraIarService) {
     $params = $request->getQueryParams();
     $result = $InfraIarService->update((int) ($params['id'] ?? 0), $request->getParsedBody() ?: [], (int) $request->getAttribute('user_id'));
 
-    return $response->withJson($result, $result['success'] ? 200 : 400);
-})->add($jwtMiddleware);
+    return $response->withJson($result, $result['httpCode'] ?? ($result['success'] ? 200 : 400));
+})->add($infraUser)->add($jwtMiddleware);
 
 // Add Accomplishment (?id=): one more Statement of Work item { description, cost, accomplishment_pct } without opening the whole edit
 $app->post('/infra-iar/add-accomplishment', function ($request, $response, $args) use ($InfraIarService) {
     $params = $request->getQueryParams();
     $result = $InfraIarService->addAccomplishment((int) ($params['id'] ?? 0), $request->getParsedBody() ?: [], (int) $request->getAttribute('user_id'));
 
-    return $response->withJson($result, $result['success'] ? 200 : 400);
-})->add($jwtMiddleware);
+    return $response->withJson($result, $result['httpCode'] ?? ($result['success'] ? 200 : 400));
+})->add($infraUser)->add($jwtMiddleware);
 
 // Pro-forma JEV (?id=): each account entry is a debit, the total is credited to the contractor's AP sub-ledger, else "Account Payable 1" (2-01-01-010-01)
 $app->get('/infra-iar/proforma', function ($request, $response, $args) use ($InfraIarService) {
@@ -106,7 +127,7 @@ $app->get('/infra-iar/proforma', function ($request, $response, $args) use ($Inf
     $result = $InfraIarService->proforma((int) ($params['id'] ?? 0));
 
     return $response->withJson($result, $result['success'] ? 200 : 404);
-})->add($jwtMiddleware);
+})->add($infraUser)->add($jwtMiddleware);
 
 // Submit the pro-forma as a Journal Entry Voucher — the same creation and auto-submit for approval as POST /po-dr/proforma-submit.
 // body: { id, jev_date, fiscal_yr, book_id, particulars?, lines[] }. The JEV is recorded on the infrastructure IAR (jev_id / jev_no);
@@ -117,6 +138,9 @@ $app->post('/infra-iar/proforma-submit', function ($request, $response, $args) u
         $id   = (int) ($body['id'] ?? 0);
         if ($id <= 0) {
             return $response->withJson(['success' => false, 'message' => 'The infrastructure IAR is required.'], 400);
+        }
+        if ($denied = $InfraIarService->deny('proforma', $id)) {
+            return $response->withJson($denied, $denied['httpCode']);
         }
         if ($done = $InfraIarService->jevOf($id)) {
             return $response->withJson(['success' => false, 'message' => "The pro-forma was already submitted as Journal Entry Voucher {$done['jev_no']}.", 'data' => $done], 409);
@@ -142,7 +166,7 @@ $app->post('/infra-iar/proforma-submit', function ($request, $response, $args) u
 
         return $response->withJson(['success' => false, 'message' => 'Internal server error'], 500);
     }
-})->add($jwtMiddleware);
+})->add($infraUser)->add($jwtMiddleware);
 
 // The cards of the Work In Process page for ONE category (?account= a WIP sub-ledger; empty = all): { ongoing, for_transfer, completed } (counts)
 $app->get('/infra-iar/wip-summary', function ($request, $response, $args) use ($InfraIarService) {
@@ -368,7 +392,7 @@ $app->post('/infra-iar/transfer-submit', function ($request, $response, $args) u
 // Options of the form: { accounts[{account_code, account_title, mplc}], books[{value, label, code}], offices[{value, label}], credit_account }
 $app->get('/infra-iar/donated/options', function ($request, $response, $args) use ($InfraIarService) {
     return $response->withJson($InfraIarService->donatedOptions());
-})->add($jwtMiddleware);
+})->add($infraUser)->add($jwtMiddleware);
 
 // The donated assets list (?page=, ?limit=, ?search=)
 $app->get('/infra-iar/donated', function ($request, $response, $args) use ($InfraIarService) {
@@ -377,9 +401,10 @@ $app->get('/infra-iar/donated', function ($request, $response, $args) use ($Infr
     return $response->withJson($InfraIarService->donatedList(
         isset($params['page']) ? (int) $params['page'] : 1,
         isset($params['limit']) ? (int) $params['limit'] : 10,
-        (string) ($params['search'] ?? '')
+        (string) ($params['search'] ?? ''),
+        (string) ($params['rc_id'] ?? '')         // filter: Regional Office/District Office
     ));
-})->add($jwtMiddleware);
+})->add($infraUser)->add($jwtMiddleware);
 
 // Read one with its documents (?id=)
 $app->get('/infra-iar/donated/read', function ($request, $response, $args) use ($InfraIarService) {
@@ -387,7 +412,7 @@ $app->get('/infra-iar/donated/read', function ($request, $response, $args) use (
     $result = $InfraIarService->donatedRead((int) ($params['id'] ?? 0));
 
     return $response->withJson($result, $result['success'] ? 200 : 404);
-})->add($jwtMiddleware);
+})->add($infraUser)->add($jwtMiddleware);
 
 // Add: { description, contractor, location, total_land_area, tct_number, donated_date, rc_id, book_id, particulars? (of the JEV), entries: [{account_code, debit, credit}] (ONE permanent fixed-asset debit + any other rows, balanced; the form pre-fills a credit of 4-04-02-020 Donations in Kind), multiple_node_id (the documents, uploaded first) }.
 // Saves the donated asset and AT ONCE creates its Journal Entry Voucher (the entries as entered, in the chosen book) and sends it for
@@ -431,7 +456,7 @@ $app->post('/infra-iar/donated/add', function ($request, $response, $args) use (
 
         return $response->withJson(['success' => false, 'message' => 'Internal server error'], 500);
     }
-})->add($jwtMiddleware);
+})->add($infraUser)->add($jwtMiddleware);
 
 // Update (?id=): the details (+ center / entry until the JEV is submitted); { multiple_node_id } alone only attaches the documents
 $app->put('/infra-iar/donated/update', function ($request, $response, $args) use ($InfraIarService) {
@@ -439,7 +464,7 @@ $app->put('/infra-iar/donated/update', function ($request, $response, $args) use
     $result = $InfraIarService->donatedUpdate((int) ($params['id'] ?? 0), $request->getParsedBody() ?: [], (int) $request->getAttribute('user_id'));
 
     return $response->withJson($result, $result['success'] ? 200 : 400);
-})->add($jwtMiddleware);
+})->add($infraUser)->add($jwtMiddleware);
 
 // Edit → more documents (?id=): body { file_data: [{document_name, link}] } — joins them to the donated asset's own document batch (the shared upload service is not used for this)
 $app->post('/infra-iar/donated/documents', function ($request, $response, $args) use ($InfraIarService) {
@@ -448,7 +473,7 @@ $app->post('/infra-iar/donated/documents', function ($request, $response, $args)
     $result = $InfraIarService->donatedAddDocuments((int) ($params['id'] ?? 0), is_array($body['file_data'] ?? null) ? $body['file_data'] : [], (int) $request->getAttribute('user_id'));
 
     return $response->withJson($result, $result['success'] ? 201 : 400);
-})->add($jwtMiddleware);
+})->add($infraUser)->add($jwtMiddleware);
 
 // Disposed asset (Fixed Assets / Investment Property → Actions → Disposed Asset). The pro-forma JEV (?id=): the asset's OLD accounting entries reversed (debit ↔ credit), the books,
 // the default book (the transfer JEV's); once disposed, the disposal JEV's own lines (read only).

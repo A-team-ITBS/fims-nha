@@ -17,8 +17,12 @@ $_is_api = preg_match('~/api$~', $_is_api) ? $_is_api : $_is_api . '/api';
 
 
 <style>
-    /* Everything here comes from _shared/css/nha-fims.css: the financial statement kit (nha-fs-*, nha-pop*, nha-xp-*)
-       and the report table (fims-report-table*). No page-only rules are needed. */
+    /* Everything else comes from _shared/css/nha-fims.css: the financial statement kit (nha-fs-*, nha-pop*, nha-xp-*)
+       and the report table (fims-report-table*). The one page-only rule: the COA Statement of Financial
+       Performance shows its section bands and group headers in Title Case ("Revenue", "Service and Business
+       Income"), not the shared report table's UPPERCASE — scoped to #is-root so other reports keep theirs. */
+    #is-root table.fims-report-table tbody tr.fims-report-table-major-row td,
+    #is-root table.fims-report-table tbody tr.fims-report-table-group-row td { text-transform: none; }
 </style>
 
 <div id="is-root" class="nha-root nha-fs">
@@ -37,13 +41,13 @@ $_is_api = preg_match('~/api$~', $_is_api) ? $_is_api : $_is_api . '/api';
                 that was approved and posted to the General Ledger, so a voucher still in review does not appear here.</p>
         </div>
         <div class="app-page-header-actions">
+            <a href="IncomeStatementPrintHistoryPage" class="nha-btn-hdr" title="See every time this report was printed or downloaded, and check whether figures changed since">
+                <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+                Print History
+            </a>
             <button id="is-refresh" type="button" class="nha-btn-hdr" title="Refresh">
                 <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
                 Refresh
-            </button>
-            <button id="is-export" type="button" class="nha-btn-hdr" title="Print or export the Income Statement — PDF or Excel" aria-haspopup="true" aria-expanded="false">
-                <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M6 9V2h12v7M6 18H4a2 2 0 01-2-2v-5a2 2 0 012-2h16a2 2 0 012 2v5a2 2 0 01-2 2h-2M6 14h12v8H6v-8z"/></svg>
-                Print / Export &#9662;
             </button>
         </div>
     </div>
@@ -89,9 +93,13 @@ $_is_api = preg_match('~/api$~', $_is_api) ? $_is_api : $_is_api . '/api';
         <span id="is-error-msg">Failed to load data.</span>
     </div>
 
+    <!-- Verify banner (shown only when opened from the Print History page with ?verifyLog=ID): compares the live
+         figures against the snapshot saved when this copy was printed, and reports whether anything changed since. -->
+    <div id="is-verify" class="no-print" style="display:none;"></div>
+
     <!-- ── FILTERS ────────────────────────────────────────── -->
-    <div class="nha-filters no-print">
-        <div class="nha-filter-row">
+    <div class="nha-filters no-print" style="display:flex; align-items:flex-end; gap:12px;">
+        <div class="nha-filter-row" style="flex:1;">
             <div class="nha-filter-group">
                 <label class="nha-filter-label" for="is-filter-fy">Fiscal Year</label>
                 <select id="is-filter-fy" class="nha-filter-select"></select>
@@ -103,6 +111,14 @@ $_is_api = preg_match('~/api$~', $_is_api) ? $_is_api : $_is_api . '/api';
                 </select>
             </div>
             <div class="nha-filter-group">
+                <label class="nha-filter-label">Period Covered</label>
+                <div style="display:flex; gap:8px; align-items:center;">
+                    <input type="date" id="is-filter-period-from" class="nha-filter-select" style="flex:1;">
+                    <span style="color:#999;">−</span>
+                    <input type="date" id="is-filter-period-to" class="nha-filter-select" style="flex:1;">
+                </div>
+            </div>
+            <div class="nha-filter-group">
                 <label class="nha-filter-label" for="is-filter-view">View</label>
                 <select id="is-filter-view" class="nha-filter-select">
                     <option value="consolidated" selected>Consolidated</option>
@@ -111,7 +127,15 @@ $_is_api = preg_match('~/api$~', $_is_api) ? $_is_api : $_is_api . '/api';
                 </select>
             </div>
         </div>
+        <button id="is-print-alt" type="button" class="nha-btn-hdr" title="Print or export the Income Statement" style="white-space:nowrap;">
+            <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M6 9V2h12v7M6 18H4a2 2 0 01-2-2v-5a2 2 0 012-2h16a2 2 0 012 2v5a2 2 0 01-2 2h-2M6 14h12v8H6v-8z"/></svg>
+            Print
+        </button>
+        <button id="is-clear" type="button" class="nha-btn-hdr nha-btn-outline" title="Reset the filters to their defaults" style="white-space:nowrap;">
+            Clear
+        </button>
     </div>
+    <p id="is-filter-note" class="nha-fs-hint no-print" style="display:none;"></p>
 
     <!-- ── REPORT TITLE (shown only on print) ────────────── -->
     <div class="nha-fs-lh nha-fs-print-only" style="display:none;">
@@ -124,6 +148,7 @@ $_is_api = preg_match('~/api$~', $_is_api) ? $_is_api : $_is_api . '/api';
                 <div id="is-title-line2">STATEMENT OF FINANCIAL PERFORMANCE</div>
                 <div id="is-title-line3">MAIN OFFICE</div>
                 <div class="nha-fs-title-sub"><span id="is-report-date">—</span></div>
+                <div id="is-title-filter" class="nha-fs-title-sub" style="display:none;"></div>
                 <div id="is-title-peso" class="nha-fs-title-sub" style="display:none;">(In Philippine Peso)</div>
             </td>
             <td class="nha-fs-lh-r">
@@ -157,10 +182,28 @@ $_is_api = preg_match('~/api$~', $_is_api) ? $_is_api : $_is_api . '/api';
         <p>I HEREBY CERTIFY that the foregoing Statement of Financial Performance is a true and
             complete statement of the revenue earned and expenses incurred as shown in the books of accounts, prepared
             and presented in conformity with International Public Sector Accounting Standards (IPSAS).</p>
-        <div class="nha-fs-cert-sig">
-            <div class="nha-fs-cert-line">Signature Over Printed Name</div>
-            <div>Head of Accounting Department</div>
-        </div>
+        <!-- Signatory blocks: Certified Correct (Accounting) · Recommending Approval (Financial Services) · Approved by (General Manager) -->
+        <table class="nha-fs-sigs" style="width:100%;margin-top:18px;">
+            <tr>
+                <td style="width:50%;vertical-align:top;padding:4px 10px 28px;">
+                    <div style="font-weight:700;margin-bottom:40px;">Certified Correct:</div>
+                    <div style="font-weight:700;text-transform:uppercase;border-top:1px solid #000;padding-top:3px;display:inline-block;min-width:220px;">&nbsp;</div>
+                    <div>Officer-In-Charge, Accounting Department</div>
+                </td>
+                <td style="width:50%;vertical-align:top;padding:4px 10px 28px;">
+                    <div style="font-weight:700;margin-bottom:40px;">Recommending Approval:</div>
+                    <div style="font-weight:700;text-transform:uppercase;border-top:1px solid #000;padding-top:3px;display:inline-block;min-width:220px;">&nbsp;</div>
+                    <div>Officer-In-Charge, Financial Services Group</div>
+                </td>
+            </tr>
+            <tr>
+                <td colspan="2" style="text-align:center;vertical-align:top;padding:4px 10px 28px;">
+                    <div style="font-weight:700;margin-bottom:40px;">Approved by:</div>
+                    <div style="font-weight:700;text-transform:uppercase;border-top:1px solid #000;padding-top:3px;display:inline-block;min-width:220px;">&nbsp;</div>
+                    <div>General Manager</div>
+                </td>
+            </tr>
+        </table>
     </div>
 
 </div><!-- /#is-root -->
@@ -178,6 +221,7 @@ const IS_FY_API   = IS_BASE + '/fiscal_year/all';
 const IS_BOOK_API = IS_BASE + '/books/all';
 let is_books = [];        // [{book_id, name}] — labels the report title
 let is_useSample = false; // sample-data preview, toggled from the console (see is_bindEvents)
+let is_periodTimer = null; // debounce timer for the Period Covered date inputs
 
 // Section order + the running "Surplus/(Deficit)" checkpoint grand row shown right after it.
 const IS_SECTION_META = {
@@ -198,13 +242,31 @@ function is_authFetch(url, opts = {}) {
     return fetch(url, { credentials: 'same-origin', ...opts, headers });
 }
 
+const IS_LOG_API = IS_BASE + '/income-statement/print-log';
+
 async function is_boot() {
     await Promise.all([is_loadFiscalYears(), is_loadBooks()]);
     is_bindEvents();
-    is_load();
+    is_applyUrlFilters();     // verify mode (opened from Print History) seeds the filters from the URL
+    await is_load();
+    is_maybeVerify();         // …then, if ?verifyLog=ID, compare the live figures against the printed snapshot
 }
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', is_boot);
 else is_boot();
+
+/* Reset the filters to their defaults: current (or latest) fiscal year, All Books, no Period, Consolidated. */
+function is_clearFilters() {
+    const fy = $is('is-filter-fy');
+    const now = String(new Date().getFullYear());
+    const hasNow = [...fy.options].some(o => o.value === now);
+    fy.value = hasNow ? now : (fy.options[0]?.value ?? now);
+    $is('is-filter-book').value = '';
+    $is('is-filter-period-from').value = '';
+    $is('is-filter-period-to').value = '';
+    $is('is-filter-view').value = 'consolidated';
+    is_syncBookFilter();
+    is_load();
+}
 
 function is_bindEvents() {
     $is('is-refresh')?.addEventListener('click', is_load);
@@ -213,8 +275,17 @@ function is_bindEvents() {
     $is('is-filter-view')?.addEventListener('change', () => { is_syncBookFilter(); is_load(); });
     is_syncBookFilter();
 
-    // Print / Export: the header button's menu (PDF | Excel) → the preview modal
+    // Period Covered: a change on either date reloads (debounced)
+    const is_periodChanged = () => { clearTimeout(is_periodTimer); is_periodTimer = setTimeout(is_load, 350); };
+    $is('is-filter-period-from')?.addEventListener('change', is_periodChanged);
+    $is('is-filter-period-to')?.addEventListener('change', is_periodChanged);
+
+    // Clear: reset every filter to its default, then reload.
+    $is('is-clear')?.addEventListener('click', is_clearFilters);
+
+    // Print / Export: the header button's menu (PDF | Excel) → the preview modal. The filter-row Print button opens the same menu.
     $is('is-export')?.addEventListener('click', e => { e.stopPropagation(); is_toggleMenu($is('is-export-menu').style.display === 'none'); });
+    $is('is-print-alt')?.addEventListener('click', e => { e.stopPropagation(); is_toggleMenu($is('is-export-menu').style.display === 'none'); });
     $is('is-export-menu')?.addEventListener('click', e => {
         e.stopPropagation();
         const item = e.target.closest('.nha-pop-item');
@@ -296,6 +367,12 @@ async function is_load() {
     const fy   = $is('is-filter-fy').value;
     const book = $is('is-filter-book').value;
     const view = $is('is-filter-view').value || 'consolidated';
+    const periodFrom = $is('is-filter-period-from').value;
+    const periodTo   = $is('is-filter-period-to').value;
+    const addFilters = params => {
+        if (periodFrom) params.set('period_from', periodFrom);
+        if (periodTo)   params.set('period_to', periodTo);
+    };
     try {
         if (view === 'consolidated') {
             let data;
@@ -304,14 +381,17 @@ async function is_load() {
             } else {
                 const params = new URLSearchParams();
                 if (fy) params.set('fiscal_yr', fy);
+                addFilters(params);
                 const res  = await is_authFetch(`${IS_CONS_API}?${params}`);
                 if (!res.ok) throw new Error('HTTP ' + res.status);
                 const json = await res.json();
                 if (!json.success) throw new Error(json.message || 'Failed to load the Consolidated Statement of Financial Performance.');
                 data = json.data;
             }
+            is_mergeConsolidatedBooks(data, 'Main Office', 'CISFA', 'Main Office / CISFA');
             is_renderTitle(data.fiscal_yr, null, 'consolidated');
             is_renderConsolidated(data);
+            is_renderFilterNote(data);
         } else {
             let data;
             if (is_useSample) {
@@ -321,6 +401,7 @@ async function is_load() {
                 if (fy) params.set('fiscal_yr', fy);
                 if (book) params.set('book_id', book);
                 params.set('view_mode', view);
+                addFilters(params);
                 const res  = await is_authFetch(`${IS_API}?${params}`);
                 if (!res.ok) throw new Error('HTTP ' + res.status);
                 const json = await res.json();
@@ -330,14 +411,36 @@ async function is_load() {
             is_renderTitle(data.fiscal_yr, book, view);
             is_renderSingleThead();
             is_render(data);
+            is_renderFilterNote(data);
         }
     } catch (e) {
+        is_renderFilterNote(null);
         if (view === 'consolidated') is_renderConsolidated(null, Number(fy) || new Date().getFullYear());
         else { is_renderSingleThead(); is_render(null, Number(fy) || new Date().getFullYear()); }
         is_showError('Could not load data: ' + e.message);
     } finally {
         window.PagePreloader?.hide();
     }
+}
+
+/* The filter line under the table title and in the PDF / Excel title block, e.g.
+   "Period: 01/01/2026 – 03/31/2026" — from the Period Covered inputs. */
+function is_filterText(d) {
+    const from = $is('is-filter-period-from')?.value;
+    const to   = $is('is-filter-period-to')?.value;
+    if (!from && !to) return '';
+    const fmt = s => s ? new Date(s + 'T00:00:00').toLocaleDateString('en-PH', { year: 'numeric', month: '2-digit', day: '2-digit' }) : '…';
+    return 'Period: ' + fmt(from) + ' – ' + fmt(to);
+}
+
+/* Shows / hides the filter note and the title's filter line for the data just rendered. */
+function is_renderFilterNote(d) {
+    const text = is_filterText(d);
+    const note = $is('is-filter-note'), line = $is('is-title-filter');
+    line.textContent = text;
+    line.style.display = text ? 'block' : 'none';
+    note.textContent = text ? 'Filtered by ' + text + '.' : '';
+    note.style.display = text ? 'block' : 'none';
 }
 
 /* An account row's title as a link to that account's General Ledger, on this page's Fiscal year / Book
@@ -352,19 +455,20 @@ function is_accountTitleHtml(title, code, bookId) {
 }
 
 function is_renderTitle(fiscalYr, bookId, view) {
+    const fy = Number(fiscalYr);
     const line2 = $is('is-title-line2'), line3 = $is('is-title-line3'), peso = $is('is-title-peso');
     if (view === 'consolidated') {
         line2.innerHTML = 'Consolidated STATEMENTS OF FINANCIAL PERFORMANCE';
         line3.style.display = 'none';
         peso.style.display = 'block';
-        $is('is-report-date').textContent = 'For the Year Ended December 31, ' + fiscalYr;
+        $is('is-report-date').textContent = 'For the Year Ended December 31, ' + fy;
     } else {
-        line2.textContent = 'STATEMENT OF FINANCIAL PERFORMANCE';
-        const book = is_books.find(b => String(b.book_id) === String(bookId));
-        line3.textContent = book ? book.name.toUpperCase() : 'MAIN OFFICE';
-        line3.style.display = 'block';
-        peso.style.display = 'none';
-        $is('is-report-date').textContent = 'For the Year Ended December 31, ' + fiscalYr;
+        // COA format: "<Detailed|Condensed> STATEMENTS OF FINANCIAL PERFORMANCE" / "For the Period Ended December 31, <fy> and <fy-1>" / "(In Philippine Peso)"
+        const prefix = view === 'detailed' ? 'Detailed ' : (view === 'condensed' ? 'Condensed ' : '');
+        line2.textContent = prefix + 'STATEMENTS OF FINANCIAL PERFORMANCE';
+        line3.style.display = 'none';
+        peso.style.display = 'block';
+        $is('is-report-date').textContent = 'For the Period Ended December 31, ' + fy + ' and ' + (fy - 1);
     }
 }
 
@@ -377,6 +481,38 @@ function is_renderSingleThead() {
         <th class="text-end" id="is-th-prev">Prior Year</th>
         <th class="text-end">INCREASE (DECREASE)</th>
     </tr>`;
+}
+
+/* Combine two of the consolidated columns into one (NHA presents Main Office and CISFA together):
+   the kept book absorbs the merged book's figures in every per-book map, the merged book's column is
+   dropped, and the kept column is relabelled. The TOTAL column is unchanged (it already sums all books).
+   Matched by name so it survives book_id changes; a no-op if either book is absent. */
+function is_mergeConsolidatedBooks(d, keepName, mergeName, label) {
+    if (!d || !Array.isArray(d.books)) return d;
+    const keepBook  = d.books.find(b => b.name === keepName);
+    const mergeBook = d.books.find(b => b.name === mergeName);
+    if (!keepBook || !mergeBook) return d;
+    const keepId = String(keepBook.book_id), mergeId = String(mergeBook.book_id);
+
+    d.books = d.books.filter(b => b.book_id !== mergeBook.book_id);
+    if (label) keepBook.name = label;
+
+    // Fold the merged book into the kept book in every { book_id: amount } map, then drop it.
+    const fold = obj => {
+        if (!obj || typeof obj !== 'object') return;
+        if (Array.isArray(obj)) { obj.forEach(fold); return; }
+        Object.keys(obj).forEach(k => {
+            const v = obj[k];
+            if ((k === 'by_book' || k.endsWith('_by_book')) && v && typeof v === 'object') {
+                v[keepId] = (Number(v[keepId]) || 0) + (Number(v[mergeId]) || 0);
+                delete v[mergeId];
+            } else if (v && typeof v === 'object') {
+                fold(v);
+            }
+        });
+    };
+    fold(d);
+    return d;
 }
 
 /* ── Consolidated table (multi-entity: one column per fims.books entity + TOTAL) ──────────── */
@@ -428,36 +564,73 @@ function is_renderConsolidated(d, fallbackFy) {
 function is_render(d, fallbackFy) {
     const tbody = $is('is-tbody');
     const fy    = d ? d.fiscal_yr : fallbackFy;
-    $is('is-th-cur').textContent  = String(fy);
-    $is('is-th-prev').textContent = (fy - 1);
+
+    // Condensed carries a "Notes" column (COA format), inserted after Particulars → 5 columns; detailed has 4.
+    const isCondensed = d && d.view_mode === 'condensed';
+    const nCols = isCondensed ? 5 : 4;
+    $is('is-thead').innerHTML = `<tr>
+        <th>Particulars</th>
+        ${isCondensed ? '<th class="text-center">Notes</th>' : ''}
+        <th class="text-end" id="is-th-cur">${d ? fy : 'Current Year'}</th>
+        <th class="text-end" id="is-th-prev">${d ? (fy - 1) : 'Prior Year'}</th>
+        <th class="text-end">INCREASE (DECREASE)</th>
+    </tr>`;
 
     const hasData = d && d.sections && d.sections.length > 0;
     if (!d || !hasData) {
-        tbody.innerHTML = '<tr><td colspan="4"><div class="nha-empty nha-empty-sm"><span class="nha-empty-title">Nothing posted yet for this fiscal year.</span></div></td></tr>';
+        tbody.innerHTML = `<tr><td colspan="${nCols}"><div class="nha-empty nha-empty-sm"><span class="nha-empty-title">Nothing posted yet for this fiscal year.</span></div></td></tr>`;
         return;
     }
 
     const html = [];
+    // The Notes cell (condensed only) sits between the title and the amounts; empty except on group lines.
+    const noteCell = note => isCondensed ? `<td class="text-center fims-report-table-note">${is_esc(note || '')}</td>` : '';
     const amounts = (cur, prev) => `
         <td class="text-end nha-mono fims-report-table-num">${is_peso(cur)}</td>
         <td class="text-end nha-mono fims-report-table-num">${is_peso(prev)}</td>
         <td class="text-end nha-mono fims-report-table-num">${is_peso(cur - prev)}</td>`;
-    const row = (cls, title, cur, prev) =>
-        `<tr class="${cls}"><td>${is_esc(title)}</td>${amounts(cur, prev)}</tr>`;
+    const row = (cls, title, cur, prev, note) =>
+        `<tr class="${cls}"><td>${is_esc(title)}</td>${noteCell(note)}${amounts(cur, prev)}</tr>`;
+    // A group header in Condensed: its Note, no amounts (the subgroup lines beneath carry them).
+    const headerRow = (title, note) =>
+        `<tr class="fims-report-table-group-row"><td>${is_esc(title)}</td>${noteCell(note)}<td></td><td></td><td></td></tr>`;
     const grand = (title, cur, prev) =>
-        `<tr class="fims-report-table-grand-row"><td>${is_esc(title)}</td>${amounts(cur, prev)}</tr>`;
+        `<tr class="fims-report-table-grand-row"><td>${is_esc(title)}</td>${noteCell('')}${amounts(cur, prev)}</tr>`;
+
+    // A condensed group "expands" (header + subgroup lines + "Total <group>") when it has 2+ titled
+    // subgroups. When a section has only one such group its "Total <group>" would just repeat the
+    // section total alongside it, so it is suppressed and the section flows straight to its total.
+    // Every standard line item is listed, including those that are zero in both years (shown as 0.00).
+    const is_expands = g => (g.subgroups || []).filter(sg => sg.group_title).length >= 2;
 
     d.sections.forEach(s => {
         const meta = IS_SECTION_META[s.key] || {};
-        html.push(`<tr class="fims-report-table-major-row"><td colspan="4">${is_esc(s.label)}</td></tr>`);
+        const expandingCount = isCondensed ? s.groups.filter(is_expands).length : 0;
+        html.push(`<tr class="fims-report-table-major-row"><td colspan="${nCols}">${is_esc(s.label)}</td></tr>`);
         s.groups.forEach(g => {
-            html.push(row('fims-report-table-group-row', g.group_title, g.balance, g.prev_balance));
-            g.subgroups.forEach(sg => {
-                if (sg.group_title) html.push(row('fims-report-table-subgroup-row', sg.group_title, sg.balance, sg.prev_balance));
-                sg.accounts.forEach(a => html.push((Number(a.balance) || Number(a.prev_balance))
-                    ? `<tr class="fims-report-table-row"><td>${is_accountTitleHtml(a.account_title, a.account_code, d.book_id)}</td>${amounts(a.balance, a.prev_balance)}</tr>`
-                    : row('fims-report-table-row', a.account_title, a.balance, a.prev_balance)));
-            });
+            if (isCondensed) {
+                // COA Condensed: a group with two or more titled subgroups prints as a header (its Note)
+                // + one line per subgroup + a "Total <group>"; a group that is a single line (one/empty
+                // subgroup) prints as that one line, carrying the Note and the amounts. Zero lines are kept.
+                const subs = (g.subgroups || []).filter(sg => sg.group_title);
+                if (subs.length >= 2) {
+                    html.push(headerRow(g.group_title, g.note));
+                    subs.forEach(sg => html.push(row('fims-report-table-row', sg.group_title, sg.balance, sg.prev_balance)));
+                    if (expandingCount > 1) html.push(row('fims-report-table-subtotal-row', 'Total ' + g.group_title, g.balance, g.prev_balance));
+                } else {
+                    // A one-line group (one/empty subgroup) sits at the group level too — same row style as a
+                    // header, but carrying the note AND the amounts (there are no subgroup lines beneath it).
+                    html.push(row('fims-report-table-group-row', g.group_title, g.balance, g.prev_balance, g.note));
+                }
+            } else {
+                html.push(row('fims-report-table-group-row', g.group_title, g.balance, g.prev_balance));
+                g.subgroups.forEach(sg => {
+                    if (sg.group_title) html.push(row('fims-report-table-subgroup-row', sg.group_title, sg.balance, sg.prev_balance));
+                    sg.accounts.forEach(a => html.push((Number(a.balance) || Number(a.prev_balance))
+                        ? `<tr class="fims-report-table-row"><td>${is_accountTitleHtml(a.account_title, a.account_code, d.book_id)}</td>${amounts(a.balance, a.prev_balance)}</tr>`
+                        : row('fims-report-table-row', a.account_title, a.balance, a.prev_balance)));
+                });
+            }
         });
         html.push(row('fims-report-table-subtotal-row', meta.subtotalLabel || ('Total ' + s.label), s.subtotal, s.prev_subtotal));
         if (meta.grandAfter) {
@@ -467,13 +640,39 @@ function is_render(d, fallbackFy) {
     tbody.innerHTML = html.join('');
 }
 
+/* The Notes-to-Financial-Statements number shown in the Condensed view's Notes column, keyed by
+   the normalized group title — mirrors IncomeStatementService::NOTE_MAP so the sample preview
+   carries the same numbers as live data. */
+const IS_NOTE_MAP = {
+    serviceandbusinessincome:             '24',
+    personnelservices:                    '25',
+    maintenanceandotheroperatingexpenses: '26',
+    financialexpenses:                    '27',
+    assistancesubsidycontribution:        '28',
+    noncashexpenses:                      '29',
+    gains:                                '30',
+    othernonoperatingincome:              '30',
+    discountsandrebates:                  '30',
+    losses:                               '30',
+    assistanceandsubsidyfrom:             '31',
+};
+const is_noteKey = t => String(t || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+
 /* Mirrors IncomeStatementService::build()'s view-mode stripping, client-side, so "Preview sample
-   data" reflects the View toggle too instead of always showing the fully detailed sample. */
+   data" reflects the View toggle too instead of always showing the fully detailed sample.
+   Condensed keeps the groups and their subgroups (COA format: subgroup lines + a Notes column),
+   dropping only the accounts under them. */
 function is_applyViewMode(data, view) {
     data.view_mode = view;
     data.sections.forEach(s => {
-        if (view !== 'detailed') s.groups.forEach(g => { g.subgroups = []; });
-        if (view === 'condensed') s.groups = [];
+        s.groups.forEach(g => {
+            if (view === 'condensed') {
+                g.subgroups.forEach(sg => { sg.accounts = []; });
+                g.note = IS_NOTE_MAP[is_noteKey(g.group_title)] || '';
+            } else if (view !== 'detailed') {
+                g.subgroups = [];
+            }
+        });
     });
     return data;
 }
@@ -627,19 +826,23 @@ const IS_CERT = 'I HEREBY CERTIFY that the foregoing Statement of Financial Perf
 function is_sheetModel() {
     const text = el => el.textContent.trim();
     const head = [...document.querySelectorAll('#is-thead th')].map(text);
+    const notesIdx = head.indexOf('Notes');   // the Condensed sheet's text column, or -1
     const titleLines = [
         { text: 'NATIONAL HOUSING AUTHORITY', bold: true },
         { text: text($is('is-title-line2')), bold: true },
     ];
     if ($is('is-title-line3').style.display !== 'none') titleLines.push({ text: text($is('is-title-line3')), bold: true });
     titleLines.push({ text: text($is('is-report-date')), bold: false });
+    if ($is('is-title-filter').style.display !== 'none') titleLines.push({ text: text($is('is-title-filter')), bold: false });
     if ($is('is-title-peso').style.display !== 'none') titleLines.push({ text: text($is('is-title-peso')), bold: false });
 
     const rows = [...document.querySelectorAll('#is-tbody tr')].map(tr => {
         const cells = [...tr.cells];
-        return { cls: tr.className, major: cells.length === 1, title: text(cells[0]), values: cells.slice(1).map(c => is_parseAmount(c.textContent)) };
+        // The Notes column (condensed) stays a string; every other column is parsed back to a number.
+        const values = cells.slice(1).map((c, i) => (notesIdx !== -1 && i + 1 === notesIdx) ? (text(c) || null) : is_parseAmount(c.textContent));
+        return { cls: tr.className, major: cells.length === 1, title: text(cells[0]), values };
     });
-    return { head, nCols: head.length, titleLines: titleLines.filter(l => l.text), rows };
+    return { head, nCols: head.length, notesIdx, titleLines: titleLines.filter(l => l.text), rows };
 }
 
 /* The row's kind, as the server's print form names it (BalanceSheetPrintService). "group-row" is also inside "subgroup-row", so that is tested first.
@@ -653,6 +856,113 @@ function is_rowKind(r) {
     return 'account';
 }
 
+/* ══════════════════════════════════════════════════════════════
+   PRINT AUDIT TRAIL  — record each explicit Print / Download, and (verify mode) check a printed
+   copy against the live figures. Snapshot = the exact figures on screen; the server hashes them so
+   a later edit to a voucher shows up as a difference. Backed by app/routes/income_statement_print_log.php.
+═══════════════════════════════════════════════════════════════ */
+
+/* The figures on screen as the snapshot the audit trail stores — the SAME model the PDF/Excel use,
+   so what is logged is exactly what is printed. { title_lines, columns, rows:[{kind,title,values}] }. */
+function is_snapshot() {
+    const m = is_sheetModel();
+    return {
+        title_lines: m.titleLines,
+        columns: m.head,
+        rows: m.rows.map(r => ({ kind: is_rowKind(r), title: r.title, values: r.values })),
+    };
+}
+
+/* Record one print / download. Never blocks or breaks the actual print — any failure is swallowed. */
+async function is_recordPrint(action) {
+    try {
+        if (!is_hasData()) return;
+        const payload = {
+            report_type:  'IS',
+            report_title: [$is('is-title-line2').textContent, $is('is-report-date').textContent].filter(Boolean).join(' — '),
+            fiscal_year:  $is('is-filter-fy').value || null,
+            book_id:      $is('is-filter-book').value || null,
+            view_mode:    $is('is-filter-view').value || null,
+            period_from:  $is('is-filter-period-from').value || null,
+            period_to:    $is('is-filter-period-to').value || null,
+            format:       is_x.format === 'xlsx' ? 'xlsx' : 'pdf',
+            action:       action,
+            snapshot:     is_snapshot(),
+        };
+        await is_authFetch(IS_LOG_API, {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload),
+        });
+    } catch (e) { /* audit logging must never interrupt printing */ }
+}
+
+/* Verify mode: the Print History page links here with ?verifyLog=ID plus the filters that copy was
+   printed with, so the same figures re-render before we compare. */
+function is_verifyParams() { return new URLSearchParams(window.location.search); }
+
+function is_applyUrlFilters() {
+    const p = is_verifyParams();
+    if (!p.get('verifyLog')) return;
+    const set = (id, v) => { const el = $is(id); if (el && v != null) el.value = v; };
+    if (p.get('vmode'))     set('is-filter-view', p.get('vmode'));   // "vmode" not "view" (PHPMaker reserves ?view=)
+    if (p.get('fiscal_yr')) set('is-filter-fy', p.get('fiscal_yr'));
+    if (p.get('book_id'))   set('is-filter-book', p.get('book_id'));
+    set('is-filter-period-from', p.get('period_from') || '');
+    set('is-filter-period-to',   p.get('period_to') || '');
+    is_syncBookFilter();
+}
+
+async function is_maybeVerify() {
+    const id = is_verifyParams().get('verifyLog');
+    if (!id) return;
+    if (!is_hasData()) { is_showVerify('warn', 'There are no figures for these filters, so this printed copy can’t be compared.'); return; }
+    try {
+        const res = await is_authFetch(`${IS_LOG_API}/${encodeURIComponent(id)}/verify`, {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ snapshot: is_snapshot() }),
+        });
+        const json = await res.json();
+        if (!json.success) throw new Error(json.message || 'Verification failed.');
+        is_showVerifyResult(json.data);
+    } catch (e) {
+        is_showVerify('warn', 'Could not check this printed copy: ' + e.message);
+    }
+}
+
+function is_showVerify(kind, html) {
+    const el = $is('is-verify');
+    const style = kind === 'ok'
+        ? 'background:#e8f5e9;border:1px solid #66bb6a;color:#1b5e20;'
+        : (kind === 'danger' ? 'background:#fdecea;border:1px solid #ef5350;color:#b71c1c;'
+                             : 'background:#fff8e1;border:1px solid #ffca28;color:#8a6d00;');
+    el.setAttribute('style', style + 'display:block;border-radius:8px;padding:12px 14px;margin:0 0 12px;font-size:13px;line-height:1.5;');
+    el.innerHTML = html;
+}
+
+function is_showVerifyResult(d) {
+    const who  = d.printed_by_name ? is_esc(d.printed_by_name) : 'someone';
+    const when = d.printed_at ? new Date(String(d.printed_at).replace(' ', 'T')).toLocaleString('en-PH') : 'an earlier date';
+    if (d.status === 'unchanged') {
+        is_showVerify('ok', `<strong>✓ Unchanged.</strong> These figures still match the copy printed by ${who} on ${when}.`);
+        return;
+    }
+    const diffs = Array.isArray(d.differences) ? d.differences : [];
+    const rows = diffs.map(x =>
+        `<tr>
+            <td style="padding:3px 8px;border-top:1px solid #f0c0bc;">${is_esc(x.title)}</td>
+            <td style="padding:3px 8px;border-top:1px solid #f0c0bc;">${is_esc(x.column)}</td>
+            <td style="padding:3px 8px;border-top:1px solid #f0c0bc;text-align:right;white-space:nowrap;">${is_esc(x.printed)}</td>
+            <td style="padding:3px 8px;border-top:1px solid #f0c0bc;text-align:right;white-space:nowrap;">${is_esc(x.current)}</td>
+        </tr>`).join('');
+    is_showVerify('danger',
+        `<strong>⚠ Figures changed.</strong> The numbers below differ from the copy printed by ${who} on ${when}.`
+        + (rows ? `<table style="width:100%;border-collapse:collapse;margin-top:8px;font-size:12px;">
+            <thead><tr style="text-align:left;">
+                <th style="padding:3px 8px;">Particulars</th><th style="padding:3px 8px;">Column</th>
+                <th style="padding:3px 8px;text-align:right;">Printed</th><th style="padding:3px 8px;text-align:right;">Now</th>
+            </tr></thead><tbody>${rows}</tbody></table>` : ''));
+}
+
 /* ── Print / Export: menu → preview → Print / Download ─────────────────────────────────────────
    PDF   — the server renders it (POST /print/is → PrintService 'IS', Dompdf, like the other printed forms) from the table on
            screen; the preview IS that PDF, so Print and Download give exactly what is shown. Landscape when the View has more
@@ -662,7 +972,7 @@ const IS_PRINT_API = IS_BASE + '/print/is';
 const is_x = { format: 'pdf', seq: 0, file: null, url: null };   // file = { blob, filename } shown in the preview
 
 function is_toggleMenu(open) {
-    const menu = $is('is-export-menu'), btn = $is('is-export');
+    const menu = $is('is-export-menu'), btn = $is('is-print-alt') || $is('is-export');
     if (!menu || !btn) return;
     if (!open) { menu.style.display = 'none'; btn.setAttribute('aria-expanded', 'false'); return; }
     menu.style.display = '';
@@ -680,16 +990,33 @@ function is_hasData() {
     return !!document.querySelector('#is-tbody tr') && !document.querySelector('#is-tbody .nha-empty') && !document.querySelector('#is-tbody .nha-loader');
 }
 
+/* The signatory blocks printed under the certification (COA Statement of Financial Performance):
+   Certified Correct (Accounting) · Recommending Approval (Financial Services) · Approved by (General Manager).
+   Titles only — the name line is left blank to be signed. */
+const IS_SIGNATORIES = [
+    { role: 'Certified Correct:',     name: '', title: 'Officer-In-Charge, Accounting Department' },
+    { role: 'Recommending Approval:', name: '', title: 'Officer-In-Charge, Financial Services Group' },
+    { role: 'Approved by:',           name: '', title: 'General Manager' },
+];
+
 /* What the server prints: the table on screen. */
 function is_printPayload() {
     const m = is_sheetModel();
-    return {
+    const payload = {
         fiscal_yr: $is('is-filter-fy').value,
         view: $is('is-filter-view').value,
         lines: m.titleLines,
         columns: m.head,
         rows: m.rows.map(r => ({ kind: is_rowKind(r), title: r.title, values: r.values })),
+        signatories: IS_SIGNATORIES,
     };
+    // Condensed has a narrow, centered "Notes" text column after the Particulars; tell the PDF so.
+    if (m.notesIdx !== -1) {
+        payload.aligns = m.head.map((_, i) => i === 0 ? 'left' : (i === m.notesIdx ? 'center' : 'right'));
+        const amtCols = m.nCols - 2;                                  // columns other than Particulars and Notes
+        payload.widths = m.head.map((_, i) => i === 0 ? 40 : (i === m.notesIdx ? 8 : (52 / amtCols)));
+    }
+    return payload;
 }
 
 function is_xState(msg, err) {
@@ -781,6 +1108,7 @@ function is_printPdf() {
     } catch (e) {
         if (is_x.url) window.open(is_x.url, '_blank');
     }
+    is_recordPrint('print');   // audit trail: this is an explicit print
 }
 
 function is_downloadFile() {
@@ -793,14 +1121,16 @@ function is_downloadFile() {
     a.click();
     a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
+    is_recordPrint('download');   // audit trail: this is an explicit download (PDF or Excel)
 }
 
 /* The Excel preview: the sheet is_buildWorkbook() writes (same model, same row order and styling rules), drawn as a spreadsheet —
    keep the two in step. Amounts: zero "-", negative in brackets (the workbook's number format). */
 function is_excelPreviewHtml() {
-    const m = is_sheetModel(), n = m.nCols;
+    const m = is_sheetModel(), n = m.nCols, notesIdx = m.notesIdx;
     const num = v => {
         if (v === null || v === undefined) return '';
+        if (typeof v === 'string') return v;               // the Notes column (text), not an amount
         if (Math.abs(v) < 0.005) return '-';
         const s = Math.abs(v).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
         return v < 0 ? `(${s})` : s;
@@ -814,7 +1144,7 @@ function is_excelPreviewHtml() {
     m.titleLines.forEach(l => merged(l.text, 'text-align:center;' + (l.bold ? 'font-weight:700;' : '')));
     blank();
     const hd = 'background:#D9E1F2;font-weight:700;border:1px solid #000;';
-    row(m.head.map((h, i) => `<td style="${hd}text-align:${i > 0 ? 'right' : 'center'};">${is_esc(h)}</td>`).join(''));
+    row(m.head.map((h, i) => `<td style="${hd}text-align:${(i === 0 || i === notesIdx) ? 'center' : 'right'};">${is_esc(h)}</td>`).join(''));
 
     m.rows.forEach(r => {
         if (r.major) { merged(r.title, 'background:#EDEDED;font-weight:700;'); return; }
@@ -823,30 +1153,53 @@ function is_excelPreviewHtml() {
         const rule = total ? 'font-weight:700;border-top:1px solid #000;' + (kind === 'grand' ? 'border-bottom:3px double #000;' : '') : '';
         // as the workbook: group title bold, subgroup indented one level, account lines two
         const titleStyle = (kind === 'group' ? 'font-weight:700;' : '') + (kind === 'subgroup' ? 'padding-left:16px;' : '') + (kind === 'account' ? 'padding-left:30px;' : '') + rule;
-        row(`<td style="${titleStyle}">${is_esc(r.title)}</td>` + r.values.map(v => `<td class="n" style="${rule}">${num(v)}</td>`).join(''));
+        // The Notes column is centered text; amount columns are right-aligned (class "n").
+        row(`<td style="${titleStyle}">${is_esc(r.title)}</td>`
+            + r.values.map((v, vi) => (vi + 1 === notesIdx)
+                ? `<td style="text-align:center;${rule}">${num(v)}</td>`
+                : `<td class="n" style="${rule}">${num(v)}</td>`).join(''));
     });
 
     blank();
     merged(IS_CERT, 'height:48px;vertical-align:top;white-space:normal;');
     blank();
-    blank();
-    row('<td style="border-top:1px solid #000;text-align:center;">Signature Over Printed Name</td>' + '<td></td>'.repeat(n - 1));
-    row('<td style="text-align:center;">Head of Accounting Department</td>' + '<td></td>'.repeat(n - 1));
+    // Signatory blocks: two per row (column A + a right column), a trailing odd block in column A.
+    const sLeft = 1, sRight = Math.max(3, n - 1);
+    const sigCells = map => { let c = ''; for (let i = 1; i <= n; i++) { const mm = map[i]; c += `<td style="${mm ? (mm.style || '') : ''}">${mm ? mm.text : ''}</td>`; } return c; };
+    for (let i = 0; i < IS_SIGNATORIES.length; i += 2) {
+        const pair = [IS_SIGNATORIES[i], IS_SIGNATORIES[i + 1]].filter(Boolean);
+        const cols = pair.length === 2 ? [sLeft, sRight] : [sLeft];
+        const roleMap = {}, nameMap = {}, titleMap = {};
+        pair.forEach((s, k) => {
+            roleMap[cols[k]]  = { text: is_esc(s.role), style: 'font-weight:700;' };
+            nameMap[cols[k]]  = { text: s.name ? is_esc(s.name) : '&nbsp;', style: 'border-top:1px solid #000;font-weight:700;' };
+            titleMap[cols[k]] = { text: is_esc(s.title) };
+        });
+        row(sigCells(roleMap));
+        blank(); blank();
+        row(sigCells(nameMap));
+        row(sigCells(titleMap));
+        blank();
+    }
 
-    const cols = ['<col style="width:34px">', ...m.head.map((_, i) => `<col style="width:${i === 0 ? 380 : 140}px">`)].join('');
+    const cols = ['<col style="width:34px">', ...m.head.map((_, i) => `<col style="width:${i === 0 ? 380 : (i === notesIdx ? 56 : 140)}px">`)].join('');
     const letters = m.head.map((_, i) => `<th>${String.fromCharCode(65 + i)}</th>`).join('');
     return `<table class="nha-xp-xl"><colgroup>${cols}</colgroup><thead><tr><th></th>${letters}</tr></thead><tbody>${out.join('')}</tbody></table>`;
 }
 
 /* ── Excel workbook ────────────────────────────────────────── */
 function is_buildWorkbook() {
-    const { head: headCells, nCols, titleLines, rows } = is_sheetModel();
+    const { head: headCells, nCols, notesIdx, titleLines, rows } = is_sheetModel();
+    const notesCol = notesIdx === -1 ? -1 : notesIdx + 1;   // 1-based ExcelJS column of the Notes text column
 
+    // Detailed / Condensed print portrait (one tall column of figures); only Consolidated spreads wide.
+    const isvView = $is('is-filter-view').value;
+    const orientation = (isvView === 'detailed' || isvView === 'condensed') ? 'portrait' : (nCols > 4 ? 'landscape' : 'portrait');
     const wb = new ExcelJS.Workbook();
     const ws = wb.addWorksheet('Income Statement', {
-        pageSetup: { paperSize: 9, orientation: nCols > 4 ? 'landscape' : 'portrait', fitToPage: true, fitToWidth: 1, fitToHeight: 0 },
+        pageSetup: { paperSize: 9, orientation, fitToPage: true, fitToWidth: 1, fitToHeight: 0 },
     });
-    ws.columns = headCells.map((_, i) => ({ width: i === 0 ? 58 : 20 }));
+    ws.columns = headCells.map((_, i) => ({ width: i === 0 ? 58 : (i === notesIdx ? 8 : 20) }));
     const NUM = '#,##0.00;(#,##0.00);"-"';
     const thin = { style: 'thin' };
     const fill = argb => ({ type: 'pattern', pattern: 'solid', fgColor: { argb } });
@@ -866,7 +1219,7 @@ function is_buildWorkbook() {
         c.font = { bold: true };
         c.fill = fill('FFD9E1F2');
         c.border = { top: thin, bottom: thin, left: thin, right: thin };
-        c.alignment = { horizontal: i > 1 ? 'right' : 'center', wrapText: true };
+        c.alignment = { horizontal: (i === 1 || i === notesCol) ? 'center' : 'right', wrapText: true };
     });
 
     rows.forEach(({ cls, major, title: rowTitle, values }) => {
@@ -878,10 +1231,15 @@ function is_buildWorkbook() {
             return;
         }
         const r = ws.addRow([rowTitle, ...values]);
-        for (let i = 2; i <= nCols; i++) r.getCell(i).numFmt = NUM;
+        // Amount columns get the number format; the Notes column stays text, centered.
+        for (let i = 2; i <= nCols; i++) {
+            if (i === notesCol) { r.getCell(i).alignment = { horizontal: 'center' }; continue; }
+            r.getCell(i).numFmt = NUM;
+        }
 
         const isGrand = /grand-row/.test(cls), isSub = /subtotal-row/.test(cls);
-        if (/group-row/.test(cls) && !/subgroup/.test(cls)) r.getCell(1).font = { bold: true };
+        // Condensed hierarchy: group lines (headers + one-line groups) indent 1, subgroup detail lines indent 2.
+        if (/group-row/.test(cls) && !/subgroup/.test(cls)) { r.getCell(1).font = { bold: true }; if (notesIdx !== -1) r.getCell(1).alignment = { indent: 1 }; }
         if (/subgroup-row/.test(cls)) r.getCell(1).alignment = { indent: 1 };
         if (/^fims-report-table-row/.test(cls)) r.getCell(1).alignment = { indent: 2 };
         if (isSub || isGrand) {
@@ -895,11 +1253,23 @@ function is_buildWorkbook() {
     cert.getCell(1).alignment = { wrapText: true, vertical: 'top' };
     cert.height = 48;
     ws.addRow([]);
-    ws.addRow([]);
-    const sig = ws.addRow(['Signature Over Printed Name']);
-    sig.getCell(1).border = { top: thin };
-    sig.getCell(1).alignment = { horizontal: 'center' };
-    ws.addRow(['Head of Accounting Department']).getCell(1).alignment = { horizontal: 'center' };
+    // Signatory blocks (Certified Correct / Recommending Approval / Approved by): two per row, in column A
+    // and a right column; a trailing odd block in column A. Each block = role label, a blank signing gap,
+    // a name line, the title.
+    const leftCol = 1, rightCol = Math.max(3, nCols - 1);
+    const at = (r, c, v) => { const cell = ws.getRow(r).getCell(c); cell.value = v; return cell; };
+    for (let i = 0; i < IS_SIGNATORIES.length; i += 2) {
+        const pair = [IS_SIGNATORIES[i], IS_SIGNATORIES[i + 1]].filter(Boolean);
+        const cols = pair.length === 2 ? [leftCol, rightCol] : [leftCol];
+        const roleRow = ws.addRow([]).number;
+        pair.forEach((s, k) => { at(roleRow, cols[k], s.role).font = { bold: true }; });
+        ws.addRow([]); ws.addRow([]);                              // signing space
+        const nameRow = ws.addRow([]).number;
+        pair.forEach((s, k) => { const c = at(nameRow, cols[k], s.name || ''); c.font = { bold: true }; c.border = { top: thin }; });
+        const titleRow = ws.addRow([]).number;
+        pair.forEach((s, k) => { at(titleRow, cols[k], s.title); });
+        ws.addRow([]);
+    }
 
     ws.views = [{ state: 'frozen', ySplit: head.number }];
 

@@ -35,7 +35,10 @@ html.afims-dark[data-bs-theme="dark"] .iar-menu-trigger:hover { background:#2E59
    the same look as the Memo Request modal's code chips */
 html.afims-dark[data-bs-theme="dark"] #amp-root .nha-code { color:#FFFFFF;background:#3861BC;border-color:#5B7FCF; }
 /* three KPI cards here: fill the row (the shared .nha-summary assumes four) */
-#amp-root .nha-summary { grid-template-columns: repeat(3, 1fr); }
+#amp-root .nha-summary { grid-template-columns: repeat(4, 1fr); }
+#amp-root .amp-card-btn { cursor:pointer; user-select:none; }
+#amp-root .amp-card-btn:focus-visible { outline:2px solid var(--afims-primary, #0035A9); outline-offset:2px; }
+#amp-root .amp-card-btn.selected { box-shadow:0 0 0 2px var(--afims-primary, #0035A9), var(--sh-md, 0 4px 12px rgba(0,0,0,.12)); }
 @media (max-width: 900px) { #amp-root .nha-summary { grid-template-columns: repeat(2, 1fr); } }
 
 </style>
@@ -52,7 +55,7 @@ html.afims-dark[data-bs-theme="dark"] #amp-root .nha-code { color:#FFFFFF;backgr
         </div>
         <div>
             <h1 class="app-page-title">Inspection and Acceptance Report Module</h1>
-            <p class="app-page-subtitle">Record PO deliveries and infrastructure work accomplishments, and prepare their pro-forma journal entries.</p>
+            <p class="app-page-subtitle">Record PO deliveries and donated assets, and prepare their pro-forma journal entries.</p>
         </div>
         <div class="app-page-header-actions">
             <button id="amp-refresh" type="button" class="nha-btn-hdr" title="Refresh">
@@ -67,20 +70,10 @@ html.afims-dark[data-bs-theme="dark"] #amp-root .nha-code { color:#FFFFFF;backgr
                 <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 8v13m0-13V6a2 2 0 112 2h-2zm0 0V5.5A2.5 2.5 0 109.5 8H12zm-7 4h14M5 12a2 2 0 110-4h14a2 2 0 110 4M5 12v7a2 2 0 002 2h10a2 2 0 002-2v-7"/></svg>
                 Add Donated Asset
             </button>
-            <button id="amp-add-donated" type="button" class="nha-btn-hdr" style="background:var(--afims-primary, #0035A9);display:none;" title="Add a donated asset (not based on an RFA)">
-                <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 8v13m0-13V6a2 2 0 112 2h-2zm0 0V5.5A2.5 2.5 0 109.5 8H12zm-7 4h14M5 12a2 2 0 110-4h14a2 2 0 110 4M5 12v7a2 2 0 002 2h10a2 2 0 002-2v-7"/></svg>
-                Add Donated Asset
-            </button>
         </div>
     </div>
 
-    <!-- ── TABS (Deliveries / Infrastructure) ──────────────── -->
-    <div class="nha-tabs no-print">
-        <button type="button" class="nha-tab active" data-tab="deliveries" onclick="amp_switchTab('deliveries')">Deliveries</button>
-        <button type="button" class="nha-tab" data-tab="infrastructure" onclick="amp_switchTab('infrastructure')">Infrastructure</button>
-    </div>
-
-    <!-- ═════════ TAB 1: DELIVERIES ═════════ -->
+    <!-- ═════════ DELIVERIES (the Infrastructure records are on the Certificate of Accomplishment page) ═════════ -->
     <div id="amp-pane-deliveries">
     <!-- Deliveries / Donated Assets (property donations of the PIS: form/property-donation-form.php) -->
     <div class="dna-switch no-print">
@@ -91,14 +84,24 @@ html.afims-dark[data-bs-theme="dark"] #amp-root .nha-code { color:#FFFFFF;backgr
 
     <!-- ── KPI ────────────────────────────────────────────── -->
     <div class="nha-summary">
-        <div class="nha-sc nha-sc-navy">
+        <!-- PO = the POs whose delivery is NOT accepted yet; Inspected (next card) = the accepted ones — kept apart, not combined. Clicking a card lists only those; click again for all. -->
+        <div class="nha-sc nha-sc-navy amp-card-btn" id="amp-card-po" data-acc="0" role="button" tabindex="0" title="Show only the POs whose delivery is not accepted yet (click again to show all)">
             <div class="nha-sc-top">
                 <div>
-                    <div class="nha-sc-label">Total PO Numbers</div>
-                    <div class="nha-sc-val" id="amp-kpi-total">—</div>
+                    <div class="nha-sc-label">PO</div>
+                    <div class="nha-sc-val" id="amp-kpi-pending">—</div>
                 </div>
             </div>
-            <p class="nha-kpi-sub">All records</p>
+            <p class="nha-kpi-sub">Delivery not accepted yet</p>
+        </div>
+        <div class="nha-sc nha-sc-green amp-card-btn" id="amp-card-inspected" data-acc="1" role="button" tabindex="0" title="Show only the deliveries that were accepted (click again to show all)">
+            <div class="nha-sc-top">
+                <div>
+                    <div class="nha-sc-label">Inspected</div>
+                    <div class="nha-sc-val" id="amp-kpi-inspected">—</div>
+                </div>
+            </div>
+            <p class="nha-kpi-sub">Delivery accepted</p>
         </div>
         <div class="nha-sc nha-sc-teal">
             <div class="nha-sc-top">
@@ -221,130 +224,9 @@ html.afims-dark[data-bs-theme="dark"] #amp-root .nha-code { color:#FFFFFF;backgr
     </div><!-- /#pdn-pane -->
     </div><!-- /#amp-pane-deliveries -->
 
-    <!-- ═════════ TAB 2: INFRASTRUCTURE ═════════ -->
-    <div id="amp-pane-infrastructure" hidden>
-        <!-- approved Infrastructure RFAs without a PO → fims.statement_work_accomplishments (form/infra-iar-form.php) -->
-        <div class="dna-switch no-print">
-            <button type="button" class="dna-sw active" id="dna-sw-ifr" onclick="dna_showView('ifr')">Infrastructure Records</button>
-            <button type="button" class="dna-sw" id="dna-sw-dna" onclick="dna_showView('dna')">Donated Assets</button>
-        </div>
-        <div id="ifr-main">
-        <!-- ── CARDS (GET /infra-iar/summary), by PHYSICAL accomplishment, like Construction in Progress; clicking one filters the list ── -->
-        <div class="nha-summary no-print" style="grid-template-columns:repeat(3, minmax(0, 1fr));">
-            <div class="nha-sc nha-sc-navy ifr-card-btn" data-status="ongoing" role="button" tabindex="0" title="Show the projects still being built (under 100% physical accomplishment)">
-                <div class="nha-sc-top"><div><div class="nha-sc-label">On Going Projects</div><div class="nha-sc-val" id="ifr-card-ongoing">—</div></div></div>
-                <p class="nha-kpi-sub">Under 100% physical accomplishment</p>
-            </div>
-            <div class="nha-sc nha-sc-amber ifr-card-btn" data-status="transfer" role="button" tabindex="0" title="Show the projects at 90% or more of physical accomplishment">
-                <div class="nha-sc-top"><div><div class="nha-sc-label">For Transfer</div><div class="nha-sc-val" id="ifr-card-transfer">—</div></div></div>
-                <p class="nha-kpi-sub">90% or more physical accomplishment</p>
-            </div>
-            <div class="nha-sc nha-sc-green ifr-card-btn" data-status="completed" role="button" tabindex="0" title="Show the projects that reached 100% physical accomplishment">
-                <div class="nha-sc-top"><div><div class="nha-sc-label">Completed Project</div><div class="nha-sc-val" id="ifr-card-completed">—</div></div></div>
-                <p class="nha-kpi-sub">100% physical accomplishment</p>
-            </div>
-        </div>
-        <div class="nha-filters no-print">
-            <div class="nha-filter-row">
-                <div class="nha-filter-group nha-filter-group-search">
-                    <label class="nha-filter-label">Search</label>
-                    <div class="nha-filter-search-wrap">
-                        <svg class="nha-filter-search-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                            <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
-                        </svg>
-                        <input type="text" id="ifr-filter-search" class="nha-filter-input" placeholder="Search IAR no., RFA no., project, location, program, contractor, work item…">
-                        <button class="nha-filter-clear-btn" id="ifr-search-clear" hidden type="button">×</button>
-                    </div>
-                </div>
-                <!-- searchable dropdowns (built by ifr_fcBuild() in form/infra-iar-form.php; the choices come from GET /infra-iar/filter-options) -->
-                <div class="nha-filter-group">
-                    <label class="nha-filter-label">Regional Office/District Office</label>
-                    <div class="amp-fc" id="ifr-fc-office" data-all="All offices"></div>
-                </div>
-                <div class="nha-filter-group">
-                    <label class="nha-filter-label">Contractor</label>
-                    <div class="amp-fc" id="ifr-fc-contractor" data-all="All contractors"></div>
-                </div>
-            </div>
-        </div>
-        <div class="nha-table-wrap">
-            <div class="nha-tbl-scroll">
-                <table class="nha-tbl">
-                    <thead>
-                        <tr>
-                            <th>#</th>
-                            <th>SWA Number</th>
-                            <th>RFA Number</th>
-                            <th>Project Name</th>
-                            <th>Contractor</th>
-                            <th>Regional Office/District Office</th>
-                            <th style="text-align:right;">Revised Contract Cost</th>
-                            <th>% Accomplishment</th>
-                            <th>Actions</th>
-                        </tr>
-                    </thead>
-                    <tbody id="ifr-tbody">
-                        <tr><td colspan="9"><div class="nha-loader"><div class="nha-spinner-sm"></div> Loading…</div></td></tr>
-                    </tbody>
-                </table>
-            </div>
-            <div class="nha-pag-wrap">
-                <span class="nha-pag-info">Showing <strong><span id="ifr-from">0</span>–<span id="ifr-to">0</span></strong> of <strong><span id="ifr-total">0</span></strong></span>
-                <div id="ifr-pagination" class="nha-pag-btns"></div>
-            </div>
-        </div>
-        </div><!-- /#ifr-main -->
-
-        <!-- donated assets (not based on an RFA): form/donated-asset-form.php -->
-        <div id="dna-pane" hidden>
-            <div class="nha-filters no-print">
-                <div class="nha-filter-row">
-                    <div class="nha-filter-group nha-filter-group-search">
-                        <label class="nha-filter-label">Search</label>
-                        <div class="nha-filter-search-wrap">
-                            <svg class="nha-filter-search-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                                <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
-                            </svg>
-                            <input type="text" id="dna-filter-search" class="nha-filter-input" placeholder="Search donation no., description, contractor (donor), location, TCT…">
-                            <button class="nha-filter-clear-btn" id="dna-search-clear" hidden type="button">×</button>
-                        </div>
-                    </div>
-                </div>
-            </div>
-            <div class="nha-table-wrap">
-                <div class="nha-tbl-scroll">
-                    <table class="nha-tbl">
-                        <thead>
-                            <tr>
-                                <th>#</th>
-                                <th>Donation Number</th>
-                                <th>Description</th>
-                                <th>Contractor</th>
-                                <th>Regional Office/District Office</th>
-                                <th>Location</th>
-                                <th>Donated Date</th>
-                                <th style="text-align:right;">Acquisition Cost</th>
-                                <th>Actions</th>
-                            </tr>
-                        </thead>
-                        <tbody id="dna-tbody">
-                            <tr><td colspan="9"><div class="nha-loader"><div class="nha-spinner-sm"></div> Loading…</div></td></tr>
-                        </tbody>
-                    </table>
-                </div>
-                <div class="nha-pag-wrap">
-                    <span class="nha-pag-info">Showing <strong><span id="dna-from">0</span>–<span id="dna-to">0</span></strong> of <strong><span id="dna-total">0</span></strong></span>
-                    <div id="dna-pagination" class="nha-pag-btns"></div>
-                </div>
-            </div>
-        </div><!-- /#dna-pane -->
-    </div><!-- /#amp-pane-infrastructure -->
 
 <?php include __DIR__ . '/form/dr-module-form.php'; ?>
-<?php include __DIR__ . '/form/infra-iar-form.php'; ?>
-<?php include __DIR__ . '/form/donated-asset-form.php'; ?>
 <?php include __DIR__ . '/form/property-donation-form.php'; ?>
-<?php include __DIR__ . '/form/infra-moa-form.php'; ?>
 
 </div><!-- /#amp-root -->
 
@@ -361,38 +243,12 @@ const AMP_PAGE_SIZE = 15;
 
 const $amp = id => document.getElementById(id);
 
-/* ── Tabs (Deliveries / Infrastructure) ────────────────────── */
-// Starts from ?tab= in the page URL and keeps it in sync (replaceState, no history entries), like the Memo Requests tabs.
-const AMP_TABS = ['deliveries', 'infrastructure'];
-let amp_activeTab = (() => {
-    const t = (new URLSearchParams(window.location.search).get('tab') || '').toLowerCase();
-    return AMP_TABS.includes(t) ? t : 'deliveries';
-})();
-
-function amp_syncTab() {
-    document.querySelectorAll('.nha-tabs .nha-tab').forEach(b => b.classList.toggle('active', b.dataset.tab === amp_activeTab));
-    AMP_TABS.forEach(t => { const p = $amp('amp-pane-' + t); if (p) p.hidden = t !== amp_activeTab; });
-    const infra = amp_activeTab === 'infrastructure';             // the header button adds a PO record (Deliveries) or an Infrastructure record
-    const label = $amp('amp-add-label');
-    if (label) label.textContent = infra ? 'Add Infrastructure Record' : 'Add PO Record';
-    const add = $amp('amp-add');
-    if (add) add.title = infra ? 'Add an Infrastructure record' : 'Add a PO record';
-    const don = $amp('amp-add-donated');                           // Add Donated Asset: Infrastructure tab only
-    if (don) don.style.display = infra ? '' : 'none';
-    const pdon = $amp('amp-add-pdonated');                          // Add Donated Asset (property): Deliveries tab only
-    if (pdon) pdon.style.display = infra ? 'none' : '';
-    if (infra && typeof ifr_load === 'function' && !ifr_loaded) ifr_load();   // the Infrastructure list loads the first time its tab opens
-    const url = new URL(window.location.href);
-    url.searchParams.set('tab', amp_activeTab);
-    if (!infra) { let pv = ''; try { pv = pdn_view; } catch (e) { /* not loaded yet */ } if (pv === 'don') url.searchParams.set('sub', 'donated'); else if (pv) url.searchParams.delete('sub'); }   // ?sub=donated: the Donated Assets list of this tab (kept on the first call, before the list switch is read)
-    else if (typeof dna_view !== 'undefined' && dna_view === 'dna') url.searchParams.set('sub', 'donated');
-    window.history.replaceState(window.history.state, '', url);
-}
-
-function amp_switchTab(tab) {
-    if (!AMP_TABS.includes(tab) || tab === amp_activeTab) return;
-    amp_activeTab = tab;
-    amp_syncTab();
+/* The Infrastructure tab moved to the Certificate of Accomplishment page: an old ?tab=infrastructure link is sent there. */
+function amp_redirectOldInfraLink() {
+    const q = new URLSearchParams(window.location.search);
+    if ((q.get('tab') || '').toLowerCase() !== 'infrastructure') return;
+    q.delete('tab');
+    window.location.replace('CertificateOfAccomplishmentPage' + (q.toString() ? '?' + q : ''));
 }
 
 /* ── Filters: Requesting Office/Dept and Supplier — searchable dropdowns ───────────────────────────── */
@@ -470,7 +326,7 @@ async function amp_bootstrapLoad() {
     amp_bindEvents();
     amp_initDateRange();
     amp_fcBuild();
-    amp_syncTab();
+    amp_redirectOldInfraLink();
     amp_loadFilterOptions();
     await amp_load();
 }
@@ -481,15 +337,8 @@ if (document.readyState === 'loading') {
 }
 
 function amp_bindEvents() {
-    $amp('amp-refresh')?.addEventListener('click', () => {
-        if (amp_activeTab === 'infrastructure') {
-            if (typeof dna_view !== 'undefined' && dna_view === 'dna') { dna_page = 1; dna_load(); return; }
-            ifr_page = 1; ifr_load(); return;
-        }
-        amp_page = 1; amp_load();
-    });
-    $amp('amp-add')?.addEventListener('click', () => amp_activeTab === 'infrastructure' ? ifr_openModal('add') : amp_openModal('add'));
-    $amp('amp-add-donated')?.addEventListener('click', () => dna_openModal('add'));
+    $amp('amp-refresh')?.addEventListener('click', () => { amp_page = 1; amp_load(); });
+    $amp('amp-add')?.addEventListener('click', () => amp_openModal('add'));
     $amp('amp-modal-close')?.addEventListener('click', amp_closeModal);
     $amp('amp-cancel')?.addEventListener('click', amp_closeModal);
     $amp('amp-form')?.addEventListener('submit', amp_save);
@@ -509,6 +358,21 @@ function amp_bindEvents() {
     });
 }
 
+/* ── Inspected card: the deliveries that were accepted ──────── */
+let amp_accFilter = '';                                   // '' = every PO | '0' = delivery not accepted yet (PO card) | '1' = accepted (Inspected card)
+function amp_toggleCard(acc) {
+    amp_accFilter = amp_accFilter === acc ? '' : acc;
+    document.querySelectorAll('.amp-card-btn').forEach(c => c.classList.toggle('selected', c.dataset.acc === amp_accFilter));
+    amp_page = 1; amp_load();
+}
+function amp_bindCards() {
+    document.querySelectorAll('.amp-card-btn').forEach(c => {
+        c.addEventListener('click', () => amp_toggleCard(c.dataset.acc));
+        c.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); amp_toggleCard(c.dataset.acc); } });
+    });
+}
+if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', amp_bindCards); else amp_bindCards();
+
 /* ── Load ──────────────────────────────────────────────────── */
 async function amp_load() {
     window.PagePreloader?.show();
@@ -522,6 +386,7 @@ async function amp_load() {
         if (amp_fcSel.vendor_id) params.set('vendor_id', amp_fcSel.vendor_id);  // Supplier filter
         if ($amp('amp-date-from')?.value) params.set('date_from', $amp('amp-date-from').value);   // PO Date range
         if ($amp('amp-date-to')?.value)   params.set('date_to', $amp('amp-date-to').value);
+        if (amp_accFilter !== '')         params.set('accepted', amp_accFilter);        // the PO card (0) / the Inspected card (1)
         const res  = await fetch(`${AMP_API}/list?${params}`, { credentials: 'same-origin', headers: amp_authHeaders() });
         if (!res.ok) throw new Error('HTTP ' + res.status);
         const json = await res.json();
@@ -529,10 +394,11 @@ async function amp_load() {
 
         amp_renderTable(json.data ?? []);
         amp_renderPagination(json.pagination ?? {});
-        $amp('amp-kpi-total').textContent = json.pagination?.total ?? (json.data ?? []).length;
+        $amp('amp-kpi-pending').textContent = json.summary?.po ?? 0;
         const kpiMoney = v => '₱ ' + Number(v || 0).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
         $amp('amp-kpi-po').textContent = kpiMoney(json.summary?.total_po_amount);
         $amp('amp-kpi-dr').textContent = kpiMoney(json.summary?.total_dr_amount);
+        $amp('amp-kpi-inspected').textContent = json.summary?.inspected ?? 0;
     } catch (e) {
         amp_renderTable([]);
         amp_toast(e.message, 'error');
@@ -556,7 +422,7 @@ function amp_renderTable(rows) {
     tbody.innerHTML = rows.map((r, i) => {
         return `<tr>
             <td class="nha-td-seq" style="vertical-align:top;">${offset + i + 1}</td>
-            <td style="vertical-align:top;white-space:nowrap;">${r.iar_number ? '<code class="nha-code">' + amp_esc(r.iar_number) + '</code>' : '—'}${r.delivery_accepted ? '<div style="margin-top:4px;"><span style="display:inline-block;padding:1px 8px;border-radius:10px;background:#DCFCE7;color:#166534;font-size:11px;font-weight:600;" title="Delivery accepted' + (r.delivery_accepted_at ? ' on ' + amp_escAttr(r.delivery_accepted_at) : '') + '">Accepted</span></div>' : ''}</td>
+            <td style="vertical-align:top;white-space:nowrap;">${r.iar_number ? '<code class="nha-code">' + amp_esc(r.iar_number) + '</code>' : '—'}</td>
             <td style="vertical-align:top;"><code class="nha-code">${amp_esc(r.po_number)}</code></td>
             <td style="vertical-align:top;white-space:nowrap;">${amp_esc(r.po_date || '—')}</td>
             <td style="vertical-align:top;">${amp_esc(r.requesting_office || '—')}</td>
@@ -687,7 +553,7 @@ function amp_toggleItems(btn) {
 }
 
 /* ── Pro-forma JEV: one tab per delivery receipt ───────────── */
-let amp_pf = { po: '', iar: '', rc: '', receipts: [], kind: 'po', id: 0 };   // kind 'infra' = the Infrastructure tab's pro-forma (one receipt = the record; id = its swa_id)
+let amp_pf = { po: '', iar: '', rc: '', receipts: [], kind: 'po', id: 0 };
 let amp_books = null;                                          // fims.books, loaded once (GET /books/all) for the pro-forma's Book picker
 
 async function amp_loadBooks() {
@@ -764,7 +630,6 @@ function amp_renderProforma(active) {
     const d   = amp_pfDraft(rc);
     const num = v => Number(v || 0).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     const lbl = r => r.code ? r.code + (r.title ? ' - ' + r.title : '') : '';
-    const infra = amp_pf.kind === 'infra';
     const rowHtml = (r, i) => `<div class="amp-jev-row amp-pf-row" data-i="${i}">
             <div class="amp-jev-c1">
                 <div class="amp-combo"><input type="text" class="amp-input amp-pf-acct" placeholder="Search account code or title" value="${amp_attrEsc(lbl(r))}"
@@ -777,13 +642,13 @@ function amp_renderProforma(active) {
     const tab = (r, i) => `<button type="button" class="amp-tab${i === active ? ' active' : ''}" onclick="amp_renderProforma(${i})">${amp_esc(r.dr_number || '—')}</button>`;
     const vrow = (k, v) => `<div class="amp-vw-row"><div class="amp-vw-k">${k}</div><div class="amp-vw-v">${v}</div></div>`;
     $amp('amp-view-body').innerHTML = `
-        <div class="amp-vw-card"><h4 class="amp-vw-card-title">${infra ? 'Infrastructure Record' : 'Delivery Receipt'}</h4>
-            ${vrow(infra ? 'SWA Number' : 'IAR Number',amp_pf.iar ? '<span class="amp-vw-code">' + amp_esc(amp_pf.iar) + '</span>' : '—')}
-            ${infra ? vrow('RFA Number', amp_esc(amp_pf.po)) + vrow('Regional Office/District Office', amp_esc(rc.office || '—')) + vrow('Project Code', amp_esc(rc.project_code || '—')) + vrow('Project Name', amp_esc(rc.project || '—')) + vrow('Program', amp_esc(rc.program || '—')) + vrow('Location', amp_esc(rc.location || '—')) + vrow('Contractor', amp_esc(rc.contractor || '—')) : vrow('Delivery Receipt No.', amp_esc(rc.dr_number))}
-            ${infra ? '' : vrow('Total Amount', '<span class="amp-vw-num">₱' + num(rc.total) + '</span>')}
+        <div class="amp-vw-card"><h4 class="amp-vw-card-title">Delivery Receipt</h4>
+            ${vrow('IAR Number', amp_pf.iar ? '<span class="amp-vw-code">' + amp_esc(amp_pf.iar) + '</span>' : '—')}
+            ${vrow('Delivery Receipt No.', amp_esc(rc.dr_number))}
+            ${vrow('Total Amount', '<span class="amp-vw-num">₱' + num(rc.total) + '</span>')}
         </div>
         <div class="amp-vw-card"><h4 class="amp-vw-card-title">Pro-forma JEV</h4>
-        ${infra ? '' : '<div class="amp-tabs">' + amp_pf.receipts.map(tab).join('') + '</div>'}
+        <div class="amp-tabs">${amp_pf.receipts.map(tab).join('')}</div>
         <div style="margin-top:14px;">
             <div class="amp-row c2" style="margin-bottom:12px;">
                 <div class="amp-group">
@@ -850,9 +715,9 @@ function amp_pfError(rc) {
     const t = amp_pfTotals(rc);
     const cap = Math.round((Number(rc.total) || 0) * 100);
     if (d.rows.some(r => !r.code || !((Number(r.debit) > 0) || (Number(r.credit) > 0)))) return { text: 'Choose an account code and enter a debit or a credit amount for every row.', hard: false };
-    if (amp_pf.kind !== 'infra' && (t.debit > cap || t.credit > cap)) {   // an infrastructure pro-forma is not limited to the record's amount: the user enters it
+    if (t.debit > cap || t.credit > cap) {
         const f = c => (c / 100).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-        return { text: 'The total (₱' + f(Math.max(t.debit, t.credit)) + ') exceeds the total amount of this ' + (amp_pf.kind === 'infra' ? 'IAR' : 'delivery receipt') + ' (₱' + f(cap) + ').', hard: true, pill: amp_pf.kind === 'infra' ? '&#10006; Exceeds IAR total' : '&#10006; Exceeds DR total' };
+        return { text: 'The total (₱' + f(Math.max(t.debit, t.credit)) + ') exceeds the total amount of this delivery receipt (₱' + f(cap) + ').', hard: true, pill: '&#10006; Exceeds DR total' };
     }
     if (t.debit !== t.credit) {                     // a journal entry must balance
         const f = c => (c / 100).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -923,9 +788,9 @@ async function amp_submitJev(active) {
     }
 
     const date = /^\d{4}-\d{2}-\d{2}$/.test(String(rc.delivery_date || '')) ? rc.delivery_date : new Date().toISOString().slice(0, 10);
-    const infra = amp_pf.kind === 'infra';
     const body = {
-        ...(infra ? { id: amp_pf.id } : { po_number: amp_pf.po, dr_number: rc.dr_number }),
+        po_number         : amp_pf.po,
+        dr_number         : rc.dr_number,
         jev_date          : date,
         fiscal_yr         : date.slice(0, 4),
         book_id           : d.book,
@@ -937,7 +802,7 @@ async function amp_submitJev(active) {
     if (btn) btn.disabled = true;
     window.PagePreloader?.show();
     try {
-        const res  = await fetch((infra ? AMP_API.replace(/\/po-dr$/, '') + '/infra-iar' : AMP_API) + '/proforma-submit', {
+        const res  = await fetch(AMP_API + '/proforma-submit', {
             method: 'POST', credentials: 'same-origin',
             headers: amp_authHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify(body),
         });

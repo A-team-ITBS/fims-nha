@@ -117,6 +117,22 @@ $app->get('/voucher/rfa/read/{id}', function ($request, $response, $args) use ($
     }
 })->add($accessMiddleware)->add($jwtMiddleware);
 
+// Box B ("Obligation") figures of the RFA(s) a voucher draws on — program source, approved COB, obligated for the year, available.
+// ?rfa_ids=1,2 (allocation ids). Read from the COB lines the RFAs are allotted against (DisbursementVoucherService::fetchBoxB()).
+$app->get('/voucher/box-b', function ($request, $response, $args) use ($VoucherService) {
+    try {
+        $ids    = array_filter(array_map('intval', explode(',', (string) ($request->getQueryParams()['rfa_ids'] ?? ''))));
+        $dvId   = (int) ($request->getQueryParams()['dv_id'] ?? 0);   // the DV being edited: left out of Disbursement for the year
+        $result = $VoucherService->fetchBoxB($ids, $dvId > 0 ? $dvId : null);
+
+        return $response->withJson($result, $result['success'] ? 200 : 500);
+    } catch (\Exception $e) {
+        LogError('GET /voucher/box-b ' . $e->getMessage());
+
+        return $response->withJson(['success' => false, 'message' => 'Internal server error'], 500);
+    }
+})->add($accessMiddleware)->add($jwtMiddleware);
+
 // SARO picker options — fims.fund_tracking WHERE tracking type is 'SARO'. One SARO backs only one
 // DV at a time, so a SARO already used by another active voucher is left out entirely.
 // Optional: fiscal_yr, search, exclude_dv_id (so an in-progress edit keeps showing the SARO it
@@ -131,6 +147,19 @@ $app->get('/voucher/saro/all', function ($request, $response, $args) use ($Vouch
         return $response->withJson($result, $result['success'] ? 200 : 500);
     } catch (\Exception $e) {
         LogError('GET /voucher/saro/all ' . $e->getMessage());
+
+        return $response->withJson(['success' => false, 'message' => 'Internal server error'], 500);
+    }
+})->add($accessMiddleware)->add($jwtMiddleware);
+
+// Bank-account picker for a COE DV (no SARO) — active accounts, each with its available (GL book) balance.
+$app->get('/voucher/bank/all', function ($request, $response, $args) use ($VoucherService) {
+    try {
+        $result = $VoucherService->fetchBankOptions();
+
+        return $response->withJson($result, $result['success'] ? 200 : 500);
+    } catch (\Exception $e) {
+        LogError('GET /voucher/bank/all ' . $e->getMessage());
 
         return $response->withJson(['success' => false, 'message' => 'Internal server error'], 500);
     }
@@ -185,10 +214,27 @@ $app->post('/voucher/{id}/status', function ($request, $response, $args) use ($V
             return $response->withJson(['success' => false, 'message' => 'status is required.'], 400);
         }
         $result = $VoucherService->changeStatus($args['id'], $status, (int) $request->getAttribute('user_id'), isset($body['notes']) ? (string) $body['notes'] : null);
+        if (!empty($result['success'])) {
+            $VoucherService->saveSigners($args['id'], $body['signers'] ?? null, (int) $request->getAttribute('user_id'));   // the names typed in the viewer's role card
+        }
 
         return $response->withJson($result, $result['httpCode'] ?? ($result['success'] ? 200 : 400));
     } catch (\Exception $e) {
         LogError('POST /voucher/status ' . $e->getMessage());
+
+        return $response->withJson(['success' => false, 'message' => 'Internal server error'], 500);
+    }
+})->add($accessMiddleware)->add($jwtMiddleware);
+
+// FMD sets the bank a COE voucher draws on (FOR_FMD_REVIEW only) — body: { bank_account_id: number|null }
+$app->post('/voucher/{id}/fund-bank', function ($request, $response, $args) use ($VoucherService) {
+    try {
+        $body   = $request->getParsedBody() ?: [];
+        $result = $VoucherService->setFundBank($args['id'], $body['bank_account_id'] ?? '', (int) $request->getAttribute('user_id'));
+
+        return $response->withJson($result, $result['httpCode'] ?? ($result['success'] ? 200 : 400));
+    } catch (\Exception $e) {
+        LogError('POST /voucher/fund-bank ' . $e->getMessage());
 
         return $response->withJson(['success' => false, 'message' => 'Internal server error'], 500);
     }

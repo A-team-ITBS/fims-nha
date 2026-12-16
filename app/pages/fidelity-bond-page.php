@@ -62,7 +62,7 @@ $fbCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css');
 <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js" defer></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js" defer></script>
 
-<div class="fims-wrap" id="fbModule">
+<div class="fims-wrap fims-treasury" id="fbModule">
 
     <div class="fims-page-header">
         <div class="fims-page-header-bubbles"><span></span><span></span><span></span><span></span><span></span></div>
@@ -406,19 +406,16 @@ $fbCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css');
 </div>
 
 <style>
-#fbModule .fims-card-blue, #fbModule .fims-card-green, #fbModule .fims-card-amber,
-#fbModule .fims-card-red, #fbModule .fims-card-gray { --fims-card-color: #000E3E; }
-#fbModule .fims-btn-primary { background:#000E3E; color:#fff; }
-#fbModule .fims-btn-primary:hover { background:#000a2e; color:#fff; }
-#fbModule .fims-btn-outline { color:#000E3E; border-color:#000E3E; }
-#fbModule .fims-btn-outline:hover { background:#000E3E; color:#fff; }
+/* The navy KPI cards and buttons are the fims-treasury kit on the page root (_shared/css/nha-fims.css). Everything below is
+   this page's own, scoped to the page with :where(#fbModule) (which adds no specificity, so the shared table / form rules
+   still win where they did before). No dark-mode rules here, so the page doesn't use fims-treasury-dark. */
 
 /* Dashboard status tiles — one flat card per lifecycle status (Expired/
    Expiring/Pending Bond/Applied/Bonded), a colored dot standing in for the
    fims-card-* accent bar used elsewhere, since these are plain status
    counts rather than the rainbow-KPI convention. */
-.fb-tile-row { display: flex; gap: 12px; flex-wrap: wrap; margin-bottom: 16px; }
-.fb-tile {
+:where(#fbModule) .fb-tile-row { display: flex; gap: 12px; flex-wrap: wrap; margin-bottom: 16px; }
+:where(#fbModule) .fb-tile {
     flex: 1 1 180px;
     background: var(--fims-surface, #fff);
     border: 1px solid var(--fims-border, #E4ECF2);
@@ -427,59 +424,59 @@ $fbCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css');
     cursor: pointer;
     transition: border-color .15s ease, box-shadow .15s ease;
 }
-.fb-tile:hover { border-color: #000E3E; box-shadow: 0 1px 4px rgba(0,14,62,.1); }
-.fb-tile.fb-active { border-color: #d97706; box-shadow: 0 0 0 1px #d97706; }
-.fb-tile-top { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; }
-.fb-tile-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
-.fb-dot-red    { background: #dc2626; }
-.fb-dot-amber  { background: #d97706; }
-.fb-dot-gray   { background: #6b7280; }
-.fb-dot-blue   { background: #2563eb; }
-.fb-dot-green  { background: #16a34a; }
-.fb-tile-label { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .03em; color: var(--fims-text-subtle, #62657E); }
-.fb-tile-value { font-size: 26px; font-weight: 800; color: #1A1B21; line-height: 1.2; }
-.fb-tile-sub { font-size: 11px; color: var(--fims-text-subtle, #62657E); margin-top: 2px; }
-.fb-upload-status { font-size: 12px; color: var(--fims-text-subtle, #62657E); margin-top: 4px; min-height: 16px; }
-.fb-upload-status.fb-upload-ok { color: #15803d; }
-.fb-upload-status.fb-upload-error { color: #dc2626; }
+:where(#fbModule) .fb-tile:hover { border-color: #000E3E; box-shadow: 0 1px 4px rgba(0,14,62,.1); }
+:where(#fbModule) .fb-tile.fb-active { border-color: #d97706; box-shadow: 0 0 0 1px #d97706; }
+:where(#fbModule) .fb-tile-top { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; }
+:where(#fbModule) .fb-tile-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
+:where(#fbModule) .fb-dot-red    { background: #dc2626; }
+:where(#fbModule) .fb-dot-amber  { background: #d97706; }
+:where(#fbModule) .fb-dot-gray   { background: #6b7280; }
+:where(#fbModule) .fb-dot-blue   { background: #2563eb; }
+:where(#fbModule) .fb-dot-green  { background: #16a34a; }
+:where(#fbModule) .fb-tile-label { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .03em; color: var(--fims-text-subtle, #62657E); }
+:where(#fbModule) .fb-tile-value { font-size: 26px; font-weight: 800; color: #1A1B21; line-height: 1.2; }
+:where(#fbModule) .fb-tile-sub { font-size: 11px; color: var(--fims-text-subtle, #62657E); margin-top: 2px; }
+:where(#fbModule) .fb-upload-status { font-size: 12px; color: var(--fims-text-subtle, #62657E); margin-top: 4px; min-height: 16px; }
+:where(#fbModule) .fb-upload-status.fb-upload-ok { color: #15803d; }
+:where(#fbModule) .fb-upload-status.fb-upload-error { color: #dc2626; }
 
 /* "Officers named in the letter" table (CL draft) */
-.fb-cl-officers-table tbody tr:nth-child(even) { background: var(--fims-surface-alt, #F7F9FC); }
-.fb-cl-officers-table td { vertical-align: middle; padding-top: 10px; padding-bottom: 10px; }
-.fb-cl-officer-name { font-weight: 600; color: #1A1B21; }
-.fb-cl-officer-sub { font-size: 11px; color: var(--fims-text-subtle, #62657E); margin-top: 1px; }
-.fb-cl-new-listing-range { font-size: 12px; color: #1A1B21; white-space: nowrap; }
-.fb-app-officers-list { border: 1px solid var(--fims-border, #E4ECF2); border-radius: var(--fims-radius, 10px); }
-.fb-app-officer-item {
+:where(#fbModule) .fb-cl-officers-table tbody tr:nth-child(even) { background: var(--fims-surface-alt, #F7F9FC); }
+:where(#fbModule) .fb-cl-officers-table td { vertical-align: middle; padding-top: 10px; padding-bottom: 10px; }
+:where(#fbModule) .fb-cl-officer-name { font-weight: 600; color: #1A1B21; }
+:where(#fbModule) .fb-cl-officer-sub { font-size: 11px; color: var(--fims-text-subtle, #62657E); margin-top: 1px; }
+:where(#fbModule) .fb-cl-new-listing-range { font-size: 12px; color: #1A1B21; white-space: nowrap; }
+:where(#fbModule) .fb-app-officers-list { border: 1px solid var(--fims-border, #E4ECF2); border-radius: var(--fims-radius, 10px); }
+:where(#fbModule) .fb-app-officer-item {
     display: flex; align-items: center; gap: 12px;
     padding: 11px 14px; cursor: pointer;
     border-bottom: 1px solid var(--fims-border, #E4ECF2);
     transition: background .15s ease;
 }
-.fb-app-officer-item:last-child { border-bottom: none; }
-.fb-app-officer-item:nth-child(even) { background: var(--fims-surface-alt, #F7F9FC); }
-.fb-app-officer-item:hover { background: var(--afims-primary-soft, #E6EBF6); }
-.fb-app-officer-item input[type="checkbox"] { flex-shrink: 0; width: 15px; height: 15px; margin: 0; }
-.fb-app-officer-info { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1 1 auto; }
-.fb-app-officer-name { font-size: 13px; font-weight: 600; color: #1A1B21; }
-.fb-app-officer-sub { font-size: 11.5px; color: var(--fims-text-subtle, #62657E); }
-.fb-app-new-expiry { color: var(--afims-primary-text, #0035A9); font-weight: 600; }
-.fb-app-status-pill {
+:where(#fbModule) .fb-app-officer-item:last-child { border-bottom: none; }
+:where(#fbModule) .fb-app-officer-item:nth-child(even) { background: var(--fims-surface-alt, #F7F9FC); }
+:where(#fbModule) .fb-app-officer-item:hover { background: var(--afims-primary-soft, #E6EBF6); }
+:where(#fbModule) .fb-app-officer-item input[type="checkbox"] { flex-shrink: 0; width: 15px; height: 15px; margin: 0; }
+:where(#fbModule) .fb-app-officer-info { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1 1 auto; }
+:where(#fbModule) .fb-app-officer-name { font-size: 13px; font-weight: 600; color: #1A1B21; }
+:where(#fbModule) .fb-app-officer-sub { font-size: 11.5px; color: var(--fims-text-subtle, #62657E); }
+:where(#fbModule) .fb-app-new-expiry { color: var(--afims-primary-text, #0035A9); font-weight: 600; }
+:where(#fbModule) .fb-app-status-pill {
     flex-shrink: 0; display: flex; align-items: center; justify-content: center;
     min-width: 170px; font-size: 12px; font-weight: 600;
     padding: 9px 14px; border-radius: 10px; text-align: center;
     background: var(--afims-primary-soft, #E6EBF6); color: var(--afims-primary-text, #0035A9);
 }
-.fb-cl-remove-btn {
+:where(#fbModule) .fb-cl-remove-btn {
     display: inline-flex; align-items: center; justify-content: center;
     width: 28px; height: 28px; border-radius: 6px; border: none;
     background: transparent; color: var(--fims-text-subtle, #62657E);
     cursor: pointer; transition: background .15s ease, color .15s ease;
 }
-.fb-cl-remove-btn:hover { background: #FEE2E2; color: #dc2626; }
+:where(#fbModule) .fb-cl-remove-btn:hover { background: #FEE2E2; color: #dc2626; }
 
 /* Confirmation Letter scan dropzone */
-.fb-cl-dropzone {
+:where(#fbModule) .fb-cl-dropzone {
     border: 2px dashed var(--fims-border, #E4ECF2);
     border-radius: var(--fims-radius-lg, 12px);
     padding: 22px 18px;
@@ -487,33 +484,33 @@ $fbCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css');
     transition: border-color .15s ease, background .15s ease;
     background: var(--fims-surface, #fff);
 }
-.fb-cl-dropzone:hover,
-.fb-cl-dropzone.fb-cl-dropzone-drag { border-color: #000E3E; background: var(--afims-primary-soft, #E6EBF6); }
-#fbClDropzoneIdle { text-align: center; }
-.fb-cl-dropzone-icon { display: block; font-size: 30px; color: #000E3E; margin-bottom: 8px; }
-.fb-cl-dropzone-title { font-size: 13.5px; font-weight: 600; color: #1A1B21; }
-.fb-cl-dropzone-hint { font-size: 11.5px; color: var(--fims-text-subtle, #62657E); margin-top: 3px; }
-.fb-cl-dropzone-file { display: flex; align-items: center; gap: 12px; cursor: default; }
-.fb-cl-file-icon { font-size: 26px; color: #000E3E; flex-shrink: 0; width: 28px; text-align: center; }
-.fb-cl-file-icon.fb-cl-spin { animation: fb-cl-spin 1s linear infinite; }
+:where(#fbModule) .fb-cl-dropzone:hover,
+:where(#fbModule) .fb-cl-dropzone.fb-cl-dropzone-drag { border-color: #000E3E; background: var(--afims-primary-soft, #E6EBF6); }
+:where(#fbModule) #fbClDropzoneIdle { text-align: center; }
+:where(#fbModule) .fb-cl-dropzone-icon { display: block; font-size: 30px; color: #000E3E; margin-bottom: 8px; }
+:where(#fbModule) .fb-cl-dropzone-title { font-size: 13.5px; font-weight: 600; color: #1A1B21; }
+:where(#fbModule) .fb-cl-dropzone-hint { font-size: 11.5px; color: var(--fims-text-subtle, #62657E); margin-top: 3px; }
+:where(#fbModule) .fb-cl-dropzone-file { display: flex; align-items: center; gap: 12px; cursor: default; }
+:where(#fbModule) .fb-cl-file-icon { font-size: 26px; color: #000E3E; flex-shrink: 0; width: 28px; text-align: center; }
+:where(#fbModule) .fb-cl-file-icon.fb-cl-spin { animation: fb-cl-spin 1s linear infinite; }
 @keyframes fb-cl-spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
-.fb-cl-file-info { flex: 1 1 auto; min-width: 0; }
-.fb-cl-file-name { font-size: 13px; font-weight: 600; color: #1A1B21; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.fb-cl-file-status { font-size: 11.5px; color: var(--fims-text-subtle, #62657E); margin-top: 2px; }
-.fb-cl-file-status.fb-cl-status-ok { color: #15803d; }
-.fb-cl-file-status.fb-cl-status-error { color: #dc2626; }
-.fb-cl-progress-track { height: 4px; border-radius: 2px; background: var(--fims-border, #E4ECF2); margin-top: 7px; overflow: hidden; }
-.fb-cl-progress-bar { height: 100%; width: 35%; border-radius: 2px; background: #000E3E; animation: fb-cl-progress-slide 1.1s ease-in-out infinite; }
+:where(#fbModule) .fb-cl-file-info { flex: 1 1 auto; min-width: 0; }
+:where(#fbModule) .fb-cl-file-name { font-size: 13px; font-weight: 600; color: #1A1B21; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+:where(#fbModule) .fb-cl-file-status { font-size: 11.5px; color: var(--fims-text-subtle, #62657E); margin-top: 2px; }
+:where(#fbModule) .fb-cl-file-status.fb-cl-status-ok { color: #15803d; }
+:where(#fbModule) .fb-cl-file-status.fb-cl-status-error { color: #dc2626; }
+:where(#fbModule) .fb-cl-progress-track { height: 4px; border-radius: 2px; background: var(--fims-border, #E4ECF2); margin-top: 7px; overflow: hidden; }
+:where(#fbModule) .fb-cl-progress-bar { height: 100%; width: 35%; border-radius: 2px; background: #000E3E; animation: fb-cl-progress-slide 1.1s ease-in-out infinite; }
 @keyframes fb-cl-progress-slide { 0% { transform: translateX(-110%); } 100% { transform: translateX(380%); } }
-.fb-cl-file-remove {
+:where(#fbModule) .fb-cl-file-remove {
     flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center;
     width: 28px; height: 28px; border-radius: 6px; border: none; background: transparent;
     color: var(--fims-text-subtle, #62657E); cursor: pointer; transition: background .15s ease, color .15s ease;
 }
-.fb-cl-file-remove:hover { background: #FEE2E2; color: #dc2626; }
+:where(#fbModule) .fb-cl-file-remove:hover { background: #FEE2E2; color: #dc2626; }
 @media (prefers-reduced-motion: reduce) {
-    .fb-cl-file-icon.fb-cl-spin { animation: none; }
-    .fb-cl-progress-bar { animation: none; width: 100%; }
+    :where(#fbModule) .fb-cl-file-icon.fb-cl-spin { animation: none; }
+    :where(#fbModule) .fb-cl-progress-bar { animation: none; width: 100%; }
 }
 </style>
 

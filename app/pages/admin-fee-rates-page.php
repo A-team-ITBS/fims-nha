@@ -77,12 +77,15 @@ const afr_esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '
 function afr_toast(msg, type = 'info') {
     if (window.Swal) Swal.mixin({ toast: true, position: 'top-end', showConfirmButton: false, timer: 3500 }).fire({ icon: type, title: msg });
 }
+// Give the path WITHOUT a leading slash (billings, billings/<id>/decide …); this adds it. On a sub-folder deployment
+// _shared/subfolder-prefix.php puts the folder in front of every quoted string that starts with a slash, so a path written with one
+// went out as …/api/admin-fee/fims-nha/billings (401 on dev-bms). The base (AF_API / AFR_API) already carries the folder.
 async function afr_req(method, path, body) {
     const headers = { Accept: 'application/json' };
     const t = window.ew && window.ew.API_JWT_TOKEN;
     if (t) headers['X-Authorization'] = 'Bearer ' + t;
     if (body !== undefined) headers['Content-Type'] = 'application/json';
-    const res = await fetch(AFR_API + path, { method, credentials: 'same-origin', headers, body: body !== undefined ? JSON.stringify(body) : undefined });
+    const res = await fetch(AFR_API + '/' + String(path).replace(/^\/+/, ''), { method, credentials: 'same-origin', headers, body: body !== undefined ? JSON.stringify(body) : undefined });
     const json = await res.json().catch(() => ({}));
     if (!res.ok || json.success === false) { const e = new Error(json.message || 'HTTP ' + res.status); e.errors = json.errors || []; throw e; }
     return json;
@@ -105,7 +108,7 @@ async function afr_boot() {
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', afr_boot); else afr_boot();
 
 async function afr_load() {
-    const r = await afr_req('GET', '/rates');
+    const r = await afr_req('GET', 'rates');
     afr.rates = r.data;
     afr.can = !!r.permissions?.accounting;
     $afr('afr-add').hidden = !afr.can;
@@ -130,7 +133,7 @@ async function afr_delete(x) {
     if (!ok) return;
     window.PagePreloader?.show();
     try {
-        const r = await afr_req('DELETE', '/rates/' + x.rate_id);
+        const r = await afr_req('DELETE', 'rates/' + x.rate_id);
         afr_toast(r.message, 'success');
         await afr_load();
     } catch (e) {
@@ -154,7 +157,7 @@ async function afr_save() {
     const body = { rate: $afr('afr-m-rate').value, is_active: $afr('afr-m-active').value === '1' };
     window.PagePreloader?.show();
     try {
-        const r = await afr_req(afr.editId ? 'PUT' : 'POST', '/rates' + (afr.editId ? '/' + afr.editId : ''), body);
+        const r = await afr_req(afr.editId ? 'PUT' : 'POST', 'rates' + (afr.editId ? '/' + afr.editId : ''), body);
         afr_toast(r.message, 'success');
         afr_close();
         await afr_load();

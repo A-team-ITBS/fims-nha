@@ -149,7 +149,7 @@ class InfraIarService
                                        AND (ln.value ->> 'account_code' IN ({$this->infraCodesSql()})
                                             OR ln.value ->> 'account_code' ~ ('^(' || {$this->infraCodesRegexSql()} || ')-')))
                         AND NOT {$this->po->activeDvSql()}
-                        AND NOT EXISTS (SELECT 1 FROM {$this->t} s WHERE s.allocation_id = a.allocation_id)";
+                        AND NOT EXISTS (SELECT 1 FROM {$this->t} s WHERE s.allocation_id = a.allocation_id)" . $this->scopeSql();   // a Regional / District user: the RFAs of their own office only
         }
         if ($search !== '') {
             $s      = $this->q('%' . $search . '%');
@@ -234,6 +234,105 @@ class InfraIarService
         } catch (\Exception $e) {
             return ['success' => false, 'message' => $e->getMessage()];
         }
+    }
+
+    /* ─────────────────────────── who is asking (Region offices / Accounting) ─────────────────────────── */
+
+    /** The logged-in user as the Infrastructure tab sees them (forUser()): { role, rc_ids }. null = not set (an internal call): no restriction. */
+    private ?array $actor = null;
+
+    /** The Accounting Department (RC 35-074-0000000-031): sees every project, prepares the pro-forma JEVs, adds nothing. */
+    public const ACCOUNTING_RC = '012';
+
+    /**
+     * Sets who is asking, from the JWT user id (routes/infra_iar.php, before each Infrastructure tab route). Roles:
+     *   admin      — the system administrator (user level -1), or no user row: everything;
+     *   region     — a user of a Regional / District office (responsibility_code.office_type): sees and records ONLY the projects / RFAs of their own RC and the offices under it;
+     *                inputs the project details, the accomplishments and the MOA; does NOT see the pro-forma JEV;
+     *   accounting — a user of the Accounting Department: sees every project, only the pro-forma JEV (and the status of the JEVs), cannot add or edit a record;
+     *   other      — any other office: as before (no restriction).
+     */
+    public function forUser(int $userId): static
+    {
+        $this->actor = ['role' => 'other', 'rc_ids' => []];
+        try {
+            $u = $userId > 0 ? App\ExecuteRow('SELECT u.user_level_id, u.rc_id, rc.office_type FROM uac.users u LEFT JOIN fims.responsibility_code rc ON rc.rc_id = u.rc_id WHERE u.user_id = ' . (int) $userId, 'DB') : null;
+            if (!$u || (string) $u['user_level_id'] === '-1') {
+                $this->actor['role'] = 'admin';
+            } elseif (in_array((string) ($u['office_type'] ?? ''), ['Regional', 'District'], true)) {
+                $this->actor = ['role' => 'region', 'rc_ids' => GlobalService::getRcIdsInScope((string) $u['rc_id']) ?: [(string) $u['rc_id']]];
+            } elseif ((string) ($u['rc_id'] ?? '') === self::ACCOUNTING_RC) {
+                $this->actor['role'] = 'accounting';
+            }
+        } catch (\Throwable $e) {
+            App\LogError('InfraIarService::forUser ' . $e->getMessage());
+            $this->actor = ['role' => 'region', 'rc_ids' => ['-']];   // fail closed: nothing is visible
+        }
+
+        return $this;
+    }
+
+    /** What the page offers the user: { role, add, edit, proforma, status } (the page hides the rest; every API route re-checks it). */
+    public function capabilities(int $userId): array
+    {
+        $role = $this->forUser($userId)->actor['role'];
+
+        return [
+            'role'     => $role,
+            'add'      => $role !== 'accounting',                          // Add Infrastructure Record
+            'donated'  => $role !== 'region',                              // the Donated Assets list and Add Donated Asset: the Accounting Department's (a Regional / District office does not see them)
+            'edit'     => $role !== 'accounting',                          // Edit, Add Accomplishment, Upload MOA/Transfer
+            'proforma' => $role !== 'region',                              // Pro-forma JEV
+            'status'   => in_array($role, ['accounting', 'admin'], true),  // the Status column + the Pending JEV Posting card
+        ];
+    }
+
+    private function can(string $what): bool
+    {
+        $role = $this->actor['role'] ?? 'admin';
+
+        return match ($what) {
+            'edit', 'add' => $role !== 'accounting',
+            'proforma'    => $role !== 'region',
+            'donated'     => $role !== 'region',
+            default       => true,
+        };
+    }
+
+    /**
+     * The Accounting Department and the administrator work the JEVs: for them a project with an unposted JEV is under the Pending JEV Posting card only, and reaches
+     * On Going / For Transfer / Completed once its JEV is posted.
+     */
+    private function seesPendingSeparately(): bool
+    {
+        return in_array($this->actor['role'] ?? '', ['accounting', 'admin'], true);
+    }
+
+    /** " AND <col> IN (…the user's offices…)" for a region user, '' for everyone else. */
+    private function scopeSql(string $col = 'a.requesting_rc_id'): string
+    {
+        if (($this->actor['role'] ?? '') !== 'region') {
+            return '';
+        }
+
+        return " AND {$col} IN (" . implode(', ', array_map(fn ($id) => $this->q((string) $id), $this->actor['rc_ids'] ?: ['-'])) . ')';
+    }
+
+    /** A 403 answer when the user may not do $what on the record $swaId (0 = no record involved), else null. */
+    public function deny(string $what, int $swaId = 0): ?array
+    {
+        if (!$this->can($what)) {
+            return ['success' => false, 'httpCode' => 403, 'message' => match ($what) {
+                'proforma' => 'The pro-forma JEV is prepared by the Accounting Department.',
+                'donated'  => 'Donated assets are recorded by the Accounting Department.',
+                default    => 'The Accounting Department can only prepare the pro-forma JEV; the project details are recorded by the Regional / District office.',
+            }];
+        }
+        if ($swaId > 0 && $this->scopeSql() !== '' && !App\ExecuteRow("SELECT 1 FROM {$this->t} s JOIN fims.budget_allocation a ON a.allocation_id = s.allocation_id WHERE s.swa_id = " . $swaId . $this->scopeSql(), 'DB')) {
+            return ['success' => false, 'httpCode' => 403, 'message' => 'This record belongs to another office.'];
+        }
+
+        return null;
     }
 
     /* ─────────────────────────── validation ─────────────────────────── */
@@ -406,9 +505,8 @@ class InfraIarService
             }
             $items[] = ['description' => $desc, 'cost' => $cost, 'accomplishment_pct' => $pct];
         }
-        if (!$items) {
-            return [null, 'Add at least one item to the Statement of Work Accomplishments.'];
-        }
+        // the Statement of Work is optional: a record can be saved without an accomplishment (items are then added with Actions → Add Accomplishment);
+        // an item that has a cost or a percentage must have its description (checked above)
         $pctHundredths = 0;
         foreach ($items as $it) {
             $pctHundredths += (int) round((float) $it['accomplishment_pct'] * 100);
@@ -429,7 +527,9 @@ class InfraIarService
                           s.reference_number, s.status AS asset_status, (s.donation_details IS NOT NULL) AS donated, COALESCE(s.donation_details ->> 'contractor', s.donation_details ->> 'description') AS contractor, s.donation_details ->> 'description' AS project_name,
                           s.donation_details ->> 'location' AS location, s.donation_details ->> 'rc_id' AS donated_rc_id, s.donation_details ->> 'multiple_node_id' AS multiple_node_id,
                           (SELECT xs.name FROM fims.journal_entry_vouchers xj JOIN fims.settings_status xs ON xs.id = xj.status_id
-                            WHERE xj.jev_id = NULLIF(s.transfer_line -> 0 ->> 'jev_id', '')::int) AS transfer_jev_status";
+                            WHERE xj.jev_id = NULLIF(s.transfer_line -> 0 ->> 'jev_id', '')::int) AS transfer_jev_status,
+                          (SELECT xs.name FROM fims.journal_entry_vouchers xj JOIN fims.settings_status xs ON xs.id = xj.status_id
+                            WHERE xj.jev_id = NULLIF(s.line_transaction -> 0 ->> 'jev_id', '')::int) AS jev_status";
 
     /** A transfer only counts (shows in MI / PED / Fixed Assets, and leaves CIP / WIP) once its JEV is approved (APPROVED, or POSTED after it). */
     private const APPROVED_JEV = "('APPROVED', 'POSTED')";
@@ -498,6 +598,9 @@ class InfraIarService
         }
         // moved (visible in MI / PED / Fixed Assets) only when the transfer JEV is approved; until then the project stays in CIP / WIP, marked "for approval"
         $r['transfer_approved'] = !empty($tl['jev_id']) && in_array(strtoupper((string) ($r['transfer_jev_status'] ?? '')), ['APPROVED', 'POSTED'], true);
+        // an unposted accounting event: the recording JEV (not yet prepared, or not POSTED) or the transfer JEV (prepared, not POSTED) — the "Pending JEV Posting" card
+        $r['pending_jev'] = strtoupper((string) ($r['jev_status'] ?? '')) !== 'POSTED'
+            || (!empty($tl['jev_id']) && strtoupper((string) ($r['transfer_jev_status'] ?? '')) !== 'POSTED');
         unset($r['transfer_line']);
         // r['category'] is the stored column: the title of the record's one CIP / WIP account entry, set when the pro-forma JEV is submitted (linkJev)
         unset($r['line_transaction']);
@@ -1630,17 +1733,24 @@ class InfraIarService
             $offices = App\ExecuteRows(
                 "SELECT DISTINCT a.requesting_rc_id AS value, COALESCE(rc.rc_name, a.requesting_rc_id) AS label
                  {$from} LEFT JOIN fims.responsibility_code rc ON rc.rc_id = a.requesting_rc_id
-                 WHERE COALESCE(a.requesting_rc_id, '') <> '' ORDER BY label",
+                 WHERE COALESCE(a.requesting_rc_id, '') <> ''" . $this->scopeSql() . ' ORDER BY label',
                 'DB'
             ) ?: [];
             $contractors = App\ExecuteRows(
                 "SELECT DISTINCT v.vendor_id::text AS value, v.vendor_name AS label
                  {$from} JOIN fims.vendors v ON v.vendor_id = a.vendor_id
-                 WHERE COALESCE(v.vendor_name, '') <> '' ORDER BY label",
+                 WHERE COALESCE(v.vendor_name, '') <> ''" . $this->scopeSql() . ' ORDER BY label',
                 'DB'
             ) ?: [];
 
-            return ['success' => true, 'data' => ['offices' => $offices, 'contractors' => $contractors]];
+            // the offices of the donated assets (their own list's filter): the Accounting Department's — a Regional / District office has no donated assets
+            $donated = $this->can('donated') ? (App\ExecuteRows(
+                "SELECT DISTINCT rc.rc_id AS value, rc.rc_name AS label FROM {$this->t} s JOIN fims.responsibility_code rc ON rc.rc_id = s.donation_details ->> 'rc_id'
+                  WHERE s.donation_details IS NOT NULL ORDER BY label",
+                'DB'
+            ) ?: []) : [];
+
+            return ['success' => true, 'data' => ['offices' => $offices, 'contractors' => $contractors, 'donated_offices' => $donated]];
         } catch (\Exception $e) {
             return ['success' => false, 'message' => $e->getMessage()];
         }
@@ -1652,6 +1762,9 @@ class InfraIarService
      */
     public function moaRead(int $id): array
     {
+        if ($d = $this->deny('read', $id)) {
+            return $d;
+        }
         try {
             $r = App\ExecuteRow("SELECT swa_number, reference_number, moa_node_id::text AS node FROM {$this->t} WHERE donation_details IS NULL AND swa_id = " . (int) $id, 'DB');
             if (!$r) {
@@ -1743,6 +1856,9 @@ class InfraIarService
     /** POST /infra-iar/reference-save?id= { reference_number } — edits the Project Reference (= the Project Code shown on the lifecycle pages) of a record: Merchandise Inventory → Edit, and the transfer window. */
     public function referenceSave(int $id, string $ref): array
     {
+        if ($d = $this->deny('edit', $id)) {
+            return $d;
+        }
         try {
             $ref = trim($ref);
             if ($ref === '' || mb_strlen($ref) > 100) {
@@ -1770,6 +1886,9 @@ class InfraIarService
     /** POST /infra-iar/moa-save?id= { reference_number, file_data[{document_name, link}] } — saves the Project Reference and adds the documents to the record's MOA batch. */
     public function moaSave(int $id, array $body, ?int $userId = null): array
     {
+        if ($d = $this->deny('edit', $id)) {
+            return $d;
+        }
         try {
             $cur = App\ExecuteRow("SELECT moa_node_id::text AS node FROM {$this->t} WHERE donation_details IS NULL AND swa_id = " . (int) $id, 'DB');
             if (!$cur) {
@@ -1871,10 +1990,15 @@ class InfraIarService
     public function infraSummary(): array
     {
         try {
-            $rows = App\ExecuteRows('SELECT ' . self::COLS . " {$this->from()} WHERE s.donation_details IS NULL", 'DB') ?: [];
-            $n    = ['ongoing' => 0, 'for_transfer' => 0, 'completed' => 0];
+            $rows = App\ExecuteRows('SELECT ' . self::COLS . " {$this->from()} WHERE s.donation_details IS NULL" . $this->scopeSql(), 'DB') ?: [];
+            $n    = ['ongoing' => 0, 'for_transfer' => 0, 'completed' => 0, 'pending_jev' => 0];
             foreach ($this->live($rows) as $r) {
-                $b = $this->infraBucket($this->shape($r));
+                $r = $this->shape($r);
+                $n['pending_jev'] += $r['pending_jev'] ? 1 : 0;
+                if ($this->seesPendingSeparately() && $r['pending_jev']) {
+                    continue;   // the Accounting Department sees a project under On Going / For Transfer / Completed only once its JEV is posted; until then it is under Pending JEV Posting
+                }
+                $b = $this->infraBucket($r);
                 $n['ongoing']      += $b['ongoing'] ? 1 : 0;
                 $n['for_transfer'] += $b['transfer'] ? 1 : 0;
                 $n['completed']    += $b['completed'] ? 1 : 0;
@@ -1890,7 +2014,7 @@ class InfraIarService
     public function fetchAlls(int $page = 1, int $limit = 10, string $search = '', string $rcId = '', string $vendorId = '', string $status = ''): array
     {
         try {
-            $where = 's.donation_details IS NULL';   // donated assets have their own list (donatedList)
+            $where = 's.donation_details IS NULL' . $this->scopeSql();   // donated assets have their own list (donatedList); a Regional / District user sees their own offices' projects only
             if ($search !== '') {
                 $s      = $this->q('%' . $search . '%');
                 $where .= ' AND ' . $this->searchWhere($s);
@@ -1904,9 +2028,17 @@ class InfraIarService
             $limit  = max(1, $limit);
             $page   = max(1, $page);
             $offset = ($page - 1) * $limit;
-            if (in_array($status, ['ongoing', 'transfer', 'completed'], true)) {   // a card: filter by the physical accomplishment, then page
+            $cardOk = in_array($status, ['ongoing', 'transfer', 'completed', 'pending_jev'], true);
+            if ($cardOk) {   // a card: filter by the physical accomplishment (or the unposted JEVs), then page
                 $all  = App\ExecuteRows('SELECT ' . self::COLS . " {$this->from()} WHERE {$where} ORDER BY s.swa_id DESC", 'DB') ?: [];
-                $all  = array_values(array_filter(array_map(fn($r) => $this->shape($r), $this->live($all)), fn($r) => $this->infraBucket($r)[$status]));
+                $all  = array_values(array_filter(array_map(fn($r) => $this->shape($r), $this->live($all)), function ($r) use ($status) {
+                    if ($status === 'pending_jev') {
+                        return $r['pending_jev'];
+                    }
+
+                    // the Accounting Department: a project with an unposted JEV is under Pending JEV Posting only
+                    return !($this->seesPendingSeparately() && $r['pending_jev']) && $this->infraBucket($r)[$status];
+                }));
                 $cnt  = count($all);
 
                 return [
@@ -1931,7 +2063,7 @@ class InfraIarService
     public function fetchById(int $id): array
     {
         try {
-            $rows = App\ExecuteRows('SELECT ' . self::COLS . " {$this->from()} WHERE s.swa_id = " . (int) $id, 'DB');
+            $rows = App\ExecuteRows('SELECT ' . self::COLS . " {$this->from()} WHERE s.swa_id = " . (int) $id . $this->scopeSql(), 'DB');
 
             return $rows ? ['success' => true, 'data' => $this->shape($this->live($rows)[0])] : ['success' => false, 'message' => 'Infrastructure IAR not found.'];
         } catch (\Exception $e) {
@@ -1943,6 +2075,9 @@ class InfraIarService
 
     public function create(array $body, ?int $userId = null): array
     {
+        if ($d = $this->deny('add')) {
+            return $d;
+        }
         try {
             [$d, $err] = $this->clean($body, true);
             if ($err) {
@@ -1995,9 +2130,56 @@ class InfraIarService
                 'DB'
             );
 
+            $this->notifyAccounting((string) $d['swa_number'], (string) ($rfa['project_name'] ?? ''), (string) ($rfa['requesting_office'] ?? ''), (string) ($rfa['rfa_number'] ?? ''), $userId);
+
             return ['success' => true, 'message' => "Infrastructure record {$d['swa_number']} added for RFA {$rfa['rfa_number']}."];
         } catch (\Exception $e) {
             return ['success' => false, 'message' => $e->getMessage()];
+        }
+    }
+
+    /**
+     * Tell the Accounting Department (every active user of RC ACCOUNTING_RC) that an infrastructure record was added: the pro-forma JEV is theirs to prepare.
+     * The notification opens the Certificate of Accomplishment page on that record's Pro-forma JEV (?proforma=<swa_id>). Never throws and never blocks the save;
+     * the sender is left out, and the event_key makes a repeat harmless.
+     */
+    private function notifyAccounting(string $swaNumber, string $project, string $office, string $rfa, ?int $userId): void
+    {
+        try {
+            $id = (int) App\ExecuteScalar("SELECT swa_id FROM {$this->t} WHERE swa_number = " . $this->q($swaNumber), 'DB');
+            if ($id <= 0) {
+                return;
+            }
+            $path = 'CertificateOfAccomplishmentPage?proforma=' . $id;
+            try {
+                $link = (string) App\GetUrl($path);
+            } catch (\Throwable $e) {
+                $link = $path;
+            }
+            $link = '/' . ltrim($link, '/');
+            $name = trim($project) !== '' ? $project : $swaNumber;
+            $body = "{$name} ({$swaNumber}, RFA {$rfa})" . (trim($office) !== '' ? " of {$office}" : '') . ' was added to the Infrastructure records. Open it to prepare the pro-forma JEV.';
+            $subject = "Infrastructure added: {$swaNumber}";
+            $sender  = $userId && $userId > 0 ? $userId : 0;
+            NotificationService::toRc(self::ACCOUNTING_RC, $subject, $body, $link, [
+                'sender_id' => $sender > 0 ? $sender : null,
+                'event_key' => "infra_added:{$id}",
+            ]);
+            // every active user of the Accounting department, however the account is set up: its RC is the Accounting Department (ACCOUNTING_RC), or its department (uac.departments) is an
+            // Accounting one. The same event_key per person as toRc() uses, so nobody is notified twice.
+            $people = App\ExecuteRows(
+                "SELECT DISTINCT u.user_id FROM uac.users u LEFT JOIN uac.departments d ON d.department_id = u.department_id
+                  WHERE COALESCE(u.is_active, TRUE) AND (u.rc_id = " . $this->q(self::ACCOUNTING_RC) . " OR d.department_name ILIKE 'Accounting%')",
+                'DB'
+            ) ?: [];
+            foreach ($people as $o) {
+                $uid = (int) $o['user_id'];
+                if ($uid > 0 && $uid !== $sender) {
+                    NotificationService::toUser($uid, $subject, $body, $link, ['sender_id' => $sender > 0 ? $sender : null, 'event_key' => "infra_added:{$id}:{$uid}"]);
+                }
+            }
+        } catch (\Throwable $e) {
+            App\LogError("InfraIarService: could not notify Accounting of {$swaNumber} — " . $e->getMessage());
         }
     }
 
@@ -2026,11 +2208,59 @@ class InfraIarService
         return $prefix . str_pad((string) ($max + 1), 4, '0', STR_PAD_LEFT);
     }
 
+    /** The audit trail of the User Access Control module (uac.audit_logs, one row per changed field) — the history shown in the View of an infrastructure record. */
+    private const AUDIT_TABLE = 'fims.statement_work_accomplishments';
+
+    /** Writes one uac.audit_logs row per change ([field label => [old, new]]); never throws (a failed log must not fail the save). */
+    private function auditLog(string $swaNumber, string $action, array $changes, ?int $userId): void
+    {
+        try {
+            if (!$changes) {
+                return;
+            }
+            $user = $userId ? App\ExecuteScalar("SELECT COALESCE(NULLIF(TRIM(CONCAT_WS(' ', first_name, last_name)), ''), username) FROM uac.users WHERE user_id = " . (int) $userId, 'DB') : null;
+            foreach ($changes as $field => [$old, $new]) {
+                App\Execute(
+                    'INSERT INTO uac.audit_logs (date_time, script, "user", action, "table", field, key_value, old_value, new_value) VALUES (CURRENT_TIMESTAMP, '
+                    . $this->q('infra-iar') . ', ' . $this->q((string) ($user ?: 'System')) . ', ' . $this->q($action) . ', ' . $this->q(self::AUDIT_TABLE) . ', ' . $this->q($field) . ', '
+                    . $this->q($swaNumber) . ', ' . $this->q((string) $old) . ', ' . $this->q((string) $new) . ')',
+                    'DB'
+                );
+            }
+        } catch (\Throwable $e) {
+            App\LogError('InfraIarService::auditLog ' . $e->getMessage());
+        }
+    }
+
+    /** GET /infra-iar/history?id= — the changes made to a record's details, newest first: [{ date_time, user_name, action, field, old_value, new_value }]. */
+    public function history(int $id): array
+    {
+        if ($d = $this->deny('read', $id)) {
+            return $d;
+        }
+        try {
+            $swa = App\ExecuteScalar("SELECT swa_number FROM {$this->t} WHERE swa_id = " . (int) $id, 'DB');
+            if (!$swa) {
+                return ['success' => false, 'message' => 'Infrastructure IAR not found.'];
+            }
+            $rows = App\ExecuteRows('SELECT id, to_char(date_time, \'YYYY-MM-DD HH24:MI\') AS date_time, "user" AS user_name, action, field, old_value, new_value FROM uac.audit_logs WHERE "table" = '
+                . $this->q(self::AUDIT_TABLE) . ' AND key_value = ' . $this->q((string) $swa) . ' ORDER BY id DESC', 'DB') ?: [];
+
+            return ['success' => true, 'data' => $rows];
+        } catch (\Exception $e) {
+            return ['success' => false, 'message' => $e->getMessage()];
+        }
+    }
+
     /** EDIT — only the project details change (contract, area, TCT, dates, contract duration); the SWA number, the RFA, the account entries and the Statement of Work items are kept. */
     public function update(int $id, array $body, ?int $userId = null): array
     {
+        if ($d = $this->deny('edit', $id)) {
+            return $d;
+        }
         try {
-            $cur = App\ExecuteRows("SELECT swa_id, swa_number, allocation_id, line_transaction FROM {$this->t} WHERE swa_id = " . (int) $id, 'DB');
+            $cur = App\ExecuteRows("SELECT swa_id, swa_number, allocation_id, line_transaction, contract, date_started::text AS date_started, completion_date_revised::text AS completion_date_revised,
+                       contract_duration, total_land_area, tct_number FROM {$this->t} WHERE swa_id = " . (int) $id, 'DB');
             if (!$cur) {
                 return ['success' => false, 'message' => 'Infrastructure IAR not found.'];
             }
@@ -2051,6 +2281,24 @@ class InfraIarService
                 'DB'
             );
 
+            // the history (uac.audit_logs): one row per detail that changed
+            $changes = [];
+            foreach (['contract' => 'Contract', 'date_started' => 'Date Started', 'completion_date_revised' => 'Completion Date (Revised)', 'contract_duration' => 'Contract Duration',
+                      'total_land_area' => 'Area in SQM / Units', 'tct_number' => 'TCT Number'] as $k => $label) {
+                $old = $cur[0][$k] ?? null;
+                $new = $d[$k] ?? null;
+                if ($k === 'total_land_area') {
+                    $old = $old === null || $old === '' ? '' : number_format((float) $old, 2, '.', '');
+                    $new = $new === null || $new === '' ? '' : number_format((float) $new, 2, '.', '');
+                }
+                $old = trim((string) $old);
+                $new = trim((string) $new);
+                if ($old !== $new) {
+                    $changes[$label] = [$old, $new];
+                }
+            }
+            $this->auditLog((string) $cur[0]['swa_number'], 'Update', $changes, $userId);
+
             return ['success' => true, 'message' => "Infrastructure record {$cur[0]['swa_number']} updated."];
         } catch (\Exception $e) {
             return ['success' => false, 'message' => $e->getMessage()];
@@ -2064,6 +2312,9 @@ class InfraIarService
      */
     public function addAccomplishment(int $id, array $body, ?int $userId = null): array
     {
+        if ($d = $this->deny('edit', $id)) {
+            return $d;
+        }
         try {
             $cur = App\ExecuteRows("SELECT swa_id, swa_number, line_transaction FROM {$this->t} WHERE swa_id = " . (int) $id, 'DB');
             if (!$cur) {
@@ -2106,6 +2357,8 @@ class InfraIarService
                 'DB'
             );
 
+            $this->auditLog((string) $cur[0]['swa_number'], 'Add Accomplishment', ['Work item' => ['', $desc . ' — cost ' . number_format((float) $cost, 2) . ', ' . number_format((float) $pct, 2) . '%']], $userId);
+
             return ['success' => true, 'message' => "Accomplishment added to {$cur[0]['swa_number']}.",
                     'data' => ['entries_total' => round($entryCents / 100, 2), 'items_cost' => round($itemCents / 100, 2), 'accomplishment' => round($pctHundredths / 100, 2)]];
         } catch (\Exception $e) {
@@ -2122,6 +2375,9 @@ class InfraIarService
      */
     public function proforma(int $id): array
     {
+        if ($d = $this->deny('proforma', $id)) {
+            return $d;
+        }
         try {
             $rows = App\ExecuteRows('SELECT ' . self::COLS . ", a.requesting_rc_id {$this->from()} WHERE s.swa_id = " . (int) $id, 'DB');
             if (!$rows) {
@@ -2368,6 +2624,16 @@ class InfraIarService
         if ($jevId <= 0) {
             return;
         }
+        // The reference number of the JEV (journal_entry_vouchers.doc_ref_no): the SWA number of the record it is for — the same convention the Treasury / FTLA, Collections and
+        // Bank Reconciliation JEVs follow (doc_ref_no = the number of their source document), which the JEV list shows under the module, the General Ledger rows carry, and the
+        // Billing Progress of a project matches on. Only an empty one is filled, so a depreciation marker or a number typed by hand stays.
+        App\Execute(
+            "UPDATE fims.journal_entry_vouchers j SET doc_ref_no = s.swa_number
+               FROM {$this->t} s
+              WHERE j.jev_id = {$jevId} AND COALESCE(TRIM(j.doc_ref_no), '') = ''
+                AND (NULLIF(s.line_transaction -> 0 ->> 'jev_id', '')::int = {$jevId} OR NULLIF(s.transfer_line -> 0 ->> 'jev_id', '')::int = {$jevId})",
+            'DB'
+        );
         App\Execute(
             "UPDATE fims.journal_entry_voucher_lines l SET project_code = x.project_code
                FROM (SELECT blk.project_code FROM {$this->t} s JOIN fims.budget_allocation a ON a.allocation_id = s.allocation_id {$this->projectBlockSql()}
@@ -2455,6 +2721,9 @@ class InfraIarService
     /** What the Add Donated Asset form offers: the permanent fixed-asset accounts (the MPLC ones flagged), the books (with code) and the active responsibility centers. */
     public function donatedOptions(): array
     {
+        if ($d = $this->deny('donated')) {
+            return $d;
+        }
         try {
             $codes = array_merge(self::FA_TAB_ACCOUNTS, self::MPLC_FA_ACCOUNTS);
             $in    = implode(',', array_map(fn ($c) => $this->q($c), $codes));
@@ -2599,6 +2868,9 @@ class InfraIarService
     /** Add Donated Asset: { description, contractor, location, total_land_area, tct_number, donated_date, rc_id, entries: [{account_code, debit, credit}] (one fixed-asset debit + other rows, balanced), multiple_node_id? (its documents) } → { id, swa_number }. The route then creates its JEV. */
     public function donatedCreate(array $body, ?int $userId = null): array
     {
+        if ($d = $this->deny('donated')) {
+            return $d;
+        }
         try {
             [$d, $err] = $this->donatedClean($body, true);
             if ($err) {
@@ -2630,6 +2902,9 @@ class InfraIarService
     /** Edit a donated asset. Once its JEV was submitted only the details change (description, location, area, TCT, donated date); { multiple_node_id } alone attaches the documents. */
     public function donatedUpdate(int $id, array $body, ?int $userId = null): array
     {
+        if ($d = $this->deny('donated')) {
+            return $d;
+        }
         try {
             $cur = App\ExecuteRows("SELECT swa_id, swa_number, line_transaction, transfer_line FROM {$this->t} WHERE donation_details IS NOT NULL AND swa_id = " . (int) $id, 'DB');
             if (!$cur) {
@@ -2832,6 +3107,9 @@ class InfraIarService
      */
     public function donatedAddDocuments(int $id, array $files, ?int $userId = null): array
     {
+        if ($d = $this->deny('donated')) {
+            return $d;
+        }
         try {
             $cur = App\ExecuteRows("SELECT donation_details ->> 'multiple_node_id' AS node FROM {$this->t} WHERE donation_details IS NOT NULL AND swa_id = " . (int) $id, 'DB');
             if (!$cur) {
@@ -2918,12 +3196,18 @@ class InfraIarService
     }
 
     /** The donated assets list (IAR → Infrastructure → Donated Assets): search + paging. */
-    public function donatedList(int $page = 1, int $limit = 10, string $search = ''): array
+    public function donatedList(int $page = 1, int $limit = 10, string $search = '', string $rcId = ''): array
     {
+        if ($d = $this->deny('donated')) {
+            return $d;
+        }
         try {
             $where = 's.donation_details IS NOT NULL';
             if ($search !== '') {
                 $where .= ' AND ' . $this->searchWhere($this->q('%' . $search . '%'));
+            }
+            if (trim($rcId) !== '') {   // filter: Regional Office/District Office (the office the donation was recorded for)
+                $where .= " AND s.donation_details ->> 'rc_id' = " . $this->q(trim($rcId));
             }
             $limit  = max(1, $limit);
             $page   = max(1, $page);
@@ -2944,6 +3228,9 @@ class InfraIarService
     /** One donated asset with its documents (file_attachments). */
     public function donatedRead(int $id): array
     {
+        if ($d = $this->deny('donated')) {
+            return $d;
+        }
         try {
             $rows = App\ExecuteRows('SELECT ' . self::COLS . " {$this->from()} WHERE s.donation_details IS NOT NULL AND s.swa_id = " . (int) $id, 'DB');
             if (!$rows) {
@@ -3024,6 +3311,8 @@ class InfraIarService
             }
         }
         $out[] = ['account_code' => $account, 'debit' => $amount, 'credit' => '0.00'];
+        // the donation's own number is the reference number of its JEV (doc_ref_no), like the SWA number of an infrastructure record's
+        App\Execute("UPDATE fims.journal_entry_vouchers j SET doc_ref_no = s.swa_number FROM {$this->t} s WHERE j.jev_id = " . (int) $jevId . " AND s.swa_id = " . (int) $id . " AND COALESCE(TRIM(j.doc_ref_no), '') = ''", 'DB');
         $t = [[
             'jev_id' => $jevId, 'jev_no' => $jevNo, 'jev_date' => date('Y-m-d'), 'amount' => $amount, 'from_account_code' => null,
             'lines' => $out,

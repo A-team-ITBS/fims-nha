@@ -9,7 +9,8 @@ use PHPMaker2024\FIMS as App;
  * (page app/pages/project-costing-page.php, routes app/routes/project_costing.php). Read-only: nothing here writes.
  *
  * Per project:
- *   budget       the Revised Amount of the project's lines in APPROVED budget requests (budget_line_items.revised_amount — the COB figure)
+ *   budget       the Revised Amount of the project's APPROVED budget lines (budget_line_items.revised_amount — the COB figure;
+ *                "approved" is COB Monitoring's rule, APPROVED_LINE_SQL: a CO line once its request's CO side is submitted)
  *   rfa / laa    what the APPROVED, not-deleted RFAs / LAAs give the project: the requested amounts of their project blocks
  *                (fims.budget_allocation_project.line_transaction)
  *   released     the gross of the DVs paid on those RFAs that are RELEASED; in_process = every other live DV (not DRAFT /
@@ -36,6 +37,18 @@ class ProjectCostingService
 
     private const AMOUNTS = ['budget', 'rfa', 'laa', 'rfa_laa', 'released', 'in_process', 'gl_cost'];
 
+    /**
+     * "An approved budget line" (aliases li = budget_line_items, br = budget_req, st = its settings_status) — the same
+     * rule as CobService::conditions() / BudgetLineItemService::approvedConditions(), so Approved Budget here agrees
+     * with COB Monitoring. A CO line (tied to a project) is approved once br.program_submitted_at is stamped: it has no
+     * review chain, and br.status_id belongs to the COE side alone (it stays Draft on a CO-only request). A COE line
+     * still needs br.status_id = Approved.
+     */
+    private const APPROVED_LINE_SQL = "(
+                (li.budget_req_project_id IS NOT NULL AND br.program_submitted_at IS NOT NULL)
+                OR (li.budget_req_project_id IS NULL AND st.status_for = 'budget_req' AND LOWER(st.name) = 'approved')
+            )";
+
     // ═══ Public API ═══════════════════════════════════════════════════════════════════════
 
     /** The filter drop-downs: fiscal years, programs, regions that have project data. */
@@ -45,8 +58,10 @@ class ProjectCostingService
             $years = App\ExecuteRows(
                 "SELECT DISTINCT y FROM (
                     SELECT a.fiscal_year AS y FROM {$this->blocksSql()} WHERE TRUE
-                    UNION SELECT br.fiscal_yr FROM fims.budget_req br JOIN {$this->tStat} st ON st.id = br.status_id
-                     WHERE st.status_for = 'budget_req' AND LOWER(st.name) = 'approved'
+                    UNION SELECT br.fiscal_yr FROM fims.budget_line_items li
+                      JOIN fims.budget_req br ON br.budget_reference_number = li.budget_reference_number
+                      JOIN {$this->tStat} st ON st.id = br.status_id
+                     WHERE " . self::APPROVED_LINE_SQL . "
                  ) t WHERE y IS NOT NULL ORDER BY y DESC",
                 'DB'
             ) ?: [];
@@ -130,7 +145,7 @@ class ProjectCostingService
                 "SELECT dv.dv_id, dv.dv_no, dv.dv_date, d.status, COALESCE(dv.claimant_name, '') AS payee, COALESCE(dv.particulars, '') AS particulars,
                         dv.gross_amount, dv.net_amount, ROUND(SUM(d.share), 2) AS project_share, dv.treasury_released_at AS released_at,
                         string_agg(DISTINCT d.allocation_number, ', ') AS rfa_numbers,
-                        (dv.particulars ILIKE '%billing%') AS is_billing
+                        dv.is_billing   -- the DV form's Project billing voucher checkbox (alter_table 97), as on the Administration Fee page
                    FROM ({$this->dvShareSql()}) d JOIN {$this->tDv} dv ON dv.dv_id = d.dv_id
                   WHERE d.project_code = {$pc}" . ($fy ? " AND d.fiscal_year = {$fy}" : '') . "
                   GROUP BY dv.dv_id, d.status
@@ -225,7 +240,7 @@ class ProjectCostingService
                JOIN {$this->tStat} st ON st.id = br.status_id
                JOIN fims.budget_req_project brpj ON brpj.budget_req_project_id = li.budget_req_project_id
                LEFT JOIN fims.budget_req_program brpg ON brpg.budget_req_program_id = brpj.budget_req_program_id
-              WHERE st.status_for = 'budget_req' AND LOWER(st.name) = 'approved' AND COALESCE(brpj.project_code, '') <> ''"
+              WHERE " . self::APPROVED_LINE_SQL . " AND COALESCE(brpj.project_code, '') <> ''"
                 . ($fy ? " AND br.fiscal_yr = {$fy}" : '') . ($only ? " AND brpj.project_code{$only}" : '') . '
               GROUP BY brpj.project_code',
             'DB'

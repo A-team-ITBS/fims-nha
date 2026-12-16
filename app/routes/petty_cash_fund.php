@@ -26,6 +26,7 @@ $pettyCashFundFilters = static function (array $p): array {
         'rc_id' => (string) ($p['rc_id'] ?? ''),
         'type_of_fund_id' => $p['type_of_fund_id'] ?? null,
         'accountable_officer_id' => $p['accountable_officer_id'] ?? null,
+        'acknowledged' => $p['acknowledged'] ?? null,
     ];
 };
 
@@ -122,6 +123,20 @@ $app->post('/petty-cash-funds/add', function ($request, $response, $args) use ($
     }
 })->add($accessMiddleware)->add($jwtMiddleware);
 
+// Custodian acknowledges receiving the fund's money (the funding DV must be Released) — body: { remarks?: string }
+$app->post('/petty-cash-funds/acknowledge/{id}', function ($request, $response, $args) use ($PettyCashFundService) {
+    try {
+        $userId = (int) $request->getAttribute('user_id');
+        $result = $PettyCashFundService->acknowledge($args['id'], $request->getParsedBody() ?: [], $userId > 0 ? $userId : null);
+
+        return $response->withJson($result, $result['success'] ? 200 : 400);
+    } catch (\Exception $e) {
+        LogError('POST /petty-cash-funds/acknowledge ' . $e->getMessage());
+
+        return $response->withJson(['success' => false, 'message' => 'Internal server error'], 500);
+    }
+})->add($accessMiddleware)->add($jwtMiddleware);
+
 // Update (PATCH — only the fields sent are changed). status_id is NOT one of them: it moves
 // through /status/{id} below, so an edit can never skip a review chain once one exists.
 $app->patch('/petty-cash-funds/update/{id}', function ($request, $response, $args) use ($PettyCashFundService) {
@@ -150,6 +165,97 @@ $app->patch('/petty-cash-funds/status/{id}', function ($request, $response, $arg
         return $response->withJson($result, $result['success'] ? 200 : 400);
     } catch (\Exception $e) {
         LogError('PATCH /petty-cash-funds/status ' . $e->getMessage());
+
+        return $response->withJson(['success' => false, 'message' => 'Internal server error'], 500);
+    }
+})->add($accessMiddleware)->add($jwtMiddleware);
+
+// ── Fund Closure (PCF Management) ─────────────────────────────────────────────────────────────────────
+// Closure requests: every fund's, or one fund's with ?petty_cash_fund_id=
+$app->get('/petty-cash-funds/closures', function ($request, $response, $args) use ($PettyCashFundService) {
+    try {
+        $fundId = (int) ($request->getQueryParams()['petty_cash_fund_id'] ?? 0);
+        $result = $PettyCashFundService->fetchClosures($fundId > 0 ? $fundId : null);
+
+        return $response->withJson($result, $result['success'] ? 200 : 500);
+    } catch (\Exception $e) {
+        LogError('GET /petty-cash-funds/closures ' . $e->getMessage());
+
+        return $response->withJson(['success' => false, 'message' => 'Internal server error'], 500);
+    }
+})->add($accessMiddleware)->add($jwtMiddleware);
+
+// File a closure request for a fund — body: { reason, multiple_node_id (authority document batch) }. The fund becomes For Closure.
+$app->post('/petty-cash-funds/closure-request/{id}', function ($request, $response, $args) use ($PettyCashFundService) {
+    try {
+        $userId = (int) $request->getAttribute('user_id');
+        $result = $PettyCashFundService->requestClosure($args['id'], $request->getParsedBody() ?: [], $userId > 0 ? $userId : null);
+
+        return $response->withJson($result, $result['success'] ? 201 : 400);
+    } catch (\Exception $e) {
+        LogError('POST /petty-cash-funds/closure-request ' . $e->getMessage());
+
+        return $response->withJson(['success' => false, 'message' => 'Internal server error'], 500);
+    }
+})->add($accessMiddleware)->add($jwtMiddleware);
+
+// Approve / reject a pending closure request — body: { action: 'approve'|'reject', remarks?: string }
+$app->patch('/petty-cash-funds/closure-review/{id}', function ($request, $response, $args) use ($PettyCashFundService) {
+    try {
+        $body = $request->getParsedBody();
+        $action = is_array($body) && is_scalar($body['action'] ?? null) ? (string) $body['action'] : '';
+        $remarks = is_array($body) && is_string($body['remarks'] ?? null) ? $body['remarks'] : null;
+        $userId = (int) $request->getAttribute('user_id');
+        $result = $PettyCashFundService->reviewClosure($args['id'], $action, $remarks, $userId > 0 ? $userId : null);
+
+        return $response->withJson($result, $result['success'] ? 200 : 400);
+    } catch (\Exception $e) {
+        LogError('PATCH /petty-cash-funds/closure-review ' . $e->getMessage());
+
+        return $response->withJson(['success' => false, 'message' => 'Internal server error'], 500);
+    }
+})->add($accessMiddleware)->add($jwtMiddleware);
+
+// ── Fund Adjustment (PCF Management) ──────────────────────────────────────────────────────────────────
+$app->get('/petty-cash-funds/adjustments', function ($request, $response, $args) use ($PettyCashFundService) {
+    try {
+        $fundId = (int) ($request->getQueryParams()['petty_cash_fund_id'] ?? 0);
+        $result = $PettyCashFundService->fetchAdjustments($fundId > 0 ? $fundId : null);
+
+        return $response->withJson($result, $result['success'] ? 200 : 500);
+    } catch (\Exception $e) {
+        LogError('GET /petty-cash-funds/adjustments ' . $e->getMessage());
+
+        return $response->withJson(['success' => false, 'message' => 'Internal server error'], 500);
+    }
+})->add($accessMiddleware)->add($jwtMiddleware);
+
+// body: { adjustment_type: INCREASE|DECREASE, new_amount, reason, multiple_node_id (supporting documents) }
+$app->post('/petty-cash-funds/adjustment-request/{id}', function ($request, $response, $args) use ($PettyCashFundService) {
+    try {
+        $userId = (int) $request->getAttribute('user_id');
+        $result = $PettyCashFundService->requestAdjustment($args['id'], $request->getParsedBody() ?: [], $userId > 0 ? $userId : null);
+
+        return $response->withJson($result, $result['success'] ? 201 : 400);
+    } catch (\Exception $e) {
+        LogError('POST /petty-cash-funds/adjustment-request ' . $e->getMessage());
+
+        return $response->withJson(['success' => false, 'message' => 'Internal server error'], 500);
+    }
+})->add($accessMiddleware)->add($jwtMiddleware);
+
+// body: { action: 'approve'|'reject', remarks?: string }
+$app->patch('/petty-cash-funds/adjustment-review/{id}', function ($request, $response, $args) use ($PettyCashFundService) {
+    try {
+        $body = $request->getParsedBody();
+        $action = is_array($body) && is_scalar($body['action'] ?? null) ? (string) $body['action'] : '';
+        $remarks = is_array($body) && is_string($body['remarks'] ?? null) ? $body['remarks'] : null;
+        $userId = (int) $request->getAttribute('user_id');
+        $result = $PettyCashFundService->reviewAdjustment($args['id'], $action, $remarks, $userId > 0 ? $userId : null);
+
+        return $response->withJson($result, $result['success'] ? 200 : 400);
+    } catch (\Exception $e) {
+        LogError('PATCH /petty-cash-funds/adjustment-review ' . $e->getMessage());
 
         return $response->withJson(['success' => false, 'message' => 'Internal server error'], 500);
     }

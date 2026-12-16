@@ -42,7 +42,7 @@ Region, 0.02 s, which is why the server still accepts the same filters for other
 
 | Tab | Funds | Notes |
 |---|---|---|
-| SARO | the **approved** SAROs of the SARO Registry (`fund_tracking`, type SARO; status Approved, or no status — a SARO saved before the Draft → For Approval → Approved flow counts as approved) | a Draft / For Approval / Returned SARO cannot be charged yet, so it is not listed |
+| SARO | the SAROs of the SARO Registry (`fund_tracking`, type SARO) | there is no approval status any more (12-10) — every saved SARO is listed |
 | Trust Fund | the Trust Funds (type `TRUST FUND`, `TRUST`) | the ORs under it (`parent_id`) are its cash |
 | NDRRMC | the NDRRMC records (type `NDRRMC`) | |
 

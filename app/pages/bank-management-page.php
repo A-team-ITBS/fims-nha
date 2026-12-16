@@ -14,8 +14,8 @@
  * check-disbursement-voucher-page.php, so the module doesn't pull in a new
  * jQuery/DataTables dependency.
  *
- * Markup/CSS classes (fims-page-header, fims-stat-grid, fims-table-panel,
- * fims-modal-overlay, etc.) match _shared/css/nha-fims.css.
+ * Markup/CSS classes (fims-stat-grid, fims-table-panel, fims-modal-overlay, the
+ * fims-treasury kit, the nha-tools-menu row menu, etc.) come from _shared/css/nha-fims.css.
  */
 
 namespace PHPMaker2024\FIMS;
@@ -25,7 +25,7 @@ $bamCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css')
 <link rel="stylesheet" href="/_shared/css/nha-fims.css?v=<?= $bamCssVer ?>" />
 <!-- nha-fims.css: shared design tokens (--afims-*) used throughout this page's styles. -->
 
-<div class="fims-wrap" id="bamModule">
+<div class="fims-wrap fims-treasury fims-treasury-dark" id="bamModule">
 
     <!-- same banner as User Access: app-page-header (styled by the global _shared/css/nha-fims.css) -->
     <div class="app-page-header">
@@ -137,7 +137,7 @@ $bamCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css')
                 <div class="fims-modal-body">
                     <input type="hidden" id="field-bank-account-id">
 
-                    <div class="fims-form-section-title">Bank Information</div>
+                    <div class="fims-form-section-title fims-form-section-caps">Bank Information</div>
                     <div class="fims-form-grid" style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
                         <div class="fims-form-group">
                             <label class="fims-label">Bank Name *</label>
@@ -199,7 +199,7 @@ $bamCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css')
                         </div>
                     </div>
 
-                    <div class="fims-form-section-title" style="margin-top:14px;">Account Information</div>
+                    <div class="fims-form-section-title fims-form-section-caps" style="margin-top:14px;">Account Information</div>
                     <div class="fims-form-grid" style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
                         <div class="fims-form-group">
                             <label class="fims-label">Account Name *</label>
@@ -228,7 +228,7 @@ $bamCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css')
                         </div>
                     </div>
 
-                    <div class="fims-form-section-title" style="margin-top:14px;">1. Search GL Account</div>
+                    <div class="fims-form-section-title fims-form-section-caps" style="margin-top:14px;">1. Search GL Account</div>
                     <div class="fims-form-group" style="position:relative;">
                         <label class="fims-label">GL Account (Chart of Accounts)</label>
                         <input type="hidden" id="field-gl-account-id" value="">
@@ -238,7 +238,7 @@ $bamCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css')
                     <div id="field-gl-selected" style="padding:10px;background:var(--fims-surface-subtle,#F4F7FA);border-radius:6px;display:none;margin-top:4px;"></div>
 
                     <div id="field-sl-section" style="margin-top:14px;opacity:.5;pointer-events:none;">
-                        <div class="fims-form-section-title">2. Select or Create Sub-Ledger (Child Account)</div>
+                        <div class="fims-form-section-title fims-form-section-caps">2. Select or Create Sub-Ledger (Child Account)</div>
                         <div class="fims-form-group" style="position:relative;">
                             <label class="fims-label">Search Sub-Ledger</label>
                             <input type="text" class="fims-input" id="field-sl-search" maxlength="500" placeholder="Select a GL account first…" disabled>
@@ -267,7 +267,7 @@ $bamCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css')
                          save sequence Cash Position's own Add flow uses, just reachable
                          from here too so a newly-registered account doesn't need a
                          separate trip to Cash Position just to set this. -->
-                    <div class="fims-form-section-title" style="margin-top:14px;">Restricted Funds (optional — itemized, or leave empty to use a flat amount)</div>
+                    <div class="fims-form-section-title fims-form-section-caps" style="margin-top:14px;">Restricted Funds (optional — itemized, or leave empty to use a flat amount)</div>
                     <table class="fims-table" id="field-rf-table">
                         <thead><tr><th>Label</th><th style="width:150px">Amount</th><th style="width:40px"></th></tr></thead>
                         <tbody id="field-rf-body"></tbody>
@@ -300,7 +300,7 @@ $bamCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css')
                     <button class="fims-modal-close" data-close="m-bam-tag-code">&times;</button>
                 </div>
                 <div class="fims-modal-body">
-                    <div class="fims-form-section-title">1. Search GL Account</div>
+                    <div class="fims-form-section-title fims-form-section-caps">1. Search GL Account</div>
                     <div class="fims-form-group" style="position:relative;">
                         <label class="fims-label">GL Account (Chart of Accounts)</label>
                         <input type="hidden" id="tag-gl-account-id" value="">
@@ -310,7 +310,7 @@ $bamCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css')
                     <div id="tag-gl-selected" style="padding:10px;background:var(--fims-surface-subtle,#F4F7FA);border-radius:6px;display:none;margin-top:4px;"></div>
 
                     <div id="tag-sl-section" style="margin-top:14px;opacity:.5;pointer-events:none;">
-                        <div class="fims-form-section-title">2. Select or Create Sub-Ledger (Child Account)</div>
+                        <div class="fims-form-section-title fims-form-section-caps">2. Select or Create Sub-Ledger (Child Account)</div>
                         <div class="fims-form-group" style="position:relative;">
                             <label class="fims-label">Search Sub-Ledger</label>
                             <input type="text" class="fims-input" id="tag-sl-search" maxlength="500" placeholder="Select a GL account first…" disabled>
@@ -342,77 +342,12 @@ $bamCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css')
 </div>
 
 <style>
-/* Dark-blue theme, scoped to this module only — same convention used by
-   #cpModule in check-disbursement-voucher-page.php, so every treasury-ish
-   module in this app shares one accent instead of the shared rainbow
-   .fims-card-* palette. */
-#bamModule .fims-card-blue,
-#bamModule .fims-card-green,
-#bamModule .fims-card-amber,
-#bamModule .fims-card-orange,
-#bamModule .fims-card-gray { --fims-card-color: #000E3E; }
-
-#bamModule .fims-btn-primary { background:#000E3E; color:#fff; }
-#bamModule .fims-btn-primary:hover { background:#000a2e; color:#fff; }
-#bamModule .fims-btn-outline { color:#000E3E; border-color:#000E3E; }
-#bamModule .fims-btn-outline:hover { background:#000E3E; color:#fff; }
-
-/* .fims-modal-content (shared nha-fims.css) is a plain block, not a flex
-   container, so .fims-modal-body's flex:1/min-height:0/overflow-y:auto
-   (which assume a flex-column parent) never actually engage — content
-   just grows past .fims-modal-dialog's max-height and gets clipped by its
-   overflow:hidden instead of scrolling. The Register/Edit Account modal
-   (Account Info + the GL+SL two-step picker + Bank Info, all shown at
-   once, no step wizard) is tall enough to hit this, so make this module's
-   modal content a proper flex column to let the body scroll as intended. */
-#bamModule .fims-modal-content { display:flex; flex-direction:column; min-height:0; overflow:hidden; }
-
-.fims-form-section-title { font-size:12px; font-weight:700; text-transform:uppercase; letter-spacing:.04em; color:var(--fims-text-subtle); margin-bottom:8px; }
-
-/* ── Row Actions dropdown (same menu as the Memo Requests / Responsibility Center lists) ── */
-#bamModule .bam-menu { position:relative; display:inline-block; }
-#bamModule .bam-menu-trigger { display:inline-flex; align-items:center; gap:5px; padding:5px 10px; border-radius:6px; font-size:11px; font-weight:600;
-    cursor:pointer; white-space:nowrap; border:1px solid var(--fims-border, #E4ECF2); background:var(--afims-surface, #FFFFFF); color:var(--afims-text, #1A1B21); }
-#bamModule .bam-menu-trigger:hover { background:var(--afims-surface-subtle, #F4F7FA); }
-#bamModule .bam-menu-drop { display:none; position:fixed; z-index:9999; min-width:190px; padding:4px 0; text-align:left;
-    background:var(--afims-surface, #FFFFFF); border:1px solid var(--fims-border, #E4ECF2); border-radius:8px; box-shadow:0 8px 24px rgba(0,0,0,.12); }
-#bamModule .bam-menu-drop.open { display:block; }
-#bamModule .bam-menu-item { display:flex; align-items:center; gap:8px; width:100%; padding:8px 12px; font-size:12px; font-weight:500; text-align:left;
-    white-space:nowrap; cursor:pointer; border:none; background:none; color:var(--afims-text, #1A1B21); }
-#bamModule .bam-menu-item i { width:13px; opacity:.7; }
-#bamModule .bam-menu-item:hover { background:var(--afims-surface-subtle, #F4F7FA); color:#000E3E; }
-
-/* ── Dark mode — the page hard-codes navy (#000E3E) for its primary / outline buttons and active step (navy on dark, and
-   invisible on the navy header), and the selects use the browser's native grey ── */
-html.afims-dark[data-bs-theme="dark"] #bamModule { color-scheme:dark; }
-html.afims-dark[data-bs-theme="dark"] #bamModule .fims-btn-primary { background:#3861BC; border-color:#3861BC; color:#fff; }
-html.afims-dark[data-bs-theme="dark"] #bamModule .fims-btn-primary:hover { background:#2E59B8; color:#fff; }
-html.afims-dark[data-bs-theme="dark"] #bamModule .fims-btn-outline { color:#94AADB; border-color:#5B7FCF; background:transparent; }
-html.afims-dark[data-bs-theme="dark"] #bamModule .fims-btn-outline:hover { background:#3861BC; border-color:#3861BC; color:#fff; }
-html.afims-dark[data-bs-theme="dark"] #bamModule .fims-btn-ghost { color:var(--afims-text, #E4ECF2); }
-/* page header: the Dormancy Alerts / Register Account buttons sit on the right of the navy banner, above its decorative
-   circles — Dormancy Alerts as a translucent white button, Register Account in the green the other pages use for Add
-   (the page's navy primary would vanish on the navy banner); the same in light and dark mode */
-#bamModule .app-page-header { flex-wrap:wrap; }
-#bamModule .app-page-header-actions { position:relative; z-index:1; margin-left:auto; display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
-#bamModule .app-page-header-actions .fims-btn-ghost,
-html.afims-dark[data-bs-theme="dark"] #bamModule .app-page-header-actions .fims-btn-ghost { background:rgba(255,255,255,.12); border:1px solid rgba(255,255,255,.25); color:#fff; }
-#bamModule .app-page-header-actions .fims-btn-ghost:hover,
-html.afims-dark[data-bs-theme="dark"] #bamModule .app-page-header-actions .fims-btn-ghost:hover { background:rgba(255,255,255,.22); color:#fff; }
-#bamModule .app-page-header-actions .fims-btn-primary,
-html.afims-dark[data-bs-theme="dark"] #bamModule .app-page-header-actions .fims-btn-primary { background:#11A752; border-color:#11A752; color:#fff; }
-#bamModule .app-page-header-actions .fims-btn-primary:hover,
-html.afims-dark[data-bs-theme="dark"] #bamModule .app-page-header-actions .fims-btn-primary:hover { background:#0E8F46; border-color:#0E8F46; color:#fff; }
-html.afims-dark[data-bs-theme="dark"] #bamModule :is(select.fims-select, .fims-input) {
-    background-color:var(--afims-surface, #1A1F38); color:var(--afims-text, #E4ECF2); border-color:var(--afims-border-strong, #4A5270); }
-html.afims-dark[data-bs-theme="dark"] #bamModule select.fims-select option { background-color:var(--afims-surface, #1A1F38); color:var(--afims-text, #E4ECF2); }
-html.afims-dark[data-bs-theme="dark"] #bamModule .fims-input::placeholder { color:#9AA3B5; }
-html.afims-dark[data-bs-theme="dark"] #bamModule .bam-menu-trigger { color:#fff; background:#3861BC; border-color:#3861BC; }
-html.afims-dark[data-bs-theme="dark"] #bamModule .bam-menu-trigger:hover { background:#2E59B8; }
-html.afims-dark[data-bs-theme="dark"] #bamModule .bam-menu-drop { background:var(--afims-surface, #1A1F38); border-color:var(--afims-border-strong, #4A5270); box-shadow:0 8px 24px rgba(0,0,0,.45); }
-html.afims-dark[data-bs-theme="dark"] #bamModule .bam-menu-item { color:var(--afims-text, #E4ECF2); }
-html.afims-dark[data-bs-theme="dark"] #bamModule .bam-menu-item i { opacity:.85; }
-html.afims-dark[data-bs-theme="dark"] #bamModule .bam-menu-item:hover { color:#fff; background:var(--afims-primary-soft, #0F2456); }
+/* The Treasury look (navy accent, header buttons, scrolling modal, dark mode) is the fims-treasury / fims-treasury-dark kit on the
+   page root, and the row Actions menu (nha-tools-menu / nha-menu-trigger / nha-tools-dropdown / nha-menu-item) is the shared
+   menu: both in _shared/css/nha-fims.css. This page's own: a 190px menu (the shared one is 165px) and lighter dark-mode placeholders. */
+#bamModule .nha-tools-dropdown { min-width: 190px; }
+html.afims-dark[data-bs-theme="dark"] #bamModule .fims-input::placeholder { color: #9AA3B5; }   /* lighter than the browser's grey */
+html.afims-dark[data-bs-theme="dark"] .fims-treasury-dark:where(#bamModule) .fims-btn-ghost { color: var(--afims-text, #E4ECF2); }   /* lighter ghost-button text in dark mode (:where keeps it below the header buttons' rule) */
 </style>
 
 <script>
@@ -817,21 +752,21 @@ html.afims-dark[data-bs-theme="dark"] #bamModule .bam-menu-item:hover { color:#f
                         '<td class="text-center">' + statusBadge(r.status) + '</td>' +
                         '<td>' + escapeHtml(r.date_opened || '—') + '</td>' +
                         '<td class="text-center">' +
-                            '<div class="bam-menu">' +
-                                '<button type="button" class="bam-menu-trigger" aria-haspopup="true" aria-expanded="false">' +
+                            '<div class="nha-tools-menu">' +
+                                '<button type="button" class="nha-menu-trigger" aria-haspopup="true" aria-expanded="false">' +
                                     '<i class="fas fa-ellipsis-v"></i> Actions</button>' +
-                                '<div class="bam-menu-drop">' +
-                                    '<button type="button" class="bam-menu-item" data-edit="' + r.bank_account_id + '"><i class="fas fa-pen"></i> Edit</button>' +
-                                    '<button type="button" class="bam-menu-item" data-tag-code="' + r.bank_account_id + '" data-tag-code-name="' + escapeHtml(r.account_name) + '" data-tag-code-gl-id="' + escapeHtml(r.coa_account_id || '') + '" data-tag-code-gl-code="' + escapeHtml(r.gl_account_code || '') + '" data-tag-code-gl-title="' + escapeHtml(r.gl_account_title || '') + '" data-tag-code-sl="' + escapeHtml(r.sl_code || '') + '"><i class="fas fa-tag"></i> Tag GL/SL Account</button>' +
+                                '<div class="nha-tools-dropdown">' +
+                                    '<button type="button" class="nha-menu-item" data-edit="' + r.bank_account_id + '"><i class="fas fa-pen"></i> Edit</button>' +
+                                    '<button type="button" class="nha-menu-item" data-tag-code="' + r.bank_account_id + '" data-tag-code-name="' + escapeHtml(r.account_name) + '" data-tag-code-gl-id="' + escapeHtml(r.coa_account_id || '') + '" data-tag-code-gl-code="' + escapeHtml(r.gl_account_code || '') + '" data-tag-code-gl-title="' + escapeHtml(r.gl_account_title || '') + '" data-tag-code-sl="' + escapeHtml(r.sl_code || '') + '"><i class="fas fa-tag"></i> Tag GL/SL Account</button>' +
                                 '</div>' +
                             '</div>' +
                         '</td>' +
                         '</tr>';
                 }).join('');
-                tbody.querySelectorAll('.bam-menu-trigger').forEach(function (btn) {
+                tbody.querySelectorAll('.nha-menu-trigger').forEach(function (btn) {
                     btn.addEventListener('click', function (e) { e.stopPropagation(); toggleMenu(this); });
                 });
-                tbody.querySelectorAll('.bam-menu-item').forEach(function (btn) {
+                tbody.querySelectorAll('.nha-menu-item').forEach(function (btn) {
                     btn.addEventListener('click', closeMenus);   // runs before each item's own action below
                 });
                 tbody.querySelectorAll('[data-edit]').forEach(function (btn) {
@@ -853,11 +788,11 @@ html.afims-dark[data-bs-theme="dark"] #bamModule .bam-menu-item:hover { color:#f
 
     // ── Row Actions dropdown — fixed position below its button, so the table's overflow never clips it ──
     function closeMenus() {
-        document.querySelectorAll('#bamModule .bam-menu-drop.open').forEach(d => d.classList.remove('open'));
-        document.querySelectorAll('#bamModule .bam-menu-trigger[aria-expanded="true"]').forEach(b => b.setAttribute('aria-expanded', 'false'));
+        document.querySelectorAll('#bamModule .nha-tools-dropdown.open').forEach(d => d.classList.remove('open'));
+        document.querySelectorAll('#bamModule .nha-menu-trigger[aria-expanded="true"]').forEach(b => b.setAttribute('aria-expanded', 'false'));
     }
     function toggleMenu(btn) {
-        const drop = btn.parentElement.querySelector('.bam-menu-drop');
+        const drop = btn.parentElement.querySelector('.nha-tools-dropdown');
         const isOpen = drop.classList.contains('open');
         closeMenus();
         if (isOpen) return;
@@ -867,7 +802,7 @@ html.afims-dark[data-bs-theme="dark"] #bamModule .bam-menu-item:hover { color:#f
         drop.classList.add('open');
         btn.setAttribute('aria-expanded', 'true');
     }
-    document.addEventListener('click', function (e) { if (!e.target.closest('#bamModule .bam-menu')) closeMenus(); });
+    document.addEventListener('click', function (e) { if (!e.target.closest('#bamModule .nha-tools-menu')) closeMenus(); });
     document.addEventListener('keydown', function (e) { if (e.key === 'Escape') closeMenus(); });
     document.addEventListener('scroll', closeMenus, true);
 

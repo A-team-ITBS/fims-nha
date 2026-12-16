@@ -14,10 +14,8 @@ services:
       # These shadow the Windows-mounted vendor folders (which are painfully slow).
       - fims-vendor:/var/www/html/vendor
     depends_on:
-      redis:
-        condition: service_started
-      minio:
-        condition: service_started
+      - redis
+      - minio
     extra_hosts:
       - "host.docker.internal:host-gateway"
     networks:
@@ -43,10 +41,10 @@ services:
         exec php-fpm
 
   # ---------------------------------------------------------
-  # Nginx Web Server (serves the app on port 8090)
+  # Nginx 1.30.9 Web Server (serves the app on port 8090)
   # ---------------------------------------------------------
   nginx:
-    image: nginx:alpine
+    image: nginx:1.30.9-alpine
     container_name: fims-nha-nginx
     ports:
       - "8090:80"
@@ -60,35 +58,10 @@ services:
       - fims-network
 
   # ---------------------------------------------------------
-  # PostgreSQL 16 - the active DB for this stack (db "fims", empty
-  # until SQL is loaded).
-  # ---------------------------------------------------------
-  postgres:
-    image: postgres:16-alpine
-    container_name: fims-nha-postgres
-    restart: unless-stopped
-    ports:
-      - "5433:5432"   # host 5432 is taken by native Windows Postgres
-    environment:
-      POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: 123456
-      POSTGRES_DB: fims
-    volumes:
-      - fims-postgres-data:/var/lib/postgresql/data
-      - ./_assets/sql-consolidated:/sql:ro
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres -d fims"]
-      interval: 5s
-      timeout: 5s
-      retries: 10
-    networks:
-      - fims-network
-
-  # ---------------------------------------------------------
-  # Redis 7 (cache / queues)
+  # Redis 8.12.2 (cache / queues)
   # ---------------------------------------------------------
   redis:
-    image: redis:7-alpine
+    image: redis:8.12.2-alpine
     container_name: fims-nha-redis
     restart: unless-stopped
     ports:
@@ -127,7 +100,7 @@ services:
   # The in-app bell works by polling even when this broker is down.
   # ---------------------------------------------------------
   emqx:
-    image: emqx/emqx:latest
+    image: emqx/emqx:6.3.3
     container_name: fims-nha-emqx
     restart: unless-stopped
     ports:
@@ -150,27 +123,7 @@ services:
     networks:
       - fims-network
 
-  # ---------------------------------------------------------
-  # Adminer (visual database browser)
-  # Open http://localhost:8091, pick "PostgreSQL",
-  # Server: postgres  User: postgres  Password: 123456  DB: fims
-  # ---------------------------------------------------------
-  adminer:
-    image: adminer:latest
-    container_name: fims-nha-adminer
-    restart: unless-stopped
-    ports:
-      - "8091:8080"
-    environment:
-      ADMINER_DEFAULT_SERVER: postgres
-      ADMINER_DESIGN: dracula
-    extra_hosts:
-      - "host.docker.internal:host-gateway"
-    networks:
-      - fims-network
-
 volumes:
-  fims-postgres-data:
   fims-redis-data:
   fims-minio-data:
   fims-emqx-data:

@@ -12,7 +12,8 @@ use PHPMaker2024\FIMS\DataType;
  *   FAR 1   fetchFar1()   Appropriations, Allotments, Obligations, Disbursements and Balances — per Program / Project
  *   FAR 1-A fetchFar1a()  the same figures as FAR 1 per Object of Expenditure (PS / MOOE / CO / Others) and account code
  *   FAR 3   fetchFar3()   Aging of Due and Demandable (approved but unpaid) Obligations, as of a date
- *   FAR 4   fetchFar4()   Monthly Report of Disbursements — checks + ADA per bank account, against the NCAs received
+ *   FAR 4   fetchFar4()   Monthly Report of Disbursements — checks + ADA per bank account, against the NCAs received (the combined FAR page)
+ *           fetchFar4Programs()  the same report in the NHA / DBM layout, per Program / Project: PS · MOOE · Fin. Exp · CO + prior years' payables (the FAR 4 page)
  *   FAR 5   fetchFar5()   Quarterly Report of Revenues and Other Receipts — Official Receipts per revenue account
  *
  * Where the numbers come from (FAR 1 and FAR 1-A follow the budget process COB -> CBA -> RFA / LAA -> DV; see far1Figures()):
@@ -339,6 +340,108 @@ class FarReportService
             ];
         } catch (\Throwable $e) {
             App\LogError('FarReportService::fetchFar4 ' . $e->getMessage());
+
+            return ['success' => false, 'message' => 'Failed to build FAR No. 4.'];
+        }
+    }
+
+    /**
+     * FAR 4 in the DBM / NHA layout (FAR-No.-4 sample): one row per Program / Project with what Treasury released in the month, split into
+     *   Current Year Budget   PS · MOOE · Fin. Exp · CO · Total     (budget line of the report's fiscal year)
+     *   Prior Year's Budget   Prior Years' Accounts Payable         (budget lines of fiscal_year - 2 and earlier)
+     *                         Current Year's Accounts Payable       (budget lines of fiscal_year - 1)
+     *   Grand Total           Current Year Total + both payables
+     * and a Summary: Previous Report (everything released before the month) · This Month · As of Date.
+     *
+     * Same definition of a disbursement as FAR 1 (see v_far1_figures): the gross of a RELEASED DV, shared over the RFAs / LAAs it pays in proportion to
+     * what each drew, dated by treasury_released_at, grouped by the budget line's Program / Project. The class is the budget line's account (as in FAR 1-A):
+     * 5-01 PS, 5-02 MOOE, 5-03 Fin. Exp, 1-… CO; any other account is counted under MOOE so the columns still add up to the total.
+     * Filters: fiscal_year, month. Agency-wide, like fetchFar4(). Read-only — built inline, no view.
+     */
+    public function fetchFar4Programs(array $filters = []): array
+    {
+        try {
+            $fy = $this->fiscalYear($filters);
+            $month = $this->intFilter($filters, 'month') ?? (int) date('n');
+            if ($month < 1 || $month > 12) {
+                return ['success' => false, 'message' => 'month must be 1 to 12.', 'httpCode' => 400];
+            }
+            $monthStart = sprintf('%04d-%02d-01', $fy, $month);
+            $monthEnd = date('Y-m-t', strtotime($monthStart));
+            $inMonth = "s.paid_on BETWEEN {$this->q($monthStart)} AND {$this->q($monthEnd)}";
+
+            $rows = App\ExecuteRows(
+                "SELECT s.program_code, s.project_code, MAX(s.program_name) AS program_name, MAX(s.project_name) AS project_name,
+                        COALESCE(SUM(s.share) FILTER (WHERE {$inMonth} AND s.budget_fy >= {$fy} AND s.cls = 'PS'), 0) AS ps,
+                        COALESCE(SUM(s.share) FILTER (WHERE {$inMonth} AND s.budget_fy >= {$fy} AND s.cls IN ('MOOE', 'OTHER')), 0) AS mooe,
+                        COALESCE(SUM(s.share) FILTER (WHERE {$inMonth} AND s.budget_fy >= {$fy} AND s.cls = 'FE'), 0) AS fin_exp,
+                        COALESCE(SUM(s.share) FILTER (WHERE {$inMonth} AND s.budget_fy >= {$fy} AND s.cls = 'CO'), 0) AS co,
+                        COALESCE(SUM(s.share) FILTER (WHERE {$inMonth} AND s.budget_fy <= " . ($fy - 2) . "), 0) AS py_payable,
+                        COALESCE(SUM(s.share) FILTER (WHERE {$inMonth} AND s.budget_fy = " . ($fy - 1) . "), 0) AS cy_payable,
+                        COALESCE(SUM(s.share) FILTER (WHERE s.paid_on < {$this->q($monthStart)}), 0) AS previous
+                 FROM (
+                     SELECT brp.program_code, brj.project_code, pg.program_name, pj.project_name, br.fiscal_yr AS budget_fy,
+                            CASE WHEN coa.account_code LIKE '5-01%' THEN 'PS'
+                                 WHEN coa.account_code LIKE '5-02%' THEN 'MOOE'
+                                 WHEN coa.account_code LIKE '5-03%' THEN 'FE'
+                                 WHEN coa.account_code LIKE '1%' THEN 'CO'
+                                 ELSE 'OTHER' END AS cls,
+                            COALESCE(dv.treasury_released_at, dv.updated_at)::date AS paid_on,
+                            COALESCE(dv.gross_amount, 0) * e.amount / dvt.total AS share
+                     FROM fims.budget_line_item_earmark e
+                     JOIN fims.budget_allocation a          ON a.allocation_id = e.allocation_id AND a.deleted_at IS NULL AND UPPER(a.allocation_type) IN ('RFA', 'LAA')
+                     JOIN fims.budget_line_items li         ON li.budget_line_item_id = e.budget_line_item_id
+                     JOIN fims.budget_req br                ON br.budget_reference_number = li.budget_reference_number
+                     JOIN fims.settings_status bst          ON bst.id = br.status_id AND bst.name = 'Approved'
+                     LEFT JOIN fims.budget_req_project brj  ON brj.budget_req_project_id = li.budget_req_project_id
+                     LEFT JOIN fims.budget_req_program brp  ON brp.budget_req_program_id = brj.budget_req_program_id
+                     LEFT JOIN fims.program pg              ON pg.program_code = brp.program_code
+                     LEFT JOIN fims.project pj              ON pj.project_code = brj.project_code
+                     LEFT JOIN fims.chart_of_accounts coa   ON coa.account_id = li.account_id
+                     JOIN fims.disbursement_vouchers dv     ON dv.dv_id = a.dv_id
+                     JOIN fims.settings_status ds           ON ds.id = dv.status_id AND UPPER(ds.name) = 'RELEASED'
+                     JOIN LATERAL (
+                         SELECT SUM(e2.amount) AS total
+                         FROM fims.budget_line_item_earmark e2
+                         JOIN fims.budget_allocation a2 ON a2.allocation_id = e2.allocation_id AND a2.deleted_at IS NULL AND UPPER(a2.allocation_type) IN ('RFA', 'LAA')
+                         WHERE e2.status = 'converted' AND a2.dv_id = a.dv_id
+                     ) dvt ON dvt.total > 0
+                     WHERE e.status = 'converted'
+                       AND COALESCE(dv.treasury_released_at, dv.updated_at)::date <= {$this->q($monthEnd)}
+                 ) s
+                 GROUP BY s.program_code, s.project_code",
+                'DB'
+            ) ?: [];
+
+            $data = [];
+            $previous = 0.0;
+            foreach ($rows as $r) {
+                $r = $this->round2($r);
+                $previous += $r['previous'];
+                $r['total'] = round($r['ps'] + $r['mooe'] + $r['fin_exp'] + $r['co'], 2);
+                $r['payables'] = round($r['py_payable'] + $r['cy_payable'], 2);
+                $r['grand_total'] = round($r['total'] + $r['payables'], 2);
+                if (abs($r['grand_total']) < 0.005 && abs($r['total']) < 0.005) {
+                    continue;   // nothing released this month
+                }
+                $r['program_name'] = ($r['program_code'] ?? '') === '' ? self::NO_PROGRAM : $r['program_name'];
+                $data[] = $r;
+            }
+            // Program / Project order; the lines with no program (COE) last — same as FAR 1
+            $order = fn ($r) => ($r['program_code'] === null || $r['program_code'] === '' ? '~' : $r['program_code']) . '|' . ($r['project_code'] ?? '');
+            usort($data, fn ($a, $b) => strcmp($order($a), $order($b)));
+
+            $totals = $this->sumColumns($data);
+            unset($totals['previous']);
+            $thisMonth = round($totals['grand_total'] ?? 0, 2);
+
+            return [
+                'success' => true, 'fiscal_year' => $fy, 'month' => $month, 'period' => [$monthStart, $monthEnd],
+                'data' => $data, 'totals' => $totals,
+                'summary' => ['previous' => round($previous, 2), 'this_month' => $thisMonth, 'as_of' => round($previous + $thisMonth, 2)],
+            ];
+        } catch (\Throwable $e) {
+            App\LogError('FarReportService::fetchFar4Programs ' . $e->getMessage());
 
             return ['success' => false, 'message' => 'Failed to build FAR No. 4.'];
         }

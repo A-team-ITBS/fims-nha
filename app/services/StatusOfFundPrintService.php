@@ -13,7 +13,9 @@ namespace PHPMaker2024\FIMS\Service;
  *                                  and what is still payable (obligated − disbursed)
  *   Total                          of the rows shown
  *   BALANCE                        SARO − obligated (under OBLIGATED) and NCA − disbursed (under DISBURSED)
- * and the Prepared / Reviewed / Noted by lines. Amounts are in million pesos to three decimals, a negative one in brackets, as the sheet writes them.
+ * and the Prepared / Reviewed / Noted by lines. The amounts are in the UNIT the payload asks for (`unit`): million pesos to three decimals — the sheet's own, and the default — billion pesos to three
+ * decimals, thousand pesos or the full amount in pesos (to the centavo) to two decimals; a negative one in brackets, as the sheet writes them. The unit is also what the "(In … Pesos)" line of the title block says, and in pesos the three amount columns are
+ * made wider so a full amount fits.
  *
  * Data: StatusOfFundService::fetchStatement() (GET /status_of_fund/statement/{id}) — the page sends what it loaded as the payload, the same way the Trial Balance
  * page does; the totals, the payable and the balances are worked out HERE again from the rows, so a payload can never print figures that do not add up.
@@ -23,6 +25,14 @@ namespace PHPMaker2024\FIMS\Service;
  */
 class StatusOfFundPrintService
 {
+    /** The Amount Unit of the statement: key → [what the "(In …)" line says, what the pesos are divided by, decimals]. 'M' is the sheet's. */
+    private const UNITS = [
+        'P' => ['label' => 'Pesos', 'div' => 1, 'dec' => 2],
+        'K' => ['label' => 'Thousand Pesos', 'div' => 1000, 'dec' => 2],
+        'M' => ['label' => 'Million Pesos', 'div' => 1000000, 'dec' => 3],
+        'B' => ['label' => 'Billion Pesos', 'div' => 1000000000, 'dec' => 3],
+    ];
+
     /**
      * Model. Payload:
      *   saro        { reference, description, date, amount }                       the SARO (description = the program / project title in the heading)
@@ -32,6 +42,7 @@ class StatusOfFundPrintService
      *   fund_label  (optional) what the first line calls the fund: 'SARO' (default), 'Trust Fund' or 'NDRRMC' — the Fund Utilization page prints those too. Its record is sent as `saro`,
      *               the ORs released under a Trust Fund as `ncas`; nothing else about the sheet changes
      *   as_of       (optional) the date line, default today
+     *   unit        (optional) the Amount Unit the amounts are printed in: 'P' pesos (the full amount, to the centavo) · 'K' thousand pesos · 'M' million pesos (default — the client's sheet) · 'B' billion pesos; anything else is 'M'
      *   note        (optional) a line printed under the table (e.g. why there are no obligations)
      */
     public function model(array $p): array
@@ -74,6 +85,9 @@ class StatusOfFundPrintService
         $disbursed = round($disbursed, 2);
         $ncaTotal = round($ncaTotal, 2);
 
+        $unit = strtoupper(PrintService::text($p['unit'] ?? ''));
+        $unit = isset(self::UNITS[$unit]) ? $unit : 'M';
+
         $reference = PrintService::text($saro['reference'] ?? '');
         $fundLabel = PrintService::text($p['fund_label'] ?? '') !== '' ? PrintService::text($p['fund_label']) : 'SARO';
         $rcName = PrintService::text($p['rc_name'] ?? '');
@@ -83,6 +97,8 @@ class StatusOfFundPrintService
             'title' => mb_strtoupper(PrintService::text($saro['description'] ?? '')),
             'as_of' => PrintService::text($p['as_of'] ?? '') !== '' ? PrintService::text($p['as_of']) : date('F j, Y'),
             'rc_name' => $rcName,
+            'unit' => $unit,
+            'unit_label' => self::UNITS[$unit]['label'],
             'fund_label' => $fundLabel,
             'saro_reference' => $reference,
             'saro_date' => self::dated($saro['date'] ?? ''),
@@ -114,8 +130,12 @@ class StatusOfFundPrintService
     public function html(array $m, string $media = 'screen'): string
     {
         $e = static fn ($v) => htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8');
-        // In MILLION pesos to three decimals, a negative in brackets: 49,910,000 → 49.910, -20,125,000 → (20.125)
-        $mil = static fn (float $v): string => ($v < 0 ? '(' : '') . number_format(abs($v) / 1000000, 3) . ($v < 0 ? ')' : '');
+        // In the unit of the model (million pesos to three decimals unless it says otherwise), a negative in brackets: 49,910,000 → 49.910 (million) · 49,910.00 (thousand) · 49,910,000.00 (pesos),
+        // -20,125,000 → (20.125) …
+        $unit = self::UNITS[$m['unit'] ?? 'M'] ?? self::UNITS['M'];
+        $mil = static fn (float $v): string => ($v < 0 ? '(' : '') . number_format(abs($v) / $unit['div'], $unit['dec']) . ($v < 0 ? ')' : '');
+        // the widths of the six columns (PAYEE · PARTICULARS · RFA # · OBLIGATED · DISBURSED · ACCOUNTS PAYABLE): a full amount in pesos is the widest, so its columns get the room
+        $w = ($m['unit'] ?? 'M') === 'P' ? [15, 25, 11, 16.3, 16.3, 16.4] : [17, 31, 12, 13, 13.5, 13.5];
         // a row's own figure is left blank when it is nothing (an RFA with no voucher yet); the TOTAL / BALANCE rows always show theirs
         $milOrBlank = static fn (float $v): string => abs($v) < 0.005 ? '' : $mil($v);
 
@@ -139,7 +159,7 @@ class StatusOfFundPrintService
 
         $head = '<div class="b">NATIONAL HOUSING AUTHORITY</div>'
             . '<div class="b">STATUS OF FUNDS' . ($m['title'] !== '' ? ' FOR ' . $e($m['title']) : '') . '</div>'
-            . '<div class="b">(In Million Pesos)</div>'
+            . '<div class="b">(In ' . $e($unit['label']) . ')</div>'
             . '<div class="b">As of ' . $e($m['as_of']) . '</div>'
             . ($m['rc_name'] !== '' ? '<div class="b">Region: ' . $e($m['rc_name']) . '</div>' : '');
 
@@ -171,8 +191,8 @@ class StatusOfFundPrintService
             . PrintService::bodyOpen($media, 'sheet', '', '')
             . '<div class="hd">' . $head . '</div>'
             // Dompdf ignores <colgroup> widths, so the heading row carries them (percentages)
-            . '<table class="st"><thead><tr><th class="l" style="width:17%;">P A Y E E</th><th style="width:31%;">P A R T I C U L A R S</th><th style="width:12%;">RFA #</th>'
-            . '<th style="width:13%;">OBLIGATED</th><th style="width:13.5%;">DISBURSED</th><th style="width:13.5%;">ACCOUNTS PAYABLE</th></tr></thead>'
+            . '<table class="st"><thead><tr><th class="l" style="width:' . $w[0] . '%;">P A Y E E</th><th style="width:' . $w[1] . '%;">P A R T I C U L A R S</th><th style="width:' . $w[2] . '%;">RFA #</th>'
+            . '<th style="width:' . $w[3] . '%;">OBLIGATED</th><th style="width:' . $w[4] . '%;">DISBURSED</th><th style="width:' . $w[5] . '%;">ACCOUNTS PAYABLE</th></tr></thead>'
             . '<tbody>' . $body . '</tbody></table>'
             . ($m['note'] !== '' ? '<div class="note">' . $e($m['note']) . '</div>' : '')
             . '<table class="sig"><tr><td><div>Prepared by:</div><div class="ln"></div></td><td><div>Reviewed by:</div><div class="ln"></div></td><td><div>Noted by:</div><div class="ln"></div></td></tr></table>'

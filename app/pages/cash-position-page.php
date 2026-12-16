@@ -22,9 +22,8 @@
  * disbursements, so those are plain editable fields; no WEEKLY
  * aggregation).
  *
- * Markup/CSS classes match _shared/css/nha-fims.css, same dark-blue scoped
- * theme convention as check-disbursement-voucher-page.php (#cpModule) and
- * bank-management-page.php (#bamModule).
+ * Markup/CSS classes match _shared/css/nha-fims.css; the dark-blue Treasury
+ * look is its fims-treasury kit, the same as bank-management-page.php.
  */
 
 namespace PHPMaker2024\FIMS;
@@ -33,7 +32,7 @@ $cpsCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css')
 ?>
 <link rel="stylesheet" href="/_shared/css/nha-fims.css?v=<?= $cpsCssVer ?>" />
 
-<div class="fims-wrap" id="cashPositionModule">
+<div class="fims-wrap fims-treasury fims-treasury-dark" id="cashPositionModule">
 
     <!-- same banner as User Access: app-page-header (styled by the global _shared/css/nha-fims.css) -->
     <div class="app-page-header">
@@ -157,7 +156,7 @@ $cpsCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css')
                         <input type="number" step="0.01" id="meTotalDisbursements" value="0">
                     </div>
 
-                    <div class="fims-form-section-title">Restricted Funds (itemized — leave empty to use a flat amount)</div>
+                    <div class="fims-form-section-title fims-form-section-caps">Restricted Funds (itemized — leave empty to use a flat amount)</div>
                     <table class="fims-table" id="meRestrictedTable">
                         <thead><tr><th>Label</th><th style="width:150px">Amount</th><th style="width:40px"></th></tr></thead>
                         <tbody id="meRestrictedBody"></tbody>
@@ -236,14 +235,14 @@ $cpsCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css')
                 <div class="fims-modal-body">
                     <div class="fims-alert fims-alert-info"><div class="fims-alert-body">Pre-select the bank accounts you're uploading statements for, or add blank rows and pick accounts one at a time. Rows are processed one at a time.</div></div>
 
-                    <div class="fims-form-section-title">Pre-select Bank Accounts</div>
+                    <div class="fims-form-section-title fims-form-section-caps">Pre-select Bank Accounts</div>
                     <div style="display:flex;gap:8px;align-items:center;margin-bottom:6px;">
                         <input type="text" class="fims-input fims-input-sm" id="batchSoaAccountSearch" placeholder="Search accounts..." style="max-width:260px;">
                         <button type="button" class="fims-btn fims-btn-outline fims-btn-sm" id="batchSoaAddSelectedBtn"><i class="fas fa-plus mr-1"></i>Add Selected</button>
                     </div>
                     <div id="batchSoaAccountPicker" style="max-height:140px;overflow-y:auto;border:1px solid var(--fims-border);border-radius:6px;padding:8px;margin-bottom:14px;"></div>
 
-                    <div class="fims-form-section-title">Upload Rows</div>
+                    <div class="fims-form-section-title fims-form-section-caps">Upload Rows</div>
                     <div class="fims-table-wrap" style="max-height:260px;overflow-y:auto;">
                         <table class="fims-table">
                             <thead><tr><th style="width:220px">Bank Account</th><th>File</th><th style="width:220px">Status</th><th style="width:40px"></th></tr></thead>
@@ -308,53 +307,14 @@ $cpsCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css')
 </div>
 
 <style>
-#cashPositionModule .fims-card-blue,
-#cashPositionModule .fims-card-green,
-#cashPositionModule .fims-card-amber,
-#cashPositionModule .fims-card-red,
-#cashPositionModule .fims-card-gray,
-#cashPositionModule .fims-card-indigo { --fims-card-color: #000E3E; }
-
-#cashPositionModule .fims-btn-primary { background:#000E3E; color:#fff; }
-#cashPositionModule .fims-btn-primary:hover { background:#000a2e; color:#fff; }
-#cashPositionModule .fims-btn-outline { color:#000E3E; border-color:#000E3E; }
-#cashPositionModule .fims-btn-outline:hover { background:#000E3E; color:#fff; }
-
-/* .fims-modal-content has no flex layout globally (just border-radius/border —
-   see _shared/css/nha-fims.css) — the display:flex/flex-direction:column below
-   only controls how ITS OWN children (header/body/footer) lay out; it does
-   NOT, by itself, make .fims-modal-content stretch to fill its PARENT
-   (.fims-modal-dialog)'s available height — only a direct <form> child gets
-   that globally (.fims-modal-dialog > form { flex:1 1 auto; min-height:0 }),
-   and this page's modals use a plain <div class="fims-modal-content">, not a
-   form. Without flex:1 1 auto/min-height:0 here too, .fims-modal-content
-   sizes to its own content and content just stacks past .fims-modal-dialog's
-   max-height, clipped by that dialog's own overflow:hidden instead of
-   scrolling — the footer (and its Save button) disappears off-screen with no
-   way to reach it. (The identical #colModule/#bamModule overrides in
-   collections-page.php/bank-management-page.php are missing this same
-   flex:1 1 auto/min-height:0 too — likely masked there by shorter content,
-   not actually fixed.) */
-#cashPositionModule .fims-modal-content { display:flex; flex-direction:column; flex:1 1 auto; min-height:0; overflow:hidden; }
-
-.fims-form-section-title { font-size:12px; font-weight:700; text-transform:uppercase; letter-spacing:.04em; color:var(--fims-text-subtle); margin-bottom:8px; }
-.cps-group-header { cursor:pointer; background:var(--fims-table-head-bg, #f4f6fb); }
-
-/* ── Dark mode ──
-   The page hard-codes navy (#000E3E) for its primary / outline buttons and the active step (navy on dark), the fund-source
-   group rows fall back to a light #f4f6fb (light text on near-white), and the selects use the browser's native grey. */
-html.afims-dark[data-bs-theme="dark"] #cashPositionModule { color-scheme:dark; }
-html.afims-dark[data-bs-theme="dark"] #cashPositionModule .fims-btn-primary { background:#3861BC; border-color:#3861BC; color:#fff; }
-html.afims-dark[data-bs-theme="dark"] #cashPositionModule .fims-btn-primary:hover { background:#2E59B8; color:#fff; }
-html.afims-dark[data-bs-theme="dark"] #cashPositionModule .fims-btn-outline { color:#94AADB; border-color:#5B7FCF; background:transparent; }
-html.afims-dark[data-bs-theme="dark"] #cashPositionModule .fims-btn-outline:hover { background:#3861BC; border-color:#3861BC; color:#fff; }
-html.afims-dark[data-bs-theme="dark"] #cashPositionModule .fims-btn-ghost { color:var(--afims-text, #E4ECF2); }
-html.afims-dark[data-bs-theme="dark"] #cashPositionModule :is(select.fims-select, .fims-input) {
-    background-color:var(--afims-surface, #1A1F38); color:var(--afims-text, #E4ECF2); border-color:var(--afims-border-strong, #4A5270); }
-html.afims-dark[data-bs-theme="dark"] #cashPositionModule select.fims-select option { background-color:var(--afims-surface, #1A1F38); color:var(--afims-text, #E4ECF2); }
+/* The Treasury look (navy accent, scrolling modals, dark-mode buttons / inputs) is the fims-treasury / fims-treasury-dark kit on the
+   page root, in _shared/css/nha-fims.css. Only the SOA upload group rows are this page's own: a clickable header row, and in
+   dark mode a dark row (the light #f4f6fb would leave light text on near-white). */
+#cashPositionModule .cps-group-header { cursor: pointer; background: var(--fims-table-head-bg, #f4f6fb); }
 html.afims-dark[data-bs-theme="dark"] #cashPositionModule .cps-group-header,
-html.afims-dark[data-bs-theme="dark"] #cashPositionModule .cps-group-header > td { background:var(--afims-surface-subtle, #22294A) !important; color:var(--afims-text, #E4ECF2) !important; }
-html.afims-dark[data-bs-theme="dark"] #cashPositionModule .cps-group-header :is(span, strong, small, td *) { color:inherit; }
+html.afims-dark[data-bs-theme="dark"] #cashPositionModule .cps-group-header > td { background: var(--afims-surface-subtle, #22294A) !important; color: var(--afims-text, #E4ECF2) !important; }
+html.afims-dark[data-bs-theme="dark"] #cashPositionModule .cps-group-header :is(span, strong, small, td *) { color: inherit; }
+html.afims-dark[data-bs-theme="dark"] .fims-treasury-dark:where(#cashPositionModule) .fims-btn-ghost { color: var(--afims-text, #E4ECF2); }   /* lighter ghost-button text in dark mode (:where keeps it below the header buttons' rule) */
 </style>
 
 <script>

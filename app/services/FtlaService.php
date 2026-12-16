@@ -668,7 +668,8 @@ class FtlaService
      * The memo form's Type options + the default for $userId: Accounting (RC 012) → Admin Fee
      * Fund Transfer, else Regional. Also resolves is_region (fims.responsibility_code.office_type
      * = 'Regional' for the user's own RC) — the "FTLA Request" button/tab is a regional office's
-     * own self-service tool (request funds FROM Treasury), so it's only shown to regional users;
+     * own self-service tool (request funds FROM Treasury), so it's shown to regional users, and
+     * also to Accounting (is_accounting, RC 012) for its Admin Fee Fund Transfer memos;
      * see ftla-page.php's own use of this same call.
      */
     public function memoDefaults(int $userId): array
@@ -693,6 +694,7 @@ class FtlaService
             'transfer_type' => $rcId === self::RC_ACCOUNTING ? 'ADMIN_FEE_FUND_TRANSFER' : 'REGIONAL_FUND_TRANSFER',
             'rc_id'         => $rcId,
             'is_region'     => $isRegion,
+            'is_accounting' => $rcId === self::RC_ACCOUNTING,
             'types'         => $types,
         ]];
     }
@@ -1520,7 +1522,7 @@ class FtlaService
             $ftId = (int) $id;
             $cur  = App\ExecuteRow(
                 "SELECT fund_transfer_id, status, ftla_number, transfer_type, to_bank_account_id, dv_numbers,
-                        from_bank_account_id, from_accounts, transfer_amount, transfer_date, jev_id
+                        from_bank_account_id, from_accounts, transfer_amount, transfer_date, jev_id, attachments
                  FROM {$this->table} WHERE fund_transfer_id = {$ftId}",
                 'DB'
             );
@@ -1675,6 +1677,25 @@ class FtlaService
                 $remarks       = trim((string) $remarks);
                 if (in_array($transitionKey, self::REMARKS_REQUIRED, true) && $remarks === '') {
                     return ['success' => false, 'message' => 'A reason is required for this action.'];
+                }
+
+                // The bank-validated copy of the FTLA must be uploaded (document_type VALIDATED_FTLA)
+                // before it can be submitted to Accounting, and is re-checked before completing.
+                if (in_array($newStatus, ['SUBMITTED_TO_ACCOUNTING', 'COMPLETED'], true)) {
+                    $atts = $cur['attachments'] ?? [];
+                    if (is_string($atts)) {
+                        $atts = json_decode($atts, true) ?: [];
+                    }
+                    $hasValidated = false;
+                    foreach ((array) $atts as $a) {
+                        if (is_array($a) && ($a['document_type'] ?? '') === 'VALIDATED_FTLA') {
+                            $hasValidated = true;
+                            break;
+                        }
+                    }
+                    if (!$hasValidated) {
+                        return ['success' => false, 'message' => 'Upload the validated FTLA before ' . ($newStatus === 'COMPLETED' ? 'completing' : 'submitting to Accounting') . '.'];
+                    }
                 }
 
                 // Submitting to Accounting IS the release — same moment a check prepared against

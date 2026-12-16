@@ -7,11 +7,12 @@ namespace PHPMaker2024\FIMS;
  *
  * The register of every fund that has been registered, in three tabs — SARO · Trust Fund · NDRRMC — with how much of each has been used: its Funding Authority, the cash
  * released under it (NCA / OR), what has been Obligated by the RFAs / LAAs under it, what has been Disbursed, the Balance and the Utilization. The filters are Fiscal Year,
- * Region (where the fund has one), Program, Project and a search; the Project list narrows to the Program picked. The Amount Unit filter (Pesos · Thousand Pesos · Million Pesos,
- * Pesos by default) sets what the cards and the table show their amounts in; the figures themselves are always pesos.
+ * Region (where the fund has one), Program, Project and a search; the Project list narrows to the Program picked. The Amount Unit filter (Centavos (Full Amount) · Thousand · Million · Billion Pesos,
+ * the full amount by default) sets what the cards and the table show their amounts in; the figures themselves are always pesos. The statement dialog has its own Amount Unit picker: it opens on the
+ * unit the page is on and the PDF is printed in the one picked there (million pesos is the client's sheet) — the server prints it (`unit` of POST /print/sof), so the preview, Print and Download PDF agree.
  *
  * The table and its filters are the ones of Monitoring → Fund Utilization Monitoring (app/pages/fund-utilization-monitoring-page.php, copied here): what the figures and the filters mean
- * (and which funds are in the register — the approved ones) is written up in app/services/FundUtilizationService.php. The page asks for the register ONCE
+ * (and which funds are in the register — every saved fund) is written up in app/services/FundUtilizationService.php. The page asks for the register ONCE
  * (GET /fund_utilization/list?with_options=1: every fund, its figures, and what the filters offer) and filters in the browser — Region needs the figures of every fund, which are the
  * slow part, so a filter never goes back to the server. Refresh asks again. NDRRMC has no Released / Obligated / Disbursed columns: an RFA / LAA cannot be charged to an NDRRMC record,
  * so there is nothing of it to monitor but its authority.
@@ -29,6 +30,9 @@ namespace PHPMaker2024\FIMS;
  *   /status_of_fund/saros  /status_of_fund/statement/{id}?rc_id=   (app/routes/status_of_fund.php)   the statement of the SARO clicked
  *   POST /print/sof                                the PDF
  *
+ * A link from elsewhere can open the statement of one SARO straight away: StatusOfFundPage?saro=<id> (the "Go to Report" button of the Status of Funds dialog in Monitoring → Fund Utilization
+ * Monitoring) — see sof_openFromLink(). The address is cleaned afterwards, so a refresh does not open it again.
+ *
  * (The fund-source overview / per-program split / SARO → NCA tree this page used to show are gone from it; GET /status_of_fund/overview and /source/{key} are still served.)
  */
 @session_start();
@@ -38,52 +42,12 @@ $_sof_api = Config('API.FIMS_URL');
 <link rel="stylesheet" href="/_shared/css/nha-fims.css?v=<?= @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css') ?>" />
 
 <style>
-    /* ── Summary cards: grow with the amount instead of clipping it ── */
-    #sof-root .nha-summary { display: flex; flex-wrap: wrap; gap: 14px; }
-    #sof-root .nha-summary > .nha-sc { flex: 1 1 170px; min-width: 170px; }
-    #sof-root .nha-sc-val { white-space: nowrap; font-size: 21px; }
-
-    /* ── Tabs: the shared pill bar, with a count on each ── */
-    #sof-root .nha-tabs { overflow-x: auto; }
-    #sof-root .nha-tab { flex: 1 1 0; min-width: max-content; }
-    #sof-root .nha-tab-cnt { background: var(--afims-primary-soft, #E6EBF6); color: var(--afims-heading, #000E3E); }
-    #sof-root .nha-tab.active .nha-tab-cnt { background: rgba(255, 255, 255, .22); color: var(--afims-pure-white, #FFFFFF); }
-
-    /* ── Table ── */
+    /* Shared (_shared/css/nha-fims.css): nha-summary-flex / -compact (the cards), nha-tabs-counted (the tabs and their counts), the
+       nha-reg-* register kit (the amounts, references, tags, the TOTAL row, the utilization bar, the note above and the line under the table)
+       and nha-modal-hdr-actions (Print / Download PDF in the dialog header). What is left here is this page's own: the table widths and the
+       statement dialog. */
     #sof-root .sof-tbl { min-width: 1180px; }
     #sof-root .sof-tbl.sof-flat { min-width: 760px; }
-    #sof-root .sof-tbl .sof-num { font-family: 'IBM Plex Mono', monospace; text-align: right; white-space: nowrap; }
-    #sof-root .sof-amt { font-size: .85em; white-space: nowrap; }
-    #sof-root .sof-neg { color: #B42318; }
-    #sof-root .sof-ref { font-family: 'IBM Plex Mono', monospace; font-size: 13px; font-weight: 700; color: var(--afims-primary-text, #0035A9); white-space: nowrap; }
-    #sof-root .sof-desc { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; max-width: 300px; margin-top: 2px;
-        font-size: 12px; white-space: normal; overflow-wrap: anywhere; color: var(--afims-text-muted, #62657E); }
-    #sof-root .sof-tag { display: inline-flex; align-items: center; margin-left: 6px; padding: 1px 7px; border-radius: 20px; font-size: 10.5px; font-weight: 600; vertical-align: 1px;
-        background: var(--afims-primary-soft, #E6EBF6); color: var(--afims-primary-text, #0035A9); }
-    #sof-root .sof-two { max-width: 210px; white-space: normal; overflow-wrap: anywhere; }
-    #sof-root .sof-two b { display: block; font-weight: 600; font-size: 12.5px; color: var(--afims-heading, #000E3E); }
-    #sof-root .sof-two > span { display: block; font-size: 12px; color: var(--afims-text-muted, #62657E); }
-    #sof-root .sof-more { font-size: 11px; font-weight: 600; color: var(--afims-text-muted, #62657E); }
-    #sof-root .sof-dash { color: var(--afims-text-disabled, #A9AAB8); }
-    #sof-root .sof-empty { text-align: center; color: var(--afims-text-disabled, #A9AAB8); padding: 32px; font-size: 13px; }
-    #sof-root .sof-tbl tr.sof-total td { background: var(--afims-surface-subtle, #F4F7FA); font-weight: 700; border-top: 2px solid var(--afims-border, #E4ECF2); color: var(--afims-heading, #000E3E); }
-    #sof-root .sof-foot { padding: 10px 16px; border-top: 1px solid var(--afims-border, #E4ECF2); font-size: 12px; line-height: 1.5; color: var(--afims-text-muted, #62657E); }
-
-    /* utilization bar */
-    #sof-root .sof-ub { display: flex; align-items: center; gap: 8px; min-width: 130px; }
-    #sof-root .sof-bar { flex: 1; height: 7px; border-radius: 99px; background: #E7ECF4; overflow: hidden; }
-    #sof-root .sof-bar span { display: block; height: 100%; border-radius: 99px; background: var(--afims-primary, #0035A9); }
-    #sof-root .sof-ub em { font-style: normal; font-family: 'IBM Plex Mono', monospace; font-size: 11.5px; color: var(--afims-text-muted, #62657E); width: 46px; text-align: right; }
-
-    /* a line under the filters that says what the tab is */
-    #sof-root .sof-info { margin: 0 0 14px; padding: 10px 14px; border-radius: 10px; border: 1px solid var(--afims-border, #E4ECF2); background: var(--afims-surface, #FFFFFF);
-        font-size: 12.5px; line-height: 1.55; color: var(--afims-text-muted, #62657E); }
-    #sof-root .sof-info strong { color: var(--afims-heading, #000E3E); }
-
-    /* ── A SARO row is clickable: it opens that SARO's Status of Funds statement to print (its ID is a focusable span, for the keyboard — the ID looks exactly as it did before) ── */
-    #sof-root .sof-tbl tr.sof-row-click { cursor: pointer; }
-    #sof-root .sof-tbl tr.sof-row-click:hover td { background: var(--afims-surface-subtle, #F4F7FA); }
-    #sof-root .sof-link:focus-visible { outline: 2px solid var(--afims-primary, #0035A9); outline-offset: 2px; border-radius: 3px; }
 
     /* ── Statement modal: the SARO / RC pickers above the PDF that will print ── */
     #sof-root .sof-rp-body { background: #E9EDF4; padding: 16px 22px 22px; }
@@ -128,7 +92,7 @@ $_sof_api = Config('API.FIMS_URL');
     </div>
 
     <!-- ── TABS: the kind of fund ── -->
-    <div class="nha-tabs no-print" id="sof-tabs" role="tablist" aria-label="Kind of fund">
+    <div class="nha-tabs nha-tabs-counted no-print" id="sof-tabs" role="tablist" aria-label="Kind of fund">
         <button type="button" class="nha-tab active" role="tab" aria-selected="true" data-tab="SARO">SARO <span class="nha-tab-cnt" id="sof-cnt-SARO"></span></button>
         <button type="button" class="nha-tab" role="tab" aria-selected="false" data-tab="TRUST">Trust Fund <span class="nha-tab-cnt" id="sof-cnt-TRUST"></span></button>
         <button type="button" class="nha-tab" role="tab" aria-selected="false" data-tab="NDRRMC">NDRRMC <span class="nha-tab-cnt" id="sof-cnt-NDRRMC"></span></button>
@@ -165,7 +129,7 @@ $_sof_api = Config('API.FIMS_URL');
             </div>
             <div class="nha-filter-group nha-filter-group-md">
                 <label class="nha-filter-label" for="sof-unit">Amount Unit</label>
-                <select id="sof-unit" class="nha-filter-select" title="The unit the amounts are shown in — the cards and the table (the printed statement is in million pesos)"></select>   <!-- options: SOF_UNITS (sof_bind) -->
+                <select id="sof-unit" class="nha-filter-select" title="The unit the amounts are shown in — the cards and the table. The statement dialog opens in it and has its own picker for the printed statement"></select>   <!-- options: SOF_UNITS (sof_bind) -->
             </div>
             <div class="nha-filter-group nha-filter-group-sm">
                 <label class="nha-filter-label" for="sof-limit">Per Page</label>
@@ -183,10 +147,10 @@ $_sof_api = Config('API.FIMS_URL');
     </div>
 
     <!-- ── SUMMARY CARDS of the tab that is open, for the funds the filters leave (sof_renderCards) ── -->
-    <div class="nha-summary" id="sof-cards"></div>
+    <div class="nha-summary nha-summary-flex nha-summary-compact" id="sof-cards"></div>
 
     <!-- ── what the tab is (sof_renderInfo) ── -->
-    <div class="sof-info no-print" id="sof-info" style="display:none;"></div>
+    <div class="nha-reg-info no-print" id="sof-info" style="display:none;"></div>
 
     <!-- ── TABLE: the columns follow the tab (sof_renderHead) ── -->
     <div class="nha-table-wrap">
@@ -196,7 +160,7 @@ $_sof_api = Config('API.FIMS_URL');
                 <tbody id="sof-tbody"><tr><td colspan="10"><div class="nha-loader"><div class="nha-spinner-sm"></div> Loading…</div></td></tr></tbody>
             </table>
         </div>
-        <div class="sof-foot" id="sof-foot"></div>
+        <div class="nha-reg-foot" id="sof-foot"></div>
         <div class="nha-pag-wrap no-print">
             <span class="nha-pag-info">Showing <strong><span id="sof-from">0</span>–<span id="sof-to">0</span></strong> of <strong><span id="sof-total">0</span></strong> funds</span>
             <div id="sof-pagination" class="nha-pag-btns"></div>
@@ -210,7 +174,7 @@ $_sof_api = Config('API.FIMS_URL');
         <div class="nha-modal u-modal-xl" role="dialog" aria-modal="true" aria-labelledby="sof-rp-title">
             <div class="nha-modal-hdr">
                 <h3 class="nha-modal-title" id="sof-rp-title">Status of Funds — Statement</h3>
-                <div style="display:flex;gap:8px;align-items:center;margin-left:auto;">
+                <div class="nha-modal-hdr-actions">
                     <button type="button" class="nha-btn nha-btn-ghost nha-btn-sm" id="sof-rp-print" disabled>Print</button>
                     <button type="button" class="nha-btn nha-btn-ghost nha-btn-sm" id="sof-rp-download" disabled>Download PDF</button>
                     <button type="button" class="nha-modal-close" id="sof-rp-close" aria-label="Close">&times;</button>
@@ -225,6 +189,10 @@ $_sof_api = Config('API.FIMS_URL');
                     <div class="nha-filter-group nha-filter-group-md">
                         <label class="nha-filter-label" for="sof-rp-rc">Region</label>
                         <select id="sof-rp-rc" class="nha-filter-select"><option value="">All Regions</option></select>
+                    </div>
+                    <div class="nha-filter-group nha-filter-group-md">
+                        <label class="nha-filter-label" for="sof-rp-unit">Amount Unit</label>
+                        <select id="sof-rp-unit" class="nha-filter-select" title="The unit the amounts of the statement are printed in (million pesos is the client's sheet)"></select>   <!-- options: SOF_UNITS (sof_bind) -->
                     </div>
                 </div>
                 <p class="sof-rp-info" id="sof-rp-info"></p>
@@ -252,9 +220,9 @@ const SOF_U = {
 
 // The three tabs. `released`: what the cash released under the fund is called ('' = the kind has none). `obligations`: whether an RFA / LAA can be charged to it.
 const SOF_KINDS = {
-    SARO:   { label: 'SARO',       released: 'NCA Released', obligations: true,  info: 'The <strong>approved SAROs</strong> of the SARO Registry. <strong>Funding Authority</strong> = the SARO\'s amount plus its approved Fund Adjustments · <strong>NCA Released</strong> = the NCAs released under it · <strong>Obligated</strong> = what the RFAs / LAAs under it have drawn · <strong>Disbursed</strong> = what the released vouchers have paid · <strong>Balance</strong> = authority less obligated · <strong>Utilization</strong> = obligated ÷ authority. <strong>Click a SARO</strong> (its row) to preview and print its Status of Funds statement.' },
-    TRUST:  { label: 'Trust Fund', released: 'OR Received',  obligations: true,  info: 'The <strong>approved Trust Funds</strong>. <strong>Funding Authority</strong> = the Trust Fund\'s amount · <strong>OR Received</strong> = the Official Receipts under it · <strong>Obligated</strong> = what the RFAs / LAAs charged to it have drawn · <strong>Disbursed</strong> = what the released vouchers have paid · <strong>Balance</strong> = authority less obligated · <strong>Utilization</strong> = obligated ÷ authority.' },
-    NDRRMC: { label: 'NDRRMC',     released: '',             obligations: false, info: 'The <strong>approved NDRRMC</strong> records. An RFA / LAA cannot be charged to an NDRRMC record, so there is nothing of it obligated or disbursed — only its <strong>Funding Authority</strong> is monitored here.' },
+    SARO:   { label: 'SARO',       released: 'NCA Released', obligations: true,  info: 'The <strong>SAROs</strong> of the SARO Registry. <strong>Funding Authority</strong> = the SARO\'s amount plus its approved Fund Adjustments · <strong>NCA Released</strong> = the NCAs released under it · <strong>Obligated</strong> = what the RFAs / LAAs under it have drawn · <strong>Disbursed</strong> = what the released vouchers have paid · <strong>Balance</strong> = authority less obligated · <strong>Utilization</strong> = obligated ÷ authority. <strong>Click a SARO</strong> (its row) to preview and print its Status of Funds statement.' },
+    TRUST:  { label: 'Trust Fund', released: 'OR Received',  obligations: true,  info: 'The <strong>Trust Funds</strong>. <strong>Funding Authority</strong> = the Trust Fund\'s amount · <strong>OR Received</strong> = the Official Receipts under it · <strong>Obligated</strong> = what the RFAs / LAAs charged to it have drawn · <strong>Disbursed</strong> = what the released vouchers have paid · <strong>Balance</strong> = authority less obligated · <strong>Utilization</strong> = obligated ÷ authority.' },
+    NDRRMC: { label: 'NDRRMC',     released: '',             obligations: false, info: 'The <strong>NDRRMC</strong> records. An RFA / LAA cannot be charged to an NDRRMC record, so there is nothing of it obligated or disbursed — only its <strong>Funding Authority</strong> is monitored here.' },
 };
 
 const $sof = id => document.getElementById(id);
@@ -271,7 +239,7 @@ const sof = {
     limit: 10,
     loaded: false,
     seq: 0,                   // bumped per load so a stale response never overwrites a newer one
-    rp: { saros: [], saroId: '', rcId: '', stmt: null, seq: 0, url: null, file: null, opener: null },   // the open statement: the SARO / RC picked, what was loaded, the PDF shown; seq is bumped by every load and by closing; opener = the SARO link to give the focus back to
+    rp: { saros: [], saroId: '', rcId: '', unit: 'P', stmt: null, seq: 0, url: null, file: null, opener: null },   // the open statement: the SARO / RC / Amount Unit picked, what was loaded, the PDF shown; seq is bumped by every load and by closing; opener = the SARO link to give the focus back to
 };
 
 /* ── API helpers ────────────────────────────────────────────── */
@@ -294,12 +262,14 @@ function sof_hideError() { $sof('sof-error').style.display = 'none'; }
 function sof_setUpdated() { $sof('sof-updated').textContent = 'Updated: ' + new Date().toLocaleTimeString('en-PH', { hour: '2-digit', minute: '2-digit' }); }
 
 /* ── Formatting ─────────────────────────────────────────────── */
-const sof_dash = '<span class="sof-dash">—</span>';
+const sof_dash = '<span class="nha-reg-dash">—</span>';
 // The Amount Unit filter: the figures are always pesos, only what is shown is divided (the cards and the table; the printed statement is always in million pesos). Millions has 3 decimals, as the client's Status of Funds sheet.
+// P is the full amount down to the centavo (the key stays P — it is what POST /print/sof calls it). Billion has 3 decimals like Million: a figure is shown to the nearest ₱1 million.
 const SOF_UNITS = {
-    P: { label: 'Pesos',          short: '₱',   suffix: '',  div: 1,   dec: 2, words: 'pesos' },
-    K: { label: 'Thousand Pesos', short: '₱K', suffix: 'K', div: 1e3, dec: 2, words: 'thousand pesos' },
-    M: { label: 'Million Pesos',  short: '₱M', suffix: 'M', div: 1e6, dec: 3, words: 'million pesos' },
+    P: { label: 'Centavos (Full Amount)', opt: 'Centavos (Full Amount)', short: '₱',   suffix: '',  div: 1,   dec: 2, words: 'pesos' },
+    K: { label: 'Thousand Pesos',         opt: 'Thousand Pesos (₱K)',    short: '₱K', suffix: 'K', div: 1e3, dec: 2, words: 'thousand pesos' },
+    M: { label: 'Million Pesos',          opt: 'Million Pesos (₱M)',     short: '₱M', suffix: 'M', div: 1e6, dec: 3, words: 'million pesos' },
+    B: { label: 'Billion Pesos',          opt: 'Billion Pesos (₱B)',     short: '₱B', suffix: 'B', div: 1e9, dec: 3, words: 'billion pesos' },
 };
 const sof_u = () => SOF_UNITS[sof.unit] || SOF_UNITS.P;
 const sof_fmt = (v, u) => ((parseFloat(v) || 0) / u.div).toLocaleString('en-PH', { minimumFractionDigits: u.dec, maximumFractionDigits: u.dec });
@@ -307,7 +277,7 @@ const sof_n = v => sof_fmt(v, sof_u());
 const sof_peso = v => '₱ ' + sof_n(v);                          // in the unit picked (a table cell: the column header says which)
 const sof_pesoCard = v => sof_peso(v) + sof_u().suffix;          // '₱ 79.571M' — a card has no header
 const sof_pesoExact = v => '₱ ' + sof_fmt(v, SOF_UNITS.P);       // always the exact pesos: tooltips
-const sof_amtCell = v => (v === null || v === undefined) ? sof_dash : `<span class="sof-amt${v < 0 ? ' sof-neg' : ''}">${sof_esc(sof_peso(v))}</span>`;
+const sof_amtCell = v => (v === null || v === undefined) ? sof_dash : `<span class="nha-reg-amt${v < 0 ? ' nha-reg-neg' : ''}">${sof_esc(sof_peso(v))}</span>`;
 const sof_pct = v => (v === null || v === undefined) ? null : (Math.round(v * 10) / 10).toFixed(1) + '%';
 const sof_clip = (s, n) => { s = String(s ?? ''); return s.length > n ? s.slice(0, n - 1) + '…' : s; };
 
@@ -315,7 +285,7 @@ const sof_clip = (s, n) => { s = String(s ?? ''); return s.length > n ? s.slice(
 function sof_util(p) {
     if (p === null || p === undefined) return sof_dash;
     const w = Math.max(0, Math.min(100, p));
-    return `<div class="sof-ub" title="Obligated ÷ Funding Authority"><div class="sof-bar"><span style="width:${w}%"></span></div><em>${sof_esc(sof_pct(p))}</em></div>`;
+    return `<div class="nha-reg-ub" title="Obligated ÷ Funding Authority"><div class="nha-reg-bar"><span style="width:${w}%"></span></div><em>${sof_esc(sof_pct(p))}</em></div>`;
 }
 
 // "Alpha Project +2" — the first of a fund's programs / projects / regions, and how many more it has (all of them in the tooltip)
@@ -323,7 +293,7 @@ function sof_first(list) {
     if (!list.length) return null;
     return { text: list[0], more: list.length - 1, all: list.join('\n') };
 }
-const sof_moreTag = (n) => n > 0 ? ` <span class="sof-more">+${n}</span>` : '';
+const sof_moreTag = (n) => n > 0 ? ` <span class="nha-reg-more">+${n}</span>` : '';
 
 /* ── The filters, in the browser ────────────────────────────── */
 // Same rules as FundUtilizationService::fetchList(): a fund is found under every program / project / region it is tied to.
@@ -428,14 +398,14 @@ function sof_cols() {
 function sof_renderHead() {
     const cols = sof_cols();
     $sof('sof-tbl').classList.toggle('sof-flat', !SOF_KINDS[sof.tab].obligations);
-    $sof('sof-thead').innerHTML = '<tr>' + cols.map(c => `<th${c.r ? ' style="text-align:right;"' : (c.w ? ` style="${c.w}"` : '')}${c.title ? ` title="${sof_esc(c.title)}"` : ''}>${sof_esc(c.h)}</th>`).join('') + '</tr>';
+    $sof('sof-thead').innerHTML = '<tr>' + cols.map(c => `<th${c.r ? ' class="u-text-right"' : (c.w ? ` style="${c.w}"` : '')}${c.title ? ` title="${sof_esc(c.title)}"` : ''}>${sof_esc(c.h)}</th>`).join('') + '</tr>';
     return cols.length;
 }
 
 function sof_programProject(r) {
     const pg = sof_first(r.programs.map(x => x.name)), pj = sof_first(r.projects.map(x => x.name));
     if (!pg && !pj) return sof_dash;
-    return `<div class="sof-two" title="${sof_esc([pg && 'Program: ' + r.programs.map(x => x.name).join(', '), pj && 'Project: ' + r.projects.map(x => x.name).join(', ')].filter(Boolean).join('\n'))}">`
+    return `<div class="nha-reg-two" title="${sof_esc([pg && 'Program: ' + r.programs.map(x => x.name).join(', '), pj && 'Project: ' + r.projects.map(x => x.name).join(', ')].filter(Boolean).join('\n'))}">`
         + (pg ? `<b>${sof_esc(pg.text)}${sof_moreTag(pg.more)}</b>` : '')
         + (pj ? `<span>${sof_esc(pj.text)}${sof_moreTag(pj.more)}</span>` : '')
         + '</div>';
@@ -443,30 +413,30 @@ function sof_programProject(r) {
 
 function sof_regionCell(r) {
     const rg = sof_first(r.regions.map(x => x.name));
-    return rg ? `<div class="sof-two" title="${sof_esc(rg.all)}"><b>${sof_esc(rg.text)}${sof_moreTag(rg.more)}</b></div>` : sof_dash;
+    return rg ? `<div class="nha-reg-two" title="${sof_esc(rg.all)}"><b>${sof_esc(rg.text)}${sof_moreTag(rg.more)}</b></div>` : sof_dash;
 }
 
 function sof_rowHtml(r) {
     const k = SOF_KINDS[r.kind];
     const adj = Math.abs(r.adjustments) >= 0.005
-        ? `<span class="sof-tag" title="Funding Authority includes approved Fund Adjustments of ${sof_esc((r.adjustments > 0 ? '+' : '−') + sof_pesoExact(Math.abs(r.adjustments)))} (amount ${sof_esc(sof_pesoExact(r.base_amount))})">Adjusted</span>` : '';
+        ? `<span class="nha-reg-tag" title="Funding Authority includes approved Fund Adjustments of ${sof_esc((r.adjustments > 0 ? '+' : '−') + sof_pesoExact(Math.abs(r.adjustments)))} (amount ${sof_esc(sof_pesoExact(r.base_amount))})">Adjusted</span>` : '';
     // a SARO row opens its Status of Funds statement to print (the click is caught on the row, see sof_bind). Its ID stays the plain text it always was — a focusable span that says it is a button, so the
     // keyboard can open it too (Enter / Space, see sof_bind). NOT a <button>: custom.css turns every <button> inside a table cell into a tinted rounded icon button (the "pill").
     const refText = sof_esc(r.reference || '#' + r.id);
     const ref = r.kind === 'SARO'
-        ? `<span class="sof-ref sof-link" role="button" tabindex="0" title="Preview and print the Status of Funds of this SARO">${refText}</span>`
-        : `<span class="sof-ref">${refText}</span>`;
-    let html = `<tr${r.kind === 'SARO' ? ` class="sof-row-click" data-id="${sof_esc(r.id)}"` : ''}>
-        <td>${ref}${adj}${r.description ? `<div class="sof-desc" title="${sof_esc(r.description)}">${sof_esc(r.description)}</div>` : ''}</td>
+        ? `<span class="nha-reg-ref nha-reg-link" role="button" tabindex="0" title="Preview and print the Status of Funds of this SARO">${refText}</span>`
+        : `<span class="nha-reg-ref">${refText}</span>`;
+    let html = `<tr${r.kind === 'SARO' ? ` class="nha-reg-click" data-id="${sof_esc(r.id)}"` : ''}>
+        <td>${ref}${adj}${r.description ? `<div class="nha-reg-desc" title="${sof_esc(r.description)}">${sof_esc(r.description)}</div>` : ''}</td>
         <td>${r.fiscal_year ? sof_esc(r.fiscal_year) : sof_dash}</td>
         <td>${sof_programProject(r)}</td>
         <td>${sof_regionCell(r)}</td>
-        <td class="sof-num">${sof_amtCell(r.authority)}</td>`;
+        <td class="nha-reg-num">${sof_amtCell(r.authority)}</td>`;
     if (k.obligations) {
-        html += `<td class="sof-num">${sof_amtCell(r.released)}</td>
-        <td class="sof-num">${sof_amtCell(r.obligated)}</td>
-        <td class="sof-num">${sof_amtCell(r.disbursed)}</td>
-        <td class="sof-num">${sof_amtCell(r.balance)}</td>
+        html += `<td class="nha-reg-num">${sof_amtCell(r.released)}</td>
+        <td class="nha-reg-num">${sof_amtCell(r.obligated)}</td>
+        <td class="nha-reg-num">${sof_amtCell(r.disbursed)}</td>
+        <td class="nha-reg-num">${sof_amtCell(r.balance)}</td>
         <td>${sof_util(r.utilization)}</td>`;
     }
     return html + '</tr>';
@@ -474,9 +444,9 @@ function sof_rowHtml(r) {
 
 function sof_totalRowHtml(rows) {
     const k = SOF_KINDS[sof.tab], t = sof_totals(rows);
-    let html = `<tr class="sof-total"><td colspan="4">TOTAL · ${t.n.toLocaleString()} fund${t.n === 1 ? '' : 's'}${t.n > sof.limit ? ' (all pages)' : ''}</td><td class="sof-num">${sof_amtCell(t.authority)}</td>`;
+    let html = `<tr class="nha-reg-total"><td colspan="4">TOTAL · ${t.n.toLocaleString()} fund${t.n === 1 ? '' : 's'}${t.n > sof.limit ? ' (all pages)' : ''}</td><td class="nha-reg-num">${sof_amtCell(t.authority)}</td>`;
     if (k.obligations) {
-        html += `<td class="sof-num">${sof_amtCell(t.released)}</td><td class="sof-num">${sof_amtCell(t.obligated)}</td><td class="sof-num">${sof_amtCell(t.disbursed)}</td><td class="sof-num">${sof_amtCell(t.balance)}</td><td>${sof_util(t.utilization)}</td>`;
+        html += `<td class="nha-reg-num">${sof_amtCell(t.released)}</td><td class="nha-reg-num">${sof_amtCell(t.obligated)}</td><td class="nha-reg-num">${sof_amtCell(t.disbursed)}</td><td class="nha-reg-num">${sof_amtCell(t.balance)}</td><td>${sof_util(t.utilization)}</td>`;
     }
     return html + '</tr>';
 }
@@ -494,7 +464,7 @@ function sof_renderTable() {
     if (sof.page > pages) sof.page = pages;
     if (!rows.length) {
         const any = sof.rows.some(r => r.kind === sof.tab);
-        body.innerHTML = `<tr><td colspan="${span}" class="sof-empty">${any ? 'No ' + sof_esc(SOF_KINDS[sof.tab].label) + ' fund matches the filters.' : 'No ' + sof_esc(SOF_KINDS[sof.tab].label) + ' fund has been registered yet.'}</td></tr>`;
+        body.innerHTML = `<tr><td colspan="${span}" class="nha-reg-empty">${any ? 'No ' + sof_esc(SOF_KINDS[sof.tab].label) + ' fund matches the filters.' : 'No ' + sof_esc(SOF_KINDS[sof.tab].label) + ' fund has been registered yet.'}</td></tr>`;
         $sof('sof-foot').textContent = '';
         sof_renderPager(0);
         return;
@@ -564,6 +534,7 @@ async function sof_openReport(saroId, opener) {
     const picked = saroId !== undefined && saroId !== null && saroId !== '';   // a SARO row was clicked (else: the header button)
     rp.opener = opener || null;
     rp.saros = []; rp.saroId = ''; rp.rcId = ''; rp.stmt = null;
+    rp.unit = SOF_UNITS[sof.unit] ? sof.unit : 'P'; $sof('sof-rp-unit').value = rp.unit;   // the statement opens in the Amount Unit the page is on
     const row = picked ? sof.rows.find(r => String(r.id) === String(saroId)) : null;
     $sof('sof-rp-title').textContent = 'Status of Funds — ' + (row ? (row.reference || '#' + row.id) : 'Statement');
     $sof('sof-rp-saro').innerHTML = '<option value="">Loading…</option>';
@@ -603,6 +574,29 @@ async function sof_openReport(saroId, opener) {
     }
 }
 
+// The line above the PDF. "… : 5 listed (3 connected to this SARO) …" — a connected RFA / LAA is the SARO's own, the rest are matched (see the basis); the unit is the one picked
+function sof_rpInfo() {
+    const d = sof.rp.stmt;
+    if (!d) return;
+    const nConn = (d.obligations || []).filter(o => o.connected).length;
+    $sof('sof-rp-info').textContent = d.note || (`${d.basis}: ${d.obligations.length} listed${nConn ? ` (${nConn} connected to this SARO)` : ''}${d.rc_name ? ' for ' + d.rc_name : ''}. Disbursed = released vouchers; amounts in ${(SOF_UNITS[sof.rp.unit] || SOF_UNITS.P).words}.`);
+}
+
+// A different Amount Unit: the statement it already has is printed again in that unit (nothing is loaded again)
+async function sof_rpUnit(unit) {
+    const rp = sof.rp;
+    rp.unit = SOF_UNITS[unit] ? unit : 'P';
+    if (!rp.stmt) return;   // still loading: sof_rpPdf reads the unit when it gets there
+    const my = ++rp.seq;
+    sof_rpRelease(); sof_rpReady(false); sof_rpMsg('Preparing the statement…');
+    sof_rpInfo();
+    try {
+        await sof_rpPdf(my);
+    } catch (e) {
+        if (my === rp.seq) sof_rpMsg('Could not prepare the statement: ' + e.message, true);
+    }
+}
+
 // Loads the statement of the SARO / RC picked, refreshes the RC options, then renders the PDF
 async function sof_rpLoad() {
     const rp = sof.rp, my = ++rp.seq;
@@ -618,9 +612,7 @@ async function sof_rpLoad() {
         rcSel.value = rp.rcId;
         rcSel.disabled = !rcs.length;
 
-        // "… : 5 listed (3 connected to this SARO) …" — a connected RFA / LAA is the SARO's own, the rest are matched (see the basis)
-        const nConn = (d.obligations || []).filter(o => o.connected).length;
-        $sof('sof-rp-info').textContent = d.note || (`${d.basis}: ${d.obligations.length} listed${nConn ? ` (${nConn} connected to this SARO)` : ''}${d.rc_name ? ' for ' + d.rc_name : ''}. Disbursed = released vouchers; amounts in million pesos.`);
+        sof_rpInfo();
         await sof_rpPdf(my);
     } catch (e) {
         if (my === rp.seq) sof_rpMsg('Could not load the statement: ' + e.message, true);
@@ -631,7 +623,7 @@ async function sof_rpPdf(my) {
     const rp = sof.rp, d = rp.stmt;
     const json = await sof_api(SOF_U.print, {
         method: 'POST', headers: sof_jwtHeaders(),
-        body: JSON.stringify({ format: 'pdf', saro: d.saro, ncas: d.ncas, obligations: d.obligations, rc_name: d.rc_name, note: d.note }),
+        body: JSON.stringify({ format: 'pdf', saro: d.saro, ncas: d.ncas, obligations: d.obligations, rc_name: d.rc_name, note: d.note, unit: rp.unit }),
     });
     if (my !== rp.seq) return;
     const bin = atob(json.data), bytes = new Uint8Array(bin.length);
@@ -737,7 +729,7 @@ function sof_bind() {
     onFilter('sof-project', 'project');
 
     // the Amount Unit only changes how the amounts are shown, so the page stays where it is
-    $sof('sof-unit').innerHTML = Object.entries(SOF_UNITS).map(([k, u]) => `<option value="${k}">${sof_esc(u.label)} (${sof_esc(u.short)})</option>`).join('');
+    $sof('sof-unit').innerHTML = Object.entries(SOF_UNITS).map(([k, u]) => `<option value="${k}">${sof_esc(u.opt)}</option>`).join('');
     $sof('sof-unit').value = sof.unit;
     $sof('sof-unit').addEventListener('change', e => { sof.unit = SOF_UNITS[e.target.value] ? e.target.value : 'P'; sof_render(); });
 
@@ -761,11 +753,11 @@ function sof_bind() {
         if (!tr) return;
         const sel = window.getSelection ? window.getSelection() : null;
         if (sel && !sel.isCollapsed && tr.contains(sel.anchorNode)) return;
-        sof_openReport(tr.dataset.id, tr.querySelector('.sof-link'));
+        sof_openReport(tr.dataset.id, tr.querySelector('.nha-reg-link'));
     });
     // the keyboard: Enter / Space on a focused SARO ID (a span with role=button, so it has to do what a button does)
     $sof('sof-tbody').addEventListener('keydown', e => {
-        const b = e.target.closest('.sof-link');
+        const b = e.target.closest('.nha-reg-link');
         if (!b || (e.key !== 'Enter' && e.key !== ' ')) return;
         e.preventDefault();
         sof_openReport(b.closest('tr').dataset.id, b);
@@ -779,15 +771,31 @@ function sof_bind() {
     // a different SARO starts again with every RC; a different RC keeps the SARO
     $sof('sof-rp-saro').addEventListener('change', e => { sof.rp.saroId = e.target.value; sof.rp.rcId = ''; if (sof.rp.saroId) sof_rpLoad(); });
     $sof('sof-rp-rc').addEventListener('change', e => { sof.rp.rcId = e.target.value; sof_rpLoad(); });
+    $sof('sof-rp-unit').innerHTML = Object.entries(SOF_UNITS).map(([k, u]) => `<option value="${k}">${sof_esc(u.opt)}</option>`).join('');
+    $sof('sof-rp-unit').addEventListener('change', e => sof_rpUnit(e.target.value));
     $sof('sof-rp-ov').addEventListener('click', e => { if (e.target === e.currentTarget) sof_closeReport(); });   // the dim area around the box
     document.addEventListener('keydown', e => { if (e.key === 'Escape' && $sof('sof-rp-ov').classList.contains('open')) sof_closeReport(); });
 }
 
 /* ── Bootstrap ──────────────────────────────────────────────── */
+// ?saro=<id> (a link from Monitoring → Fund Utilization Monitoring): the SARO tab, with the statement of that SARO open and selected. It does not wait for the register (the slow part) — the
+// dialog asks for the SAROs and the statement itself; a SARO that is not there any more says so in it. The parameter is taken off the address, the rest of it (and the #tab) is kept.
+function sof_openFromLink() {
+    const url = new URL(window.location.href);
+    const id = (url.searchParams.get('saro') || '').trim();
+    if (!url.searchParams.has('saro')) return;
+    url.searchParams.delete('saro');
+    if (window.history && history.replaceState) history.replaceState(null, '', url.pathname + url.search + url.hash);
+    if (!/^\d+$/.test(id)) return;
+    sof.tab = 'SARO';
+    sof_openReport(id);
+}
+
 async function sof_boot() {
     sof_bind();
     const hash = (location.hash || '').replace('#', '').toUpperCase();
     if (SOF_KINDS[hash]) sof.tab = hash;
+    sof_openFromLink();
     sof_render();
     await sof_load();
 }

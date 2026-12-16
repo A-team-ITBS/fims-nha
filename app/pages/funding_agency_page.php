@@ -6,15 +6,19 @@ namespace PHPMaker2024\FIMS;
  * funding_agency_page.php — "Funding Agency" (menu: Funding Agency; view views/FundingAgencyPage.php): the register of the agencies that fund, and for each one the General
  * Ledger (GL) and Subsidiary Ledger (SL) account it uses —  Agency / Fund Cluster  →  General Ledger (GL)  →  Subsidiary Ledger (SL).
  *
- *   1 · Agency / Fund Cluster   fims.agency — the 40 UACS departments of the client's "Unified Accounts Code Structure" PDF (seed 47), e.g. DPWH = UACS 18; more can be added.
+ *   1 · Agency / Fund Cluster   fims.agency — the sample data is the client's 20 funding agencies (DPWH, DOTR, Pasig LGU, PCSO, … seed 48; before 12-10 it was the 40 UACS departments of their "Unified Accounts Code Structure" PDF) plus NDRRMC (12-10: the Funding Agency of the NDRRMC records); more can be added.
  *                               Its Fund Cluster is free text (e.g. "01 - Regular Agency Fund").
  *   2 · General Ledger (GL)     taken from the CHART OF ACCOUNTS by the account code: the 4-segment code, e.g. 1-06-03-010 Road Networks  (fims.agency.coa_account_id).
  *   3 · Subsidiary Ledger (SL)  the child of that GL account with the 5th segment, e.g. 1-06-03-010-01 ABC Construction – EDSA Widening Project  (fims.agency.sl_code — an account_id,
- *                               the same convention as the vendors and bank accounts). New sub-ledgers are added on the Chart of Accounts page ("Add Sub-Ledger"); this page only picks.
+ *                               the same convention as the vendors and bank accounts). Like the Vendor form: pick an existing sub-ledger under the GL account, or type a title and
+ *                               "+ Create Sub-Ledger Account" (POST /accounting/sl/create — the next GL-NN under it) and it is picked.
+ *                               The GL pick list suggests Accounts Payable (2-01-01-010, the parent payables account) FIRST, tagged "Recommended" (AgencyServices::glOptions()).
+ *                               A NEW agency opens with Accounts Payable already picked as its GL (change or clear it), and when it is saved with no SL the sub-ledger is made for it: titled with the
+ *                               agency name (or what is typed in "New Sub-Ledger Title"), under the GL, in the same transaction (POST /agency/add `auto_ledger` — AgencyServices::create()).
  *
- * No tables of its own: the GL / SL are columns of the agency, and the two pickers read the chart of accounts. The table lists every agency (UACS code, name, acronym, status,
- * GL, SL and the fund records that name it); Edit changes all of it (a rename follows into the fund records that name the agency; an agency a fund record names cannot be
- * deleted — set it Inactive). Prefix: fag_ / FAG_. API: GET /agency/register, /agency/gl-options, /agency/sl-options/{gl account_id}; POST /agency/add; PATCH /agency/update/{id};
+ * No tables of its own: the GL / SL are columns of the agency, and the two pickers read the chart of accounts. The table lists every agency (name, acronym, status,
+ * GL and SL); Edit changes all of it. The agency's NAME is stored as text on the fund records that use it, so the API still counts them (`fund_count`, not shown in the table): a rename
+ * follows into those records, and an agency a fund record names cannot be deleted — the form says so and disables Delete (set it Inactive). Prefix: fag_ / FAG_. API: GET /agency/register, /agency/gl-options, /agency/sl-options/{gl account_id}; POST /agency/add; PATCH /agency/update/{id};
  * DELETE /agency/delete/{id}  (AgencyServices).
  */
 $_fag_api = Config('API.FIMS_URL');
@@ -29,6 +33,10 @@ $_fag_api = Config('API.FIMS_URL');
 .nha-root .fag-open { cursor: pointer; font-weight: 600; color: var(--afims-heading-fill, #000E3E); }
 .nha-root .fag-open:hover, .nha-root .fag-open:focus { text-decoration: underline; outline: none; }
 .nha-root .fag-acr { display: inline-block; margin-left: 6px; padding: 1px 8px; font-size: 11px; font-weight: 700; border-radius: 999px; background: var(--blue-bg, #E6EBF6); color: var(--afims-primary-text, #0035A9); }
+
+/* the Add / Edit window: .nha-modal is a flex column capped at 90vh whose body scrolls — but the <form> sits between the two, so it must be the flex column too, or a tall form
+   (the sub-ledger block made it one) overflows the window and its footer (Delete / Cancel / Save) is clipped with nothing to scroll */
+.nha-root #fag-overlay .nha-modal > form { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; }
 
 /* forms */
 .nha-root .fag-lbl { display: block; margin: 0 0 5px; font-size: 11px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: var(--sec, #62657E); }
@@ -69,6 +77,12 @@ $_fag_api = Config('API.FIMS_URL');
 .nha-root .fag-code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-weight: 700; font-size: 12.5px; }
 .nha-root .fag-pill { display: inline-block; padding: 1px 8px; font-size: 11px; font-weight: 600; border-radius: 999px; background: var(--surf, #F4F7FA); color: var(--sec, #62657E); border: 1px solid var(--bdr, #E4ECF2); }
 .nha-root .fag-pill.is-warn { background: var(--red-bg, #FAE1E3); color: var(--red-txt, #8F222D); border-color: transparent; }
+.nha-root .fag-pill.is-rec { margin-left: 6px; background: var(--blue-bg, #E6EBF6); color: var(--afims-primary-text, #0035A9); border-color: transparent; vertical-align: 1px; }
+.nha-root .fag-new-sl { margin-top: 14px; padding-top: 14px; border-top: 1px dashed var(--bdr, #E4ECF2); }
+.nha-root .fag-auto { color: var(--afims-primary-text, #0035A9); }
+.nha-root .fag-inline { display: flex; align-items: stretch; gap: 8px; }
+.nha-root .fag-inline .fag-in { flex: 1 1 auto; }
+.nha-root .fag-inline .nha-btn { flex: 0 0 auto; white-space: nowrap; }
 </style>
 
 <div id="fag-root" class="nha-root">
@@ -117,7 +131,7 @@ $_fag_api = Config('API.FIMS_URL');
             </div>
             <div class="nha-filter-group">
                 <label class="nha-filter-label" for="fag-f-search">Search</label>
-                <input type="text" id="fag-f-search" class="nha-filter-select" style="min-width:0;" placeholder="UACS code, agency, acronym or GL / SL code…" autocomplete="off">
+                <input type="text" id="fag-f-search" class="nha-filter-select" style="min-width:0;" placeholder="Agency, acronym or GL / SL code…" autocomplete="off">
             </div>
         </div>
     </div>
@@ -127,16 +141,14 @@ $_fag_api = Config('API.FIMS_URL');
             <table class="nha-tbl">
                 <thead>
                     <tr>
-                        <th>UACS Code</th>
                         <th>Agency</th>
                         <th>Status</th>
                         <th>GL Account</th>
                         <th>SL Account</th>
-                        <th class="text-right">Fund Records</th>
                         <th>Actions</th>
                     </tr>
                 </thead>
-                <tbody id="fag-tbody"><tr><td colspan="7"><div class="nha-loader"><div class="nha-spinner-sm"></div> Loading…</div></td></tr></tbody>
+                <tbody id="fag-tbody"><tr><td colspan="5"><div class="nha-loader"><div class="nha-spinner-sm"></div> Loading…</div></td></tr></tbody>
             </table>
         </div>
         <div class="nha-pag-wrap">
@@ -157,21 +169,16 @@ $_fag_api = Config('API.FIMS_URL');
                     <div class="fag-banner" id="fag-form-error" role="alert" hidden></div>
                     <div class="fag-lv"><span class="fag-lv-n">1</span> Agency / Fund Cluster</div>
                     <div class="fag-grid">
-                        <div>
-                            <label class="fag-lbl" for="fag-uacs">UACS Code <span class="fag-opt">(optional)</span></label>
-                            <input type="text" class="fag-in" id="fag-uacs" maxlength="10" placeholder="e.g. 18">
-                            <div class="fag-hint">The department code, e.g. 18 for DPWH.</div>
-                        </div>
-                        <div>
-                            <label class="fag-lbl" for="fag-acronym">Acronym <span class="fag-opt">(optional)</span></label>
-                            <input type="text" class="fag-in" id="fag-acronym" maxlength="50" placeholder="e.g. DPWH">
-                        </div>
                         <div class="full">
                             <label class="fag-lbl" for="fag-name">Agency Name <span class="fag-req">*</span></label>
                             <input type="text" class="fag-in" id="fag-name" maxlength="200" placeholder="e.g. Department of Public Works and Highways (DPWH)">
                             <div class="fag-hint" id="fag-name-hint"></div>
                         </div>
-                        <div class="full">
+                        <div>
+                            <label class="fag-lbl" for="fag-acronym">Acronym <span class="fag-opt">(optional)</span></label>
+                            <input type="text" class="fag-in" id="fag-acronym" maxlength="50" placeholder="e.g. DPWH">
+                        </div>
+                        <div>
                             <label class="fag-lbl" for="fag-cluster">Fund Cluster <span class="fag-opt">(optional)</span></label>
                             <input type="text" class="fag-in" id="fag-cluster" maxlength="100" placeholder="e.g. 01 - Regular Agency Fund">
                         </div>
@@ -188,6 +195,7 @@ $_fag_api = Config('API.FIMS_URL');
                                 <input type="text" class="fag-in" id="fag-gl-account" placeholder="Search the chart of accounts — code or title…" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="fag-gl-list" aria-autocomplete="list">
                                 <ul class="fag-pick" id="fag-gl-list" role="listbox" hidden></ul>
                             </div>
+                            <div class="fag-hint">Accounts Payable (2-01-01-010), the parent payables account, is suggested first — pick it, or search for another GL account.</div>
                         </div>
                     </div>
 
@@ -199,7 +207,16 @@ $_fag_api = Config('API.FIMS_URL');
                                 <input type="text" class="fag-in" id="fag-sl-account" placeholder="Pick the GL account first" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="fag-sl-list" aria-autocomplete="list" disabled>
                                 <ul class="fag-pick" id="fag-sl-list" role="listbox" hidden></ul>
                             </div>
-                            <div class="fag-hint">Sub-ledgers are added on the Chart of Accounts page (Add Sub-Ledger); this list shows the ones under the GL account.</div>
+                            <div class="fag-hint">Pick an existing sub-ledger under this GL account, or create a new one below.</div>
+                            <div class="fag-hint fag-auto" id="fag-sl-auto" hidden></div>
+                        </div>
+                        <div class="full fag-new-sl">
+                            <label class="fag-lbl" for="fag-sl-new">New Sub-Ledger Title</label>
+                            <div class="fag-inline">
+                                <input type="text" class="fag-in" id="fag-sl-new" maxlength="255" placeholder="e.g., DEPARTMENT OF PUBLIC WORKS AND HIGHWAYS" autocomplete="off" disabled>
+                                <button type="button" class="nha-btn nha-btn-ghost" id="fag-sl-create" disabled>+ Create Sub-Ledger Account</button>
+                            </div>
+                            <div class="fag-hint">Not in the list above? Type a title and click Create — it is added to the Chart of Accounts under the GL account and picked here.</div>
                         </div>
                     </div>
                 </div>
@@ -224,7 +241,7 @@ const FAG_BASE = '<?php echo $_fag_api; ?>';
 const FAG_API  = FAG_BASE + '/agency';
 const $fag = id => document.getElementById(id);
 
-const FAG = { page: 1, size: 15, rows: [], editId: null, glSel: null, busy: false, pickers: {} };
+const FAG = { page: 1, size: 15, rows: [], editId: null, glSel: null, busy: false, pickers: {}, recGl: null, defSeq: 0 };
 
 /* ── helpers ──────────────────────────────────────────────────────────────── */
 function fag_esc(t) {
@@ -272,7 +289,7 @@ const fag_close = id => $fag(id).classList.remove('open');
 const fag_isOpen = id => $fag(id).classList.contains('open');
 const fag_label = r => (r.acronym ? r.acronym + ' — ' : '') + r.name;
 
-/* the searchable pick list: cfg { input, list, fetch(q) -> Promise<items>, label(it), sub(it)?, empty, onPick(it|null) } — a typed value that is not picked is dropped */
+/* the searchable pick list: cfg { input, list, fetch(q) -> Promise<items>, label(it), sub(it)?, tag(it)? (a small "Recommended"-style pill after the label), empty, onPick(it|null) } — a typed value that is not picked is dropped */
 function fag_picker(cfg) {
     const input = $fag(cfg.input), list = $fag(cfg.list);
     let picked = null, items = [], hot = -1, seq = 0, timer = null;
@@ -289,7 +306,7 @@ function fag_picker(cfg) {
     document.addEventListener('scroll', replace, true);   // the window body scrolls under the list
     const render = () => {
         list.innerHTML = items.length
-            ? items.map((it, i) => `<li role="option" data-i="${i}">${fag_esc(cfg.label(it))}${cfg.sub ? `<small>${fag_esc(cfg.sub(it))}</small>` : ''}</li>`).join('')
+            ? items.map((it, i) => `<li role="option" data-i="${i}">${fag_esc(cfg.label(it))}${cfg.tag && cfg.tag(it) ? `<span class="fag-pill is-rec">${fag_esc(cfg.tag(it))}</span>` : ''}${cfg.sub ? `<small>${fag_esc(cfg.sub(it))}</small>` : ''}</li>`).join('')
             : `<li class="fag-pick-empty">${fag_esc(cfg.empty || 'Nothing to pick')}</li>`;
         list.hidden = false; input.setAttribute('aria-expanded', 'true'); hot = -1;
         place();
@@ -336,7 +353,7 @@ function fag_picker(cfg) {
 /* ══ the register ═══════════════════════════════════════════════════════════ */
 async function fag_load() {
     const tbody = $fag('fag-tbody');
-    tbody.innerHTML = '<tr><td colspan="7"><div class="nha-loader"><div class="nha-spinner-sm"></div> Loading…</div></td></tr>';
+    tbody.innerHTML = '<tr><td colspan="5"><div class="nha-loader"><div class="nha-spinner-sm"></div> Loading…</div></td></tr>';
     const p = new URLSearchParams({ page: FAG.page, limit: FAG.size });
     [['status', 'fag-f-status'], ['search', 'fag-f-search']].forEach(([k, id]) => { const v = $fag(id).value.trim(); if (v) p.set(k, v); });
     try {
@@ -350,7 +367,7 @@ async function fag_load() {
         fag_renderTable(FAG.rows);
         fag_renderPagination(json.pagination || { total: 0, per_page: FAG.size, current_page: 1, last_page: 1 });
     } catch (e) {
-        tbody.innerHTML = `<tr><td colspan="7"><div class="nha-empty nha-empty-sm"><span class="nha-empty-title">Could not load the agencies.</span><div class="nha-td-sub">${fag_esc(e.message)}</div></div></td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="5"><div class="nha-empty nha-empty-sm"><span class="nha-empty-title">Could not load the agencies.</span><div class="nha-td-sub">${fag_esc(e.message)}</div></div></td></tr>`;
         fag_toast('Could not load the agencies: ' + e.message, 'error');
     }
 }
@@ -367,16 +384,14 @@ function fag_acctCell(code, title, status) {
 function fag_renderTable(rows) {
     const tbody = $fag('fag-tbody');
     if (!rows.length) {
-        tbody.innerHTML = '<tr><td colspan="7"><div class="nha-empty nha-empty-sm"><span class="nha-empty-title">No agencies found.</span></div></td></tr>';
+        tbody.innerHTML = '<tr><td colspan="5"><div class="nha-empty nha-empty-sm"><span class="nha-empty-title">No agencies found.</span></div></td></tr>';
         return;
     }
     tbody.innerHTML = rows.map(r => `<tr>
-        <td>${r.uacs_code ? `<code class="nha-code">${fag_esc(r.uacs_code)}</code>` : '<span class="nha-td-sub">—</span>'}</td>
         <td><span class="fag-open" role="button" tabindex="0" data-act="edit" data-id="${r.agency_id}" title="Edit">${fag_esc(r.name)}</span>${r.acronym ? `<span class="fag-acr">${fag_esc(r.acronym)}</span>` : ''}${r.fund_cluster ? `<div class="nha-td-sub">Fund Cluster: ${fag_esc(r.fund_cluster)}</div>` : ''}</td>
         <td>${fag_statusBadge(r)}</td>
         <td>${fag_acctCell(r.gl_account_code, r.gl_account_title, r.gl_account_status)}</td>
         <td>${fag_acctCell(r.sl_account_code, r.sl_account_title, r.sl_account_status)}</td>
-        <td class="text-end">${Number(r.fund_count) || 0}</td>
         <td><button type="button" class="nha-btn-act" data-act="edit" data-id="${r.agency_id}">Edit</button></td>
     </tr>`).join('');
 }
@@ -396,18 +411,43 @@ function fag_renderPagination(p) {
 // the SL list belongs to the picked GL account: off until one is picked
 function fag_slState() {
     FAG.pickers.sl.disable(!FAG.glSel);
-    $fag('fag-sl-account').placeholder = FAG.glSel ? 'Search the sub-ledgers of ' + FAG.glSel.account_code + '…' : 'Pick the GL account first';
+    $fag('fag-sl-new').disabled = !FAG.glSel || FAG.busy;
+    $fag('fag-sl-create').disabled = !FAG.glSel || FAG.busy;
+    $fag('fag-sl-account').placeholder = FAG.glSel
+        ? (FAG.editId ? 'Search the sub-ledgers of ' + FAG.glSel.account_code + '…' : 'Leave empty to create one from the agency name — or search the sub-ledgers of ' + FAG.glSel.account_code)
+        : 'Pick the GL account first';
+    fag_autoHint();
+}
+// a NEW agency with a GL picked and no SL: say what Save will create (the API makes it — create() with auto_ledger — titled with the agency name, or the New Sub-Ledger Title typed)
+function fag_autoHint() {
+    const box = $fag('fag-sl-auto');
+    if (FAG.editId || !FAG.glSel || FAG.pickers.sl?.get()) { box.hidden = true; return; }
+    const title = $fag('fag-sl-new').value.trim() || $fag('fag-name').value.trim();
+    box.textContent = (title ? `Save also creates the sub-ledger “${title}”` : 'Save also creates a sub-ledger titled with the agency name') + ` under ${FAG.glSel.account_code} for this agency (an unused one with that title is reused).`;
+    box.hidden = false;
+}
+// a NEW agency opens with the recommended GL (Accounts Payable — the API says which one is `recommended`) already picked; it can still be changed or cleared
+async function fag_defaultGl() {
+    const mine = ++FAG.defSeq;
+    try {
+        if (!FAG.recGl) FAG.recGl = ((await fag_req(`${FAG_API}/gl-options`)).data || []).find(x => x.recommended) || null;
+    } catch (e) { return; }
+    if (mine !== FAG.defSeq || FAG.editId || FAG.glSel || !FAG.recGl || !fag_isOpen('fag-overlay')) return;   // another form was opened, or a GL was already picked
+    FAG.glSel = FAG.recGl;
+    FAG.pickers.gl.set(FAG.recGl);
+    fag_slState();
 }
 function fag_openForm(row) {
+    FAG.defSeq++;   // a default GL still being fetched for the previous form must not land in this one
     FAG.editId = row ? Number(row.agency_id) : null;
     $fag('fag-modal-title').textContent = row ? 'Edit Agency' : 'Add Agency';
-    $fag('fag-uacs').value = row?.uacs_code || '';
     $fag('fag-acronym').value = row?.acronym || '';
     $fag('fag-name').value = row?.name || '';
     $fag('fag-cluster').value = row?.fund_cluster || '';
     FAG.glSel = row?.coa_account_id ? { account_id: row.coa_account_id, account_code: row.gl_account_code || '', account_title: row.gl_account_title || '' } : null;
     FAG.pickers.gl.set(FAG.glSel);
     FAG.pickers.sl.set(row?.sl_code ? { account_id: row.sl_code, account_code: row.sl_account_code || '', account_title: row.sl_account_title || '' } : null);
+    $fag('fag-sl-new').value = '';
     fag_slState();
     $fag('fag-active').checked = row ? !(row.is_active === false || row.is_active === 'f' || row.is_active === 0) : true;
     $fag('fag-name-hint').textContent = row && Number(row.fund_count) > 0 ? `${row.fund_count} fund record${Number(row.fund_count) > 1 ? 's' : ''} name this agency — a new name is carried over to them.` : '';
@@ -418,6 +458,24 @@ function fag_openForm(row) {
     fag_showErr('fag-form-error', '');
     fag_open('fag-overlay');
     $fag('fag-name').focus();
+    if (!row) fag_defaultGl();
+}
+// "+ Create Sub-Ledger Account" (as on the Vendor form): the next GL-NN sub-ledger is added to the chart of accounts under the picked GL account (POST /accounting/sl/create), then picked here
+async function fag_createSl() {
+    if (FAG.busy) return;
+    fag_showErr('fag-form-error', '');
+    const title = $fag('fag-sl-new').value.trim();
+    if (!FAG.glSel) { fag_showErr('fag-form-error', 'Pick the GL account first.'); return; }
+    if (!title) { fag_showErr('fag-form-error', 'Enter a title for the new sub-ledger.'); $fag('fag-sl-new').focus(); return; }
+    FAG.busy = true; fag_slState();
+    try {
+        const json = await fag_json('POST', `${FAG_BASE}/accounting/sl/create`, { parent_account_id: FAG.glSel.account_id, account_title: title });
+        const c = json.data || {};
+        FAG.pickers.sl.set({ account_id: c.account_id, account_code: c.account_code, account_title: c.account_title });
+        $fag('fag-sl-new').value = '';
+        fag_toast(json.message || 'Sub-ledger account created.', 'success');
+    } catch (e) { fag_showErr('fag-form-error', e.message); }
+    finally { FAG.busy = false; fag_slState(); }
 }
 async function fag_saveAgency() {
     if (FAG.busy) return;
@@ -425,8 +483,14 @@ async function fag_saveAgency() {
     if (!name) { fag_showErr('fag-form-error', 'Enter the Agency Name.'); $fag('fag-name').focus(); return; }
     const gl = FAG.pickers.gl.get(), sl = FAG.pickers.sl.get();
     // always sent, so that emptying a picker clears the account; the API checks a GL / SL only when it is new or changed
-    const body = { name, uacs_code: $fag('fag-uacs').value.trim(), acronym: $fag('fag-acronym').value.trim(), fund_cluster: $fag('fag-cluster').value.trim(), is_active: $fag('fag-active').checked,
+    const body = { name, acronym: $fag('fag-acronym').value.trim(), fund_cluster: $fag('fag-cluster').value.trim(), is_active: $fag('fag-active').checked,
                    coa_account_id: gl ? gl.account_id : '', sl_code: gl && sl ? sl.account_id : '' };
+    // a NEW agency with a GL and no SL gets its own sub-ledger (titled with its name, or the typed New Sub-Ledger Title) — made by the API in the same transaction as the agency
+    if (!FAG.editId && gl && !sl) {
+        body.auto_ledger = true;
+        const t = $fag('fag-sl-new').value.trim();
+        if (t) body.sl_title = t;
+    }
     FAG.busy = true; $fag('fag-save').disabled = true;
     try {
         const json = FAG.editId ? await fag_json('PATCH', `${FAG_API}/update/${FAG.editId}`, body) : await fag_json('POST', `${FAG_API}/add`, body);
@@ -473,18 +537,23 @@ function fag_bind() {
     $fag('fag-modal-close').addEventListener('click', () => fag_close('fag-overlay'));
     $fag('fag-cancel').addEventListener('click', () => fag_close('fag-overlay'));
     $fag('fag-delete').addEventListener('click', fag_deleteAgency);
+    $fag('fag-sl-create').addEventListener('click', fag_createSl);
+    $fag('fag-name').addEventListener('input', fag_autoHint);
+    $fag('fag-sl-new').addEventListener('input', fag_autoHint);
+    // Enter in the title box creates the sub-ledger — it must not submit (save) the agency form
+    $fag('fag-sl-new').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); fag_createSl(); } });
 
     // the GL account (4-segment code), then its SL account (the 5th segment under it) — both from the chart of accounts
     FAG.pickers.gl = fag_picker({
         input: 'fag-gl-account', list: 'fag-gl-list', empty: 'No Active GL account matches (a 4-segment code, e.g. 1-06-03-010)',
         fetch: async q => (await fag_req(`${FAG_API}/gl-options?search=${encodeURIComponent(q)}`)).data || [],
-        label: it => `${it.account_code} — ${it.account_title}`, sub: it => it.account_type || '',
+        label: it => `${it.account_code} — ${it.account_title}`, sub: it => it.account_type || '', tag: it => (it.recommended ? 'Recommended' : ''),
         onPick: it => { FAG.glSel = it; FAG.pickers.sl.set(null); fag_slState(); fag_showErr('fag-form-error', ''); },
     });
     FAG.pickers.sl = fag_picker({
         input: 'fag-sl-account', list: 'fag-sl-list', empty: 'No Active sub-ledger under this GL account — add one on the Chart of Accounts page',
         fetch: async q => FAG.glSel ? ((await fag_req(`${FAG_API}/sl-options/${encodeURIComponent(FAG.glSel.account_id)}?search=${encodeURIComponent(q)}`)).data || []) : [],
-        label: it => `${it.account_code} — ${it.account_title}`, onPick: () => fag_showErr('fag-form-error', ''),
+        label: it => `${it.account_code} — ${it.account_title}`, onPick: () => { fag_showErr('fag-form-error', ''); fag_autoHint(); },
     });
 
     // Escape closes the top-most window

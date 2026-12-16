@@ -1145,6 +1145,34 @@ lists everything with totals:
   measured (`wrapParticulars()`: Helvetica 10 pt widths word-wrapped to the field's width, each typed line break a new
   line), not counted — six short typed lines are cut too, where the old character limit let them be clipped silently.
 
+**Particulars box on plain paper (the Computation layout).** The PARTICULARS OF PAYMENT box is not filled through the
+form's `PARTICULARS` / `AMOUNT` / `DEDUC_*` fields on plain paper — `DvPrintService::particularsLayout()` lays it out and
+`compOverlayPdf()` (Dompdf, stamped over the filled form like the redrawn grid) draws it: the particulars in bold ending in
+**"amounting to ........"** (added after what was typed, unless the text already says "amounting to") with the amount in the
+AMOUNT column, then — only when the DV has deductions — the **Computation:** block: *Gross Amount*, *Less:* one row per
+deduction / withholding tax (`description` + amount, e.g. "Retention (10% of gross)", "WC157 – 2.00% of tax base ₱4,464,285.71"),
+a rule, and *Net Amount* with a double underline. Payload additions: `deductions[].add` (true = added to the gross, an Exclusive VAT
+line, printed "Add: …") and `net_amount` (the Net Amount as saved; default gross − deductions). `prp_dvPayload()` builds the
+descriptions ("of gross" when the rate applied to the DV's gross, "of tax base ₱…" otherwise). Capacity (box height 178 pt):
+at most **9** deduction rows (the 9th says "Others (see attached)" with the rest's sum, the full list goes on the attachment page) and as
+many particulars lines as are left (cut + "... (see attached)"). A blank voucher (nothing typed, no amount) prints nothing in the box.
+Pre-printed stock (`paper: 'preprinted'`) keeps its own fields. The Accounting part print has no part of this box; FMD's has all of it.
+
+**Box B's budget block (plain paper, not the Accounting part).** `DvPrintService::boxBLayout()` / `boxBOverlayPdf()` (Dompdf, stamped over the
+filled form like the Computation) write into the OBLIGATION / F.P.A. / OBJECT CODE columns, one line per grid row (the redrawn grid's rows when there are
+more than 10 entries): OBLIGATION — Program Source, Approved COB, Less: Obligated for the Year, Available Amount, Disbursement for the year, Add: This
+Current DV, Total, Source of Fund (amounts end inside the narrow F.P.A. column, sized to stay clear of the rule); OBJECT CODE — DV no., RFA no.(s),
+RFA Amount, Less: This Current DV, Balance. Payload: `rfa_ids` (+ `dv_id`, the DV being printed) → `DisbursementVoucherService::boxBForPrint()` reads the COB
+line(s) the RFAs are allotted against (program source — "COE" for a COE line: no project / the COE component, so no program and no CBA —, revised amount = Approved COB, approved RFAs' / LAAs' obligation (the converted earmarks; not CBA reservations) = Obligated, the other active DVs' gross spread over
+the RFAs / lines they draw on (from each DV's `rfa_allocation_ids`; the COB sheet's Disbursement only sees an RFA's latest DV), without this DV, Type of Fund, the RFAs' numbers and what they have left); `box_b` { program_source, source_of_fund, approved_cob, obligated,
+disbursement } overrides any of them (what FMD typed in the form's Obligation card). Available = COB − Obligated; Total = Disbursement + this DV
+(`obligation_amount`); Balance = RFA Amount − this DV. Pre-printed stock keeps its old per-line OBLIGATION.
+
+**Live preview in the DV form.** `voucher/form.php` shows this same preview beside the form (right pane, like the View modal):
+every change re-posts the form's current state — described to `prp_dvPayload()` as a voucher-shaped object — to `POST /print/dv`
+(`preview: true`, debounced). While Accounting's hidden Pro Forma grid is still empty, the accounting entries it sends are the form's own "Accounting Entry (Auto-generated)" lines (`vf_acctPreviewLines`), so ACCOUNT CODE / DEBIT / CREDIT and the TOTAL show as soon as an RFA amount is entered. `previewPages()` keeps the blank-form layer's page images in the temp folder
+(`dvpv_form_<hash>.cache`, keyed by paper / part / back page / grid size and the templates' dates), so a refresh only renders the values.
+
 | | |
 |---|---|
 | Endpoint | `POST /api/print/dv` (`format` = pdf only — html / docx → 400) |
@@ -1186,12 +1214,14 @@ voucher page, `prp_dvPayload()` fills **OBLIGATION** with the linked RFA's numbe
 (`prp_dvEntriesWithObligation()`): on every debit line, the RFA whose lines carry
 that account (or an SL under it), else all of the DV's RFAs (e.g. PERA on a payroll
 DV whose RFA lists only Salaries); credit lines stay blank; with no entries yet the
-RFA number prints on a row of its own. FPA and OBJECT CODE are not sent yet;
+RFA number prints on a row of its own. On plain paper that per-line OBLIGATION text is replaced by Box B's budget block (below); FPA stays blank;
 Box A — `cert_officer1_name` / `_title` (centred), with `cert_officer2_name` /
 `_title` the two print side by side; Box B — MAIN: `fmd_officer_name` / `_title`
 (blank → the current FMD Department Manager, "Department Manager, FMD") and
 `accountant_name` / `_title`; REGIONAL: `accountant_name` / `_title` alone;
 Box C — `approving_officer` / `approver_title` (REGIONAL; MAIN leaves it blank).
+
+**Role cards.** The DV form (draft) and the View modal (once submitted) show the same cards, by role — `app/pages/voucher/card-roles.php`: Certification (Box A) → Originating (regional) + superadmin; Obligation (Box B), Object Code (Box B) and Funds Certification (with the SARO / bank fund source inside it) → FMD + superadmin; Accounting Entry (Box B), Pre-Audit Checklist, Journal, Accounting Certification → Accounting + superadmin. The certifying officers typed in the cards (`cert_officer_name` / `_title`, `fmd_officer_name`, `accountant_name`) are saved per voucher — sent as `signers` with the DV save and with `POST /voucher/{id}/status`, kept as JSON in `fims.status_change_log` (`status_for = 'dv_signers'`, newest row wins; `DisbursementVoucherService::saveSigners/loadSigners`), returned by `GET /voucher/read`, so the next office's preview / Print shows them. Every other card value (Journal, Pre-Audit ticks, Certified boxes, remarks, FMD's Obligation figures) is saved the same way as `signers.cards` (key → text / bool) and comes back as `cards` on `GET /voucher/read`, so the next office's card shows it as left. The Obligation figures come from `GET /voucher/box-b` (`fetchBoxB`: COB figures, `rfa_numbers`, `rfa_amount`, `fund_saro`). **The form and the preview differ on purpose:** the form shows only the viewer's own cards (FMD has no Accounting Entry; Accounting has no Obligation / Object Code cards), while the preview is cumulative — Originating → FMD → Accounting — so the whole DV always opens (`part` ''): FMD sees Originating's Box A beside its own boxes, Accounting also sees FMD's Obligation / Object Code (`hide_fmd` / `hide_acct` hide only the units *after* the viewer). The FMD / Accounting part-only print stays one click away for printing onto the Originating copy. **Auto-fill:** the card a user acts on fills in by itself — the certifying officer is the signed-in user ("First M. Last Suffix", from `uac.users`; Box A's designation is their `uac.positions` title) and the Certified box is ticked — only where nothing is typed or saved yet (`card-roles.php` `$_vf_meName` / `$_vf_meTitle`; `vf_seedMe()` in the form, `vr_rcSeedMe()` in the View modal, by status like `vr_rcRequire`). The Pre-Audit document ticks stay manual.
 
 Not on the form's fields (filled by hand, as on the old print): Journalized /
 Indexed, the CHECK and OFFICIAL RECEIPT boxes, Received From / releasing
@@ -1504,7 +1534,7 @@ in the browser (ExcelJS) from `far_sheet()`, which the preview draws too.
 `format: 'docx'` answers 400. The client's per-SARO `for print` sheet: left-aligned title (NATIONAL HOUSING AUTHORITY / STATUS OF FUNDS FOR <SARO description> / (In Million Pesos) /
 As of <today> / optional *Region* — the RC's name), a ruled table PAYEE · PARTICULARS · RFA # · OBLIGATED · DISBURSED · ACCOUNTS PAYABLE (heading repeats on every page): the SARO and
 each NCA, **TOTAL**, *Obligations:* with one row per RFA / LAA, **Total**, **B A L A N C E**, then Prepared / Reviewed / Noted by. Million pesos to three decimals, a negative in brackets,
-a zero left blank on an RFA row.
+a zero left blank on an RFA row. The payload's `unit` (2026-12-09: `P` the full amount in pesos, to the centavo · `K` thousand pesos · `M` million pesos — the default, the sheet's own · `B` billion pesos; anything else is `M`) sets the unit: the "(In … Pesos)" line and every amount follow it (million / billion → 3 decimals, thousand / full amount → 2), and in pesos the three amount columns are widened so a full amount fits. The Status of Funds page's dialog has the picker.
 
 **Payload**: `saro { reference, description, date, amount }`, `ncas [{ reference, date, amount }]`, `obligations [{ number, payee, particulars, obligated, disbursed }]`, optional `rc_name`,
 `as_of` (default today), `note`. The payable, totals and balances are worked out here from the rows. File name `Status-of-Funds_<SARO no.>[_<RC>]`.

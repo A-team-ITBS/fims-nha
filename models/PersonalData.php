@@ -44,7 +44,7 @@ class PersonalData
     public $RenderingView = false;
 
     // CSS class/style
-    public $CurrentPageName = "InventoryManagementPageController";
+    public $CurrentPageName = "CashFlowPrintHistoryPageController";
 
     // Page headings
     public $Heading = "";

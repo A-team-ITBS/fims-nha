@@ -325,7 +325,6 @@ html.afims-dark[data-bs-theme="dark"] .mpr-co-acc-title { color:#9AA3B5; }
             <button type="button" class="mpr-btn mpr-btn-ghost" id="mpr-print-part2" title="Print this RFA's Part II only (FMD) — the Full RFA is also one click away, inside the preview" hidden>&#128424;&#65039; Print Part II (FMD)</button>
             <button type="button" class="mpr-btn mpr-btn-ghost" id="mpr-print-caf" title="Print the CAF of this RFA" hidden>&#128424;&#65039; Print CAF</button>
             <button type="button" class="mpr-btn mpr-btn-ghost" id="mpr-print-rfa" hidden>&#128424;&#65039; Print</button>
-            <button type="button" class="mpr-btn mpr-btn-ghost" id="mpr-cancel">Close</button>
         </div>
     </div>
 </div>
@@ -388,7 +387,7 @@ async function mpr_open(id, viewOnly = false) {
     mpr_showErr('');
     mpr_setButtons(false);
     mpr_$('mpr-overlay').classList.add('open');
-    mpr_$('mpr-cancel').focus();
+    mpr_$('mpr-close').focus(); // the footer's own "Close" button is gone — the top-right X is the only close control left
 
     // The global page preloader (app/preloader.php) — its own fetch/XHR tracking only runs during the page's
     // initial load, so a later open like this one needs the manual show()/hide() it exposes for exactly that.
@@ -405,7 +404,7 @@ async function mpr_open(id, viewOnly = false) {
         // written straight onto json.data, so there is nothing to destructure for it): it must finish before BOTH
         // mpr_render() and mpr_loadPreview() below, which is what awaiting it here buys — otherwise the number row
         // and the print preview would be drawn from a record that has no number yet.
-        const [cafs, saros, cbaSaro, coAccounts] = await Promise.all([mpr_loadCafs(json.data), mpr_loadSaros(json.data), mpr_loadCbaSaro(json.data), mpr_loadCoAccounts(json.data), mpr_reserveNumber(json.data)]);
+        const [cafs, saros, cbaSaro, coAccounts] = await Promise.all([mpr_loadCafs(json.data), mpr_loadSaros(json.data), mpr_loadCbaSaro(json.data), mpr_loadCoAccounts(json.data), mpr_reserveNumber(json.data), mpr_loadRequirementsChecklists()]);
         if (seq !== mpr_seq) return;
         mpr_row  = json.data;
         mpr_cafs = cafs;
@@ -544,7 +543,7 @@ function mpr_showErr(msg) {
 
 function mpr_setBusy(busy) {
     mpr_busy = busy;
-    ['mpr-return', 'mpr-approve', 'mpr-cancel', 'mpr-close'].forEach(id => { mpr_$(id).disabled = busy; });
+    ['mpr-return', 'mpr-approve', 'mpr-close'].forEach(id => { mpr_$(id).disabled = busy; });
     if (!busy) mpr_saroApplyGuard();          // Endorse / Approve stay off while the RFA does not fit its SARO
 }
 
@@ -591,19 +590,20 @@ async function mpr_decide(action) {
         //     });
         //     return;
         // }
-        // A line whose Balance After This <type> (Budget Details) would go negative — the same check
-        // mpr_loadBudgetDetails() already disabled the button for; a SweetAlert2 warning here covers anyone who
-        // still manages to trigger this (keyboard, a stale tooltip) instead of the quieter inline mpr_showErr().
-        // if (mpr_budgetShort) {
-        //     await Swal.fire({
-        //         title: 'Insufficient Budget Balance',
-        //         text: `This request cannot be endorsed or approved: ${mpr_budgetShort}`,
-        //         icon: 'warning',
-        //         confirmButtonText: 'OK',
-        //         confirmButtonColor: '#dc3545',
-        //     });
-        //     return;
-        // }
+        // A line whose Balance After This CBA (Budget Details) would go negative — CBA only, at the user's
+        // request; RFA/LAA/CO are left unblocked by this (the other checks above stay commented out for
+        // every type). mpr_loadBudgetDetails() computes mpr_budgetShort for any type, so the gate here is on
+        // the request's own allocation_type, not on mpr_budgetShort alone.
+        if (mpr_budgetShort && String(mpr_row.allocation_type || '').toUpperCase() === 'CBA') {
+            await Swal.fire({
+                title: 'Insufficient Budget Balance',
+                text: `This CBA cannot be endorsed or approved: ${mpr_budgetShort}`,
+                icon: 'warning',
+                confirmButtonText: 'OK',
+                confirmButtonColor: '#dc3545',
+            });
+            return;
+        }
         // CO only (both are no-ops, returning true/ok, for anything else): every line must name an account,
         // and the split must total the RFA's own requested amount, before it can be endorsed or approved.
         // The account check is NOT redundant — the picker is a search box now, and typing in one without
@@ -839,9 +839,12 @@ function mpr_saroFigures() {
 function mpr_saroApplyGuard() {
     const app = mpr_$('mpr-approve');
     if (!app) return;
-    const reason = mpr_saroShort || mpr_cbaSaroShort || mpr_budgetShort;
-    // TEMP: disable gate commented out — Endorse/Approve no longer blocked by SARO/budget shortfall checks.
-    app.disabled = mpr_busy /* || reason !== '' */;
+    // mpr_saroShort / mpr_cbaSaroShort (SARO shortfall, RFA and CBA respectively) no longer block the button —
+    // commented out at the user's request. mpr_budgetShort (Balance After This CBA going negative) DOES, but
+    // CBA only, per the user's own follow-up — RFA/LAA/CO stay unblocked by it.
+    const isCba = String((mpr_row && mpr_row.allocation_type) || '').toUpperCase() === 'CBA';
+    const reason = isCba ? mpr_budgetShort : '';
+    app.disabled = mpr_busy || reason !== '';
     // the tooltip: why it is off, else what its status becomes (what mpr_setButtons() gave it)
     const rv = mpr_review();
     app.title = reason || (!app.hidden && rv.next_status ? `Its status becomes ${rv.next_status}` : '');
@@ -1061,7 +1064,7 @@ function mpr_budgetDetailsCard(r) {
 function mpr_budgetDetailsGroupHtml(typeLabel, detail, requestedAmount, issuedToDate, isDirectCoe) {
     const field = (label, value, strong) => `<div class="mpr-bd-field"><div class="mpr-bd-label">${mrq_esc(label)}</div>` +
         `<div class="mpr-bd-box${strong ? ' is-strong' : ''}">${value}</div></div>`;
-    const ceiling = (Number(detail.suggested_amount) || 0) + (Number(detail.adjustment) || 0) - (Number(detail.obligation) || 0);
+    const ceiling = (Number(detail.revised_amount) || 0) - (Number(detail.obligation) || 0);
     const balanceAfter = ceiling - issuedToDate - requestedAmount;
     // No account_code/account_title header — a CO line's account is always 214 "Work-in-Process Inventory", an
     // internal posting detail the office never picks or sees (same reasoning budget-allocation-form.php's own
@@ -1543,14 +1546,33 @@ function mpr_docsHtml(files) {
    (they are only ever set on the form, by the preparer) — FMD Check is the one column the Budget Officer ticks
    from THIS modal, while processing their own step (editable === canDecide, see mpr_render()); collected and saved
    together with the decision by mpr_collectFmdChecklist() / mpr_decide(). */
-const MPR_CBA_REQUIREMENTS = [
-    { id: 1, text: 'The above Project is included in the Board Approved Corporate Operating Budget (COB) for CY %YEAR%' },
-    { id: 2, text: 'Approved Budget for the Contract (ABC) for Bid-Out Projects or Project Profile for Community Based Initiative Approach (CBIA)/LGU Implemented Projects' },
-    { id: 3, text: 'Cost Estimates (for Insurance Premium, Security/Janitorial Services, etc)' },
-    { id: 4, text: 'Management Approved Annual Procurement Plan' },
-    { id: 5, text: 'Project Proposal' },
-    { id: 6, text: 'For Variation Order (VO), endorsement from the HTTRD or POSDD' },
-];
+// Items live in fims.requirements_checklist_items now (app/services/RequirementsChecklistService.php,
+// app/routes/requirements_checklist.php) — admin-editable from the form's own "Manage Requirements" button
+// (budget-allocation-form.php) — not these hand-kept arrays. mpr_loadRequirementsChecklists() fills the three
+// below from one GET /requirements_checklist/all, awaited (alongside the SAROs/CAFs/etc.) before mpr_render()
+// in mpr_open(), so they are always populated by the time anything here reads them.
+let MPR_CBA_REQUIREMENTS = [];
+let MPR_RFA_REQUIREMENTS = [];
+let MPR_LAA_REQUIREMENTS = [];
+let MPR_REQCHK_LOADED = false;
+
+async function mpr_loadRequirementsChecklists() {
+    if (MPR_REQCHK_LOADED) return;
+    try {
+        const json = await mrq_request(`${MRQ_BASE}/requirements_checklist/all`);
+        const rows = Array.isArray(json.data) ? json.data : [];
+        const byType = { CBA: [], RFA: [], LAA: [] };
+        rows.filter(r => r.status === 'ACTIVE').forEach(r => {
+            if (byType[r.doc_type]) byType[r.doc_type].push({ id: r.item_key, text: r.label });
+        });
+        MPR_CBA_REQUIREMENTS = byType.CBA;
+        MPR_RFA_REQUIREMENTS = byType.RFA;
+        MPR_LAA_REQUIREMENTS = byType.LAA;
+        MPR_REQCHK_LOADED = true;
+    } catch (e) {
+        console.error('[mpr_loadRequirementsChecklists]', e); // the cards below just render empty, same as "no data yet"
+    }
+}
 
 function mpr_requirementsChecklistHtml(checklist, fiscalYear, editable) {
     checklist = (checklist && typeof checklist === 'object') ? checklist : {};
@@ -1580,16 +1602,8 @@ function mpr_requirementsChecklistHtml(checklist, fiscalYear, editable) {
    numbered list, the project-type group headings removed. Read-only here — shown on the RFA's own Details card
    (mpr_render()) and again, from the same data, on the CAF tab (mpr_cafContextHtml()) since a CAF has no
    checklist of its own. */
-const MPR_RFA_REQUIREMENTS = [
-    { id: '1', text: 'The above Project is included in the Board Approved Corporate Operating Budget (COB) for CY %YEAR%' },
-    { id: '2a', text: 'Issued CBA for the Project' },
-    { id: '2b', text: 'Notice of Award (NOA)' },
-    { id: '2c', text: 'Board Resolution' },
-    { id: '2d', text: 'Approved ABC/Project Proposal duly approved by the GM' },
-    { id: '4b', text: 'Notarized Memorandum of Agreement (MOA)' },
-    { id: '5a', text: 'Project Proposal duly approved by the Regional Manager' },
-    { id: '6a', text: 'Memorandum for funding to be approved by the General Manager' },
-];
+// Items come from mpr_loadRequirementsChecklists() (see MPR_RFA_REQUIREMENTS's declaration above) — same
+// ids, text and order as before, kept in step with the form's own copy since both load from the same API.
 
 /* The ids each flat row absorbed when the project-type group headings were removed — see the form's own
    copy (budget-allocation-form.php, RFA_MERGED_LEGACY_IDS) for the full reasoning. A record ticked before
@@ -1632,14 +1646,7 @@ function mpr_rfaRequirementsChecklistHtml(checklist, fiscalYear, editable) {
    "Issuance of Letter of Advice of Allotment (LAA)" — same ids, text and order as the form's own copy
    (budget-allocation-form.php, LAA_REQUIREMENTS): one flat numbered list, the project-type group headings
    removed. Read-only here, same table as mpr_rfaRequirementsChecklistHtml(). */
-const MPR_LAA_REQUIREMENTS = [
-    { id: '1', text: 'The above Project is included in the Board Approved Corporate Operating Budget (COB) for CY %YEAR%' },
-    { id: '2a', text: 'Issued CBA for the Project' },
-    { id: '2b', text: 'NOA' },
-    { id: '2c', text: 'Board Resolution' },
-    { id: '3c', text: 'Notarized MOA' },
-    { id: '4a', text: 'Project Proposal duly approved by the Regional Manager' },
-];
+// Items come from mpr_loadRequirementsChecklists() too (same as MPR_RFA_REQUIREMENTS above).
 
 function mpr_laaRequirementsChecklistHtml(checklist, fiscalYear, editable) {
     return mpr_flatRequirementsChecklistHtml(MPR_LAA_REQUIREMENTS, MPR_LAA_MERGED_LEGACY_IDS, checklist, fiscalYear, editable);
@@ -1957,6 +1964,9 @@ function mpr_printAllowed() {
     // The CBA and LAA forms and an RFA's CAFs are for FMD users and administrators to print (the API refuses everyone else too).
     // An RFA is also printed by the office that raised it and by the Region above it — any user with an office (MRQ_HAS_OFFICE;
     // the API checks the record's office again). For anyone else there is nothing to print, so no Print button at all.
+    // This also gates the live Print Preview pane (mpr_loadPreview()), not just the footer button — stays "any FMD
+    // user" so the preview keeps working for e.g. a Division Chief processing a CBA. "Print CBA"'s own button is
+    // narrowed further (Budget Officer/admin only) in mpr_renderPrint() alone — see its own comment.
     const fmdOrAdmin = MRQ_IS_FMD || MRQ_IS_ADMIN;
     return fmdOrAdmin || (type === 'RFA' && MRQ_HAS_OFFICE);
 }
@@ -2134,7 +2144,12 @@ function mpr_renderPrint() {
     const rfaBtn = mpr_$('mpr-print-rfa'), part2Btn = mpr_$('mpr-print-part2'), cafBtn = mpr_$('mpr-print-caf');
     if (!mpr_printAllowed()) { mpr_hidePrint(); return; }
     const type = String(mpr_row.allocation_type || '').toUpperCase();
-    const rfaFmd = type === 'RFA' && (MRQ_IS_FMD || MRQ_IS_ADMIN);
+    // Printing itself — every button below, not the live preview pane above (mpr_printAllowed() keeps that
+    // open to any FMD user, unchanged) — is Budget Officer/admin only among FMD, at the user's own request:
+    // Division Chief, Division Manager and Department Manager get no print button at all, for any of CBA, RFA
+    // or LAA. An RFA's own office / Region (MRQ_HAS_OFFICE, not MRQ_IS_FMD) is untouched by this — see below.
+    const isBudgetOfficerOrAdmin = MRQ_IS_BUDGET_OFFICER || MRQ_IS_ADMIN;
+    const rfaFmd = type === 'RFA' && isBudgetOfficerOrAdmin;
     part2Btn.hidden = !rfaFmd;
     // Shown from the Budget Officer step onward, not just once Approved — before the RFA has a real fims.caf row
     // (mpr_cafs is empty) this prints a PREVIEW built straight from the RFA instead (mrq_printCafPreview()); the
@@ -2144,7 +2159,10 @@ function mpr_renderPrint() {
         cafBtn.textContent = mpr_cafs.length ? '🖨️ Print CAF' : '🖨️ Print CAF (Preview)';
         cafBtn.title = mpr_cafs.length ? 'Print the CAF of this RFA' : 'Preview the CAF this RFA would get — it has not been created yet';
     }
-    rfaBtn.hidden = rfaFmd;
+    // Any other FMD user (not Budget Officer/admin): no print button at all — not even the plain one, which
+    // stays reserved for the office that raised the RFA / the Region above it.
+    const otherFmdBlocked = MRQ_IS_FMD && !isBudgetOfficerOrAdmin;
+    rfaBtn.hidden = rfaFmd || otherFmdBlocked;
     if (!rfaBtn.hidden) {
         rfaBtn.textContent = `🖨️ Print ${type}`;
         rfaBtn.title = `Print this ${type}`;
@@ -2170,7 +2188,6 @@ mpr_$('mpr-print-caf').addEventListener('click', () => {
     mrq_printCaf(mpr_cafs[mpr_cafs.length - 1].id);
 });
 mpr_$('mpr-close').addEventListener('click', mpr_close);
-mpr_$('mpr-cancel').addEventListener('click', mpr_close);
 mpr_$('mpr-approve').addEventListener('click', () => mpr_decide('approve'));
 mpr_$('mpr-return').addEventListener('click', () => mpr_decide('return'));
 // a click on the dark backdrop (not on the box) closes it

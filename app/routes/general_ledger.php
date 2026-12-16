@@ -101,7 +101,10 @@ $app->get('/general_ledger/trial-balance', function ($request, $response, $args)
         $params = $request->getQueryParams();
         $result = $GeneralLedgerService->fetchTrialBalance(
             $glIntOrNull($params['fiscal_yr'] ?? null),
-            $glIntOrNull($params['book_id'] ?? null)
+            $glIntOrNull($params['book_id'] ?? null),
+            trim((string) ($params['stage'] ?? '')) ?: null,
+            trim((string) ($params['from_date'] ?? '')) ?: null,
+            trim((string) ($params['to_date'] ?? '')) ?: null
         );
 
         return $response->withJson($result, $result['success'] ? 200 : 500);

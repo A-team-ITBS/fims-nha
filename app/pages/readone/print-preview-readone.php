@@ -50,6 +50,16 @@ $_prp_api = \PHPMaker2024\FIMS\Config('API.FIMS_URL');
     margin-top: 10px; padding: 8px 12px; border-radius: var(--rs, 7px);
     background: #FDECEC; color: #B42318; font-size: 13px;
 }
+/* Page-image previews (the DV — prp_showPages()): the zoom control, over the preview's top-right (or in a pane header) */
+.nha-root .prp-frame-wrap { position: relative; }
+.nha-root .prp-frame-wrap > .prp-zoom { position: absolute; top: 8px; right: 22px; z-index: 2; }
+.prp-zoom { display: inline-flex; align-items: center; gap: 2px; padding: 2px; border-radius: 6px; background: rgba(255,255,255,.95);
+    box-shadow: 0 1px 3px rgba(0,0,0,.18); font: 600 12px/1 Arial, sans-serif; text-transform: none; letter-spacing: 0; }
+.prp-zoom[hidden] { display: none; }
+.prp-zoom button { min-width: 26px; height: 24px; padding: 0 6px; border: 0; border-radius: 4px; background: transparent; color: #1a1b21;
+    font: inherit; cursor: pointer; }
+.prp-zoom button:hover { background: #eef1f5; }
+.prp-zoom .prp-zoom-val { min-width: 44px; text-align: center; color: #475569; }
 .nha-root .prp-msg[hidden], .nha-root .prp-err[hidden], .nha-root .prp-frame[hidden], .nha-root .prp-lh[hidden],
 .nha-root .prp-lh-sec[hidden], .nha-root .prp-lh-item[hidden] { display: none; }
 
@@ -155,12 +165,14 @@ $_prp_api = \PHPMaker2024\FIMS\Config('API.FIMS_URL');
                 <button type="button" class="nha-modal-close" id="prp-close" aria-label="Close">&times;</button>
             </div>
             <div class="nha-modal-body" id="prp-body">
-                <!-- RFA, FMD users / superadmins only (prp_open opts.partTwoChoice): the two prints — see prp_setMode() -->
+                <!-- RFA, FMD users / superadmins only (prp_open opts.partTwoChoice): the two prints — see prp_setMode().
+                     DV (prp_open opts.dvParts): Full DV | FMD part | Accounting entries — see prp_dvSetPart(); p3 is the DV's alone. -->
                 <div class="prp-mode" id="prp-mode" role="group" aria-label="What to print" hidden>
                     <span class="prp-mode-k">Print</span>
                     <div class="prp-mode-seg">
                         <button type="button" class="prp-mode-btn is-on" id="prp-mode-full" data-part2="0" aria-pressed="true">Full RFA</button>
                         <button type="button" class="prp-mode-btn" id="prp-mode-p2" data-part2="1" aria-pressed="false">Part II only</button>
+                        <button type="button" class="prp-mode-btn" id="prp-mode-p3" aria-pressed="false" hidden>Accounting entries</button>
                     </div>
                     <span class="prp-mode-hint" id="prp-mode-hint"></span>
                 </div>
@@ -282,6 +294,10 @@ const PRP_TYPES = {
     BIR1604C: { title: 'BIR Form 1604-C — Annual Information Return of Income Taxes Withheld on Compensation', print: 'print/bir1604c', pdfOnly: true,
                excel: 'print/bir1604c/excel', excelLabel: 'Alphalist (Excel)',
                prefill: p => 'print/prefill/bir1604c?year=' + encodeURIComponent(p.fiscal_yr), form: 'prp_ffForm1604c' },
+    // payload { fiscal_yr } — from the Remittance List; `excel`: the alphalist of payees (Schedule 3)
+    BIR1604E: { title: 'BIR Form 1604-E — Annual Information Return of Creditable Income Taxes Withheld (Expanded)', print: 'print/bir1604e', pdfOnly: true,
+               excel: 'print/bir1604e/excel', excelLabel: 'Alphalist (Excel)',
+               prefill: p => 'print/prefill/bir1604e?year=' + encodeURIComponent(p.fiscal_yr), form: 'prp_ffForm1604e' },
 };
 let prp_type = 'CBA';
 // The print paths carry no leading "/" (the "/" is joined here, outside any quoted literal): on a sub-folder
@@ -315,11 +331,11 @@ async function prp_fetchJson(url, opts = {}) {
     return json;
 }
 
-function prp_request(format) {
+function prp_request(format, extra = {}) {
     return prp_fetchJson(prp_printApi(), {
         method: 'POST',
         headers: prp_headers(true),
-        body: JSON.stringify(Object.assign({}, prp_payload, { format })),
+        body: JSON.stringify(Object.assign({}, prp_payload, extra, { format })),
     });
 }
 
@@ -330,8 +346,10 @@ document.addEventListener('DOMContentLoaded', () => {
     $prp('prp-docx')?.addEventListener('click', () => prp_download('docx'));
     $prp('prp-xlsx')?.addEventListener('click', () => prp_download('xlsx'));
     $prp('prp-lh-toggle')?.addEventListener('click', prp_lhToggle);
-    $prp('prp-mode-full')?.addEventListener('click', () => prp_setMode(false));
-    $prp('prp-mode-p2')?.addEventListener('click', () => prp_setMode(true));
+    // the same buttons serve the RFA (Full | Part II only) and the DV (Full DV | its parts — prp_dvParts, in button order)
+    $prp('prp-mode-full')?.addEventListener('click', () => prp_type === 'DV' ? prp_dvSetPart('') : prp_setMode(false));
+    $prp('prp-mode-p2')?.addEventListener('click', () => prp_type === 'DV' ? prp_dvSetPart(prp_dvParts[0] || '') : prp_setMode(true));
+    $prp('prp-mode-p3')?.addEventListener('click', () => prp_type === 'DV' && prp_dvSetPart(prp_dvParts[1] || ''));
     document.querySelectorAll('#prp-tabs .prp-tab').forEach(b => b.addEventListener('click', () => prp_ffTab(b.dataset.tab)));
 
     $prp('prp-lh-add-image')?.addEventListener('click', () => $prp('prp-lh-addfile').click());
@@ -416,9 +434,17 @@ async function prp_open(payload, opts = {}) {
     delete prp_payload.letterhead;   // letterhead edits belong to one open preview only
     // RFA, for an FMD user / superadmin (the opener says so — opts.partTwoChoice; the API decides again): the Full RFA | Part II only switch
     const modeChoice = prp_type === 'RFA' && opts.partTwoChoice === true;
-    if (prp_type === 'RFA') prp_payload.part2_only = false;   // opens on the full RFA; the switch flips it
+    // opts.forcePart2 (the Budget Officer, per mrq_openPrint()): opens straight on Part II with no switch at all
+    // to flip back — Part I is the originating office's own part, never offered here. Nobody else sets this.
+    if (prp_type === 'RFA') prp_payload.part2_only = opts.forcePart2 === true;
     else delete prp_payload.part2_only;
-    $prp('prp-mode').hidden = !modeChoice;
+    // DV (opts.dvParts — the parts the opener lets this user print, e.g. ['FMD']): Full DV | those parts; opts.dvPart = the one it opens on
+    prp_dvParts = prp_type === 'DV' && Array.isArray(opts.dvParts) ? opts.dvParts.filter(p => PRP_DV_PARTS[p]).slice(0, 2) : [];
+    if (prp_type === 'DV') prp_payload.part = prp_dvParts.includes(opts.dvPart) ? opts.dvPart : '';
+    else delete prp_payload.part;
+    $prp('prp-mode').hidden = !modeChoice && !prp_dvParts.length;
+    prp_modeLabels();
+    if (prp_type === 'DV') prp_dvModeSync();
     const pdfOnly = !!PRP_TYPES[prp_type].pdfOnly;
     const letterhead = !pdfOnly && PRP_TYPES[prp_type].letterhead !== false;   // editable letterhead?
     $prp('prp-docx').hidden = pdfOnly;
@@ -462,6 +488,45 @@ function prp_modeSync() {
         : 'The whole form — Part I as the originating office filled it, plus FMD\u2019s Part II amounts and signatory.';
     const base = PRP_TYPES[prp_type] ? PRP_TYPES[prp_type].title : '';
     $prp('prp-title').textContent = 'Print Preview \u2014 ' + base + (on ? ' (Part II only)' : '');
+}
+
+/* ── DV: Full DV | FMD part | Accounting entries ──────────────────────────────────────
+ * The Originating office prints the whole DV; FMD and Accounting print the DV form with only their own entries filled in (payload
+ * `part` — DvPrintService::model()): FMD the header (DV no., agency, claimant, TIN), Particulars with deductions, amount, the
+ * OBLIGATION / F.P.A. / OBJECT CODE columns, Box B's amount and its Department Manager's name; Accounting the Account Code / Debit /
+ * Credit rows, the TOTAL and the accountant's name. The preview shows the form faded with those highlighted; the PDF is the data only. */
+const PRP_DV_PARTS = {
+    FMD:        { label: 'FMD part',           hint: 'The DV form with only FMD’s entries filled in — the DV number, paying agency, claimant’s name and address, TIN, Particulars with its deductions, amount, the OBLIGATION (the RFA no.), F.P.A. and OBJECT CODE columns, “in the amount of ₱” and the FMD Department Manager’s name.' },
+    ACCOUNTING: { label: 'Accounting entries', hint: 'The DV form with only Accounting’s entries filled in — the Account Code / Debit / Credit rows, the TOTAL and the accountant’s name.' },
+};
+let prp_dvParts = [];   // the parts the open DV preview offers, in button order (p2, p3)
+
+/** The switch's button labels: the RFA's two, or the DV's Full DV + its parts. */
+function prp_modeLabels() {
+    const dv = prp_type === 'DV';
+    $prp('prp-mode-full').textContent = dv ? 'Full DV' : 'Full RFA';
+    $prp('prp-mode-p2').textContent   = dv ? (PRP_DV_PARTS[prp_dvParts[0]]?.label || '') : 'Part II only';
+    $prp('prp-mode-p2').hidden        = dv && !prp_dvParts[0];
+    $prp('prp-mode-p3').textContent   = dv ? (PRP_DV_PARTS[prp_dvParts[1]]?.label || '') : '';
+    $prp('prp-mode-p3').hidden        = !dv || !prp_dvParts[1];
+}
+
+function prp_dvModeSync() {
+    const part = prp_payload?.part || '';
+    [['prp-mode-full', ''], ['prp-mode-p2', prp_dvParts[0]], ['prp-mode-p3', prp_dvParts[1]]].forEach(([id, p]) => {
+        const on = p !== undefined && p === part;
+        $prp(id).classList.toggle('is-on', on);
+        $prp(id).setAttribute('aria-pressed', String(on));
+    });
+    $prp('prp-mode-hint').textContent = part ? PRP_DV_PARTS[part].hint : 'The whole DV — the form with every entry, as the originating office prints it.';
+    $prp('prp-title').textContent = 'Print Preview — ' + PRP_TYPES.DV.title + (part ? ' (' + PRP_DV_PARTS[part].label + ')' : '');
+}
+
+async function prp_dvSetPart(part) {
+    if (prp_type !== 'DV' || !prp_payload || (prp_payload.part || '') === part) return;
+    prp_payload.part = part;
+    prp_dvModeSync();
+    await prp_renderPdf();
 }
 
 async function prp_setMode(partTwoOnly) {
@@ -1227,25 +1292,171 @@ function prp_ffForm1604c(box, data) {
     }));
 }
 
+/**
+ * The BIR 1604-E's Edit Form (Bir1604ePrintService::prefill()): Schedule 1's Taxes Withheld per quarter is locked to that quarter's EWT on the
+ * Remittance List (its 1601-EQ item 19); the date of remittance (prefilled from the quarter's 3rd-month BIR Remittance DV), drawee bank,
+ * TRA / eROR / eAR no. and penalties are typed, with NHA's RDO / contact / email and the signatory. Schedule 3 (the payees) is shown locked;
+ * "Alphalist (Excel)" downloads it. Each quarter's Total Amount Remitted follows as it's typed — the server computes it the same way.
+ */
+function prp_ffForm1604e(box, data) {
+    const esc  = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+    const peso = n => Number(n || 0).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const ed = data.editable || {}, lk = data.locked || {}, qs = lk.quarters || [], payees = lk.payees || [];
+    prp_payload = Object.assign({ fiscal_yr: prp_payload.fiscal_yr }, ed, { quarters: (ed.quarters || []).map(q => Object.assign({}, q)) });
+
+    const cell = (no, label, inner, opts = {}) => `<div class="prp-ff-cell ${opts.locked ? 'is-locked' : 'is-editable'}" style="${opts.style || ''}">
+        <div class="prp-ff-lbl">${no ? `<span class="prp-ff-no">${no}</span>` : ''}${label}</div>${inner}</div>`;
+    const inp  = (k, attrs = '') => `<input type="text" data-key="${k}" value="${esc(ed[k])}" autocomplete="off" ${attrs}>`;
+    const lock = v => `<input type="text" value="${esc(v)}" readonly tabindex="-1">`;
+    const line = (...cells) => `<div class="prp-ff-line">${cells.join('')}</div>`;
+    const L = { locked: true };
+    const mono = "text-align:right;font-family:'IBM Plex Mono',monospace;";
+    const th = 'padding:6px 8px;font-size:var(--fs-xs);font-weight:700;text-transform:uppercase;text-align:left;background:var(--afims-surface-subtle,#F4F7FA);';
+    const td = 'padding:5px 8px;border-top:1px solid var(--afims-border,#E4ECF2);font-size:var(--fs-sm);';
+    const qVal = (i, k) => esc(((ed.quarters || [])[i] || {})[k] ?? '');
+    const qIn = (i, k, attrs = '') => `<input type="text" data-q="${i}" data-qkey="${k}" value="${qVal(i, k)}" autocomplete="off" ${attrs}>`;
+    const Q = ['1st Quarter', '2nd Quarter', '3rd Quarter', '4th Quarter'];
+    const qRows = Q.map((name, i) => `<tr>
+            <td style="padding:4px 8px;font-weight:600;">${name}</td>
+            <td style="padding:2px 4px;"><input type="date" data-q="${i}" data-qkey="date" value="${qVal(i, 'date')}"></td>
+            <td style="padding:2px 4px;">${qIn(i, 'bank')}</td>
+            <td style="padding:2px 4px;">${qIn(i, 'tra')}</td>
+            <td style="padding:2px 4px;"><input type="text" class="lock" value="${peso((qs[i] || {}).tax)}" readonly tabindex="-1" style="${mono}"></td>
+            <td style="padding:2px 4px;">${qIn(i, 'penalties', `inputmode="decimal" style="${mono}"`)}</td>
+            <td style="padding:2px 4px;"><input type="text" class="lock" id="prp-ff-qrem-${i}" readonly tabindex="-1" style="${mono}"></td>
+        </tr>`).join('');
+    const pending = qs.map((q, i) => Number(q.not_remitted) > 0 ? `${Q[i]} (₱${peso(q.not_remitted)})` : '').filter(Boolean);
+    const fits = payees.length <= Number(lk.rows || 3);
+    const pRows = payees.map((p, i) => `<tr><td style="${td}">${i + 1}</td><td style="${td}">${esc(p.tin) || '<i>no TIN</i>'}</td><td style="${td}">${esc(p.name)}</td>
+        <td style="${td}font-weight:600;">${esc(p.atc_code) || '—'}</td><td style="${td}text-align:right;">${peso(p.income)}</td>
+        <td style="${td}text-align:right;">${p.rate !== null ? esc(Number(p.rate)) + '%' : '—'}</td><td style="${td}text-align:right;font-weight:600;">${peso(p.tax)}</td></tr>`).join('');
+    const noTin = payees.filter(p => !String(p.tin || '').trim()).length;
+
+    box.innerHTML = `
+        <div class="prp-ff-note">For the year ${esc(lk.year)} — the EWT withheld on ${esc(lk.vouchers)} released voucher(s) on the Remittance List (a percentage tax is filed on 1600-PT,
+            a withholding VAT on 1600-VT, and both are left out). Each quarter's Taxes Withheld is locked to its BIR 1601-EQ item 19. The date of remittance is prefilled from the
+            quarter's 3rd-month BIR Remittance DV — type the drawee bank and TRA / eROR no.${pending.length ? ` Not remitted yet: ${pending.join(', ')}.` : ''}
+            Schedule 2 (BIR 1606) and Schedule 4 (exempt payees) are not used and print blank.
+            ${fits ? 'Schedule 3 lists every payee on the form.' : `Schedule 3 has ${payees.length} payees — more than the form's ${esc(lk.rows || 3)} rows, so the form prints only its TOTAL; <b>Alphalist (Excel)</b> downloads the full list.`}
+            ${noTin ? ` <b>${noTin} payee(s) have no TIN</b> — add it on the vendor / DV before filing.` : ''} Changes here apply to this printout only.</div>
+        <div class="prp-ff-legend"><span><i class="lg-edit"></i>You can fill in or change</span><span><i class="lg-lock"></i>Locked — from the Remittance List / NHA</span>
+            <span><i class="lg-chg"></i>Changed from the prefilled value</span></div>
+        <div class="prp-ff-form">
+            <div class="prp-ff-head"><div class="prp-ff-formno">BIR Form No.<b>1604-E</b>January 2018 (ENCS)</div>
+                <div class="prp-ff-title">Annual Information Return of Creditable Income Taxes Withheld (Expanded) / Income Payments Exempt from Withholding Tax</div></div>
+            ${line(cell('1', 'For the Year', lock(lk.year), L),
+                   cell('2', 'Amended Return?', `<label style="display:flex;gap:6px;align-items:center;font-weight:400;"><input type="checkbox" data-check="amended" style="width:auto;"${ed.amended ? ' checked' : ''}> Yes</label>`),
+                   cell('3', 'Number of Sheet/s Attached', inp('sheets_attached', 'maxlength="2"')))}
+            <div class="prp-ff-part">Part I - Background Information</div>
+            ${line(cell('4', 'TIN', lock(lk.agent_tin), L), cell('5', 'RDO Code', inp('rdo_code', 'maxlength="3"')))}
+            ${line(cell('6', "Withholding Agent's Name", lock(lk.agent_name), L))}
+            ${line(cell('7', 'Registered Address', lock(lk.agent_address), { locked: true, style: 'flex:4 1 300px;' }), cell('7A', 'ZIP Code', lock(lk.agent_zip), L))}
+            ${line(cell('8', 'Category', lock('Government'), L), cell('9', 'Contact Number', inp('contact_number', 'maxlength="11"')), cell('10', 'Email Address', inp('email', 'maxlength="29"')))}
+            <div class="prp-ff-part">Schedule 1 - Remittance per BIR Form No. 1601-EQ</div>
+            <div style="overflow-x:auto;"><table style="width:100%;border-collapse:collapse;min-width:820px;">
+                <thead><tr><th style="${th}">Quarter</th><th style="${th}">Date of Remittance</th><th style="${th}">Drawee Bank / Agency</th><th style="${th}">TRA / eROR / eAR No.</th>
+                    <th style="${th}text-align:right;">Taxes Withheld</th><th style="${th}text-align:right;">Penalties</th><th style="${th}text-align:right;">Total Amount Remitted</th></tr></thead>
+                <tbody>${qRows}</tbody>
+                <tfoot><tr><td style="padding:6px 8px;font-weight:700;">TOTAL</td><td colspan="3"></td>
+                    <td style="padding:6px 8px;${mono}font-weight:700;">${peso(qs.reduce((s, q) => s + Number(q.tax || 0), 0))}</td>
+                    <td style="padding:6px 8px;${mono}font-weight:700;" id="prp-ff-qpen"></td><td style="padding:6px 8px;${mono}font-weight:700;" id="prp-ff-qtot"></td></tr></tfoot>
+            </table></div>
+            <div class="prp-ff-part">Schedule 3 - Alphalist of Payees Subject to Expanded Withholding Tax</div>
+            <div style="overflow-x:auto;max-height:260px;"><table style="width:100%;border-collapse:collapse;">
+                <thead><tr><th style="${th}">Seq</th><th style="${th}">TIN</th><th style="${th}">Name of Payee</th><th style="${th}">ATC</th>
+                    <th style="${th}text-align:right;">Income Payment</th><th style="${th}text-align:right;">Rate</th><th style="${th}text-align:right;">Tax Withheld</th></tr></thead>
+                <tbody>${pRows}</tbody>
+                <tfoot><tr><td colspan="4" style="padding:6px 8px;font-weight:700;">TOTAL</td><td style="padding:6px 8px;${mono}font-weight:700;">${peso(lk.income)}</td><td></td>
+                    <td style="padding:6px 8px;${mono}font-weight:700;">${peso(lk.tax)}</td></tr></tfoot>
+            </table></div>
+            <div class="prp-ff-part">Signature (Non-Individual)</div>
+            ${line(cell('', 'Printed Name <span style="font-weight:400;">(pre-filled — editable)</span>', inp('signatory_name'), { style: 'flex:2 1 260px;' }),
+                   cell('', 'Title / Designation', inp('signatory_title'), { style: 'flex:2 1 260px;' }))}
+            ${line(cell('', "Tax Agent Accreditation No. / Attorney's Roll No.", inp('tax_agent_no')),
+                   cell('', 'Date of Issue', `<input type="date" data-key="tax_agent_issue" value="${esc(ed.tax_agent_issue)}">`),
+                   cell('', 'Date of Expiry', `<input type="date" data-key="tax_agent_expiry" value="${esc(ed.tax_agent_expiry)}">`))}
+        </div>`;
+
+    // each quarter's Total Amount Remitted = taxes withheld + penalties, and the TOTAL row (the server computes them the same way)
+    const num = v => Number(String(v ?? '').replace(/,/g, '')) || 0;
+    const recalc = () => {
+        let tp = 0, tt = 0;
+        prp_payload.quarters.forEach((q, i) => {
+            const p = num(q.penalties), t = Math.round((Number((qs[i] || {}).tax || 0) + p) * 100) / 100;
+            tp += p; tt += t;
+            $prp('prp-ff-qrem-' + i).value = peso(t);
+        });
+        $prp('prp-ff-qpen').textContent = peso(tp);
+        $prp('prp-ff-qtot').textContent = peso(tt);
+    };
+    recalc();
+    const changed = (el, original) => { el.classList.toggle('edited', el.value !== String(original ?? '')); prp_ffDirty = true; };
+    box.querySelectorAll('[data-key]').forEach(el => el.addEventListener('input', () => {
+        prp_payload[el.dataset.key] = el.value;
+        changed(el, ed[el.dataset.key]);
+    }));
+    box.querySelectorAll('[data-q]').forEach(el => el.addEventListener('input', () => {
+        const i = Number(el.dataset.q);
+        prp_payload.quarters[i][el.dataset.qkey] = el.value;
+        changed(el, ((ed.quarters || [])[i] || {})[el.dataset.qkey]);
+        recalc();
+    }));
+    box.querySelectorAll('[data-check]').forEach(el => el.addEventListener('change', () => {
+        prp_payload[el.dataset.check] = el.checked;
+        el.closest('label').classList.toggle('edited', el.checked !== !!ed[el.dataset.check]);
+        prp_ffDirty = true;
+    }));
+}
+
 /* ── Module record → print payload ─────────────────────────────────────────────
  * One mapping per record type, shared by every page that prints it
  * (field names: system_docs/modules/PRINT-FORMS.md). */
 
 /** A DV (GET /voucher/read/{id} — DisbursementVoucherService) → the DV form. */
 function prp_dvPayload(dv) {
-    const pct = r => (r != null && r !== '' ? ` ${Number(r)}%` : '');
+    const gross  = Number(dv.gross_amount) || 0;
+    const peso   = n => '₱' + (Number(n) || 0).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const hasRate = r => r != null && r !== '';
+    // what a rate was applied to, as the Computation on the printed DV words it: "of gross" when it is the DV's gross, else "of tax base ₱…"
+    const basis  = base => (base == null || base === '' || Math.abs(Number(base) - gross) < 0.005) ? 'of gross' : 'of tax base ' + peso(base);
+    // a VAT line whose base is the whole gross is VAT added on top of it (Exclusive), not withheld from it — same rule as
+    // DisbursementVoucherService::netAmountDeductions()
+    const isAdded = d => d.code === 'VAT' && Number(d.gross_amount) >= gross - 0.005;
+    const dedLabel = d => {
+        const name = d.code === 'VAT' ? (isAdded(d) ? 'VAT' : 'Withholding VAT') : (d.name || 'Deduction');
+        return hasRate(d.rate) ? `${name} (${Number(d.rate)}% ${basis(d.gross_amount)})` : name;
+    };
     return {
         voucher_number: dv.dv_no || '',
         payee_name: dv.claimant_name || '',
         payee_address: dv.claimant_address || '',
         payee_tin: dv.employee_no_tin || '',
         particulars: dv.particulars || '',
+        // Box B's budget block (OBLIGATION / OBJECT CODE columns) is worked out server-side from the DV's RFAs; box_b carries what FMD typed over
+        rfa_ids: dv.rfa_ids || (dv.rfas || []).map(r => r.allocation_id).filter(Boolean),
+        dv_id: dv.dv_id || 0,
+        box_b: dv.box_b || null,
+        cert_officer1_name: dv.cert_officer_name || '',     // Box A — the Originating office's certifying officer (typed in the DV form)
+        cert_officer1_title: dv.cert_officer_title || '',
+        fmd_officer_name: dv.fmd_officer_name || '',     // Box B — FMD's certifying officer, when typed in the DV form (blank: the current FMD Department Manager)
+        hide_fmd: !!dv.hide_fmd,     // the viewer's role has no FMD / Accounting card → the print leaves that unit's boxes out (DvPrintService)
+        hide_acct: !!dv.hide_acct,
+        typed_signers: !!dv.typed_signers,   // the DV form's preview: only the names typed in its certification cards (no default managers)
+        accountant_name: dv.accountant_name || '',     // Box B — Accounting's certifying officer, when typed in the DV form (blank: the current Accounting Department Manager)
         gross_amount: dv.gross_amount,
-        // listed under the particulars: the deductions, then the withholding taxes (ATC lines)
+        // The DV's amount (AMOUNT column, Box B, Box C + words): what THIS DV charges to its RFA — a payroll DV uses up gross + the
+        // government share its JEV books (PayrollManagementService::forDv() total_payroll); any other DV its gross.
+        // Not dv.obligation_amount: that is the RFA's whole budget.
+        obligation_amount: dv.payroll?.total_payroll ?? dv.gross_amount,
+        // the Computation under the particulars: the deductions, then the withholding taxes (ATC lines), each with what its rate applied to
         deductions: [
-            ...(dv.deductions || []).map(d => ({ description: (d.name || 'Deduction') + pct(d.rate), amount: d.deduction_amount })),
-            ...(dv.atc_lines || []).map(a => ({ description: ('Withholding tax ' + (a.atc_code || '')).trim() + pct(a.rate), amount: a.withholding_tax })),
+            ...(dv.deductions || []).map(d => ({ description: dedLabel(d), amount: d.deduction_amount, add: isAdded(d) })),
+            ...(dv.atc_lines || []).map(a => ({
+                description: ((a.atc_code || 'Withholding tax') + (hasRate(a.rate) ? ` – ${Number(a.rate).toFixed(2)}% ${basis(a.tax_base)}` : '')).trim(),
+                amount: a.withholding_tax,
+            })),
         ],
+        net_amount: dv.net_amount,   // the Computation's Net Amount, as saved
         accounting_entries: prp_dvEntriesWithObligation(dv),
     };
 }
@@ -1265,7 +1476,7 @@ function prp_dvEntriesWithObligation(dv) {
         const codes = (Array.isArray(lines) ? lines : []).map(l => String(l?.account_code || '').trim()).filter(Boolean);
         return { no: String(r.allocation_number || r.request_referrence_no || '').trim(), codes };
     }).filter(r => r.no);
-    const entries = (dv.jev?.lines || []).map(l => ({ obligation: '', account_code: l.account_code, debit: l.debit, credit: l.credit }));
+    const entries = (dv.jev_live || dv.jev?.lines || []).map(l => ({ obligation: '', account_code: l.account_code, debit: l.debit, credit: l.credit }));
     if (!rfas.length) return entries;
 
     const isDebit = e => Number(e.debit) > 0;
@@ -1473,18 +1684,88 @@ function prp_jevFromProforma(poNumber, receipt) {
 
 let prp_pdfUrl = null;   // blob URL of the PDF shown for a pdfOnly form
 
-/** pdfOnly forms (the DV): fetch the PDF and show it in the frame (the browser's PDF viewer). */
+/* ── Page-image previews ── a form that draws its preview as page images (the DV — DvPrintService::previewPages(), the
+   response's `pages`, base64 PNGs) shows them like the RFA's HTML preview: no PDF viewer controls, only a zoom (prp_zoomBar()).
+   Zoom 100 % = the page fits the frame's width. Also used by the DV view's own preview pane (voucher/readone.php). */
+const PRP_ZOOM_STEPS = [50, 67, 75, 90, 100, 110, 125, 150, 175, 200, 250, 300];
+
+function prp_pagesHtml(pages, zoom) {
+    return '<!doctype html><html style="--z:' + zoom + '"><head><meta charset="utf-8"><style>'
+        + 'html,body{margin:0;background:#eceff1;}body{padding:14px 0 2px;}'
+        + '.pg{display:block;margin:0 auto 14px;width:calc((100vw - 32px) * var(--z) / 100);height:auto;background:#fff;'
+        + 'box-shadow:0 1px 4px rgba(0,0,0,.22);}'
+        + '</style></head><body>'
+        + pages.map((p, i) => '<img class="pg" alt="Page ' + (i + 1) + '" src="data:image/png;base64,' + p + '">').join('')
+        + '</body></html>';
+}
+
+/** Show page images in `frame` (replaced by a fresh copy — see prp_render()); returns the new frame. */
+function prp_showPages(frame, pages, zoom = 100) {
+    const fresh = frame.cloneNode(false);
+    fresh.removeAttribute('src');
+    fresh.setAttribute('sandbox', 'allow-same-origin');   // images only: nothing runs inside; the zoom sets --z from outside
+    fresh.hidden = false;
+    fresh.srcdoc = prp_pagesHtml(pages, zoom);
+    frame.replaceWith(fresh);
+    return fresh;
+}
+
+/**
+ * The zoom control (− 100 % +, click the value for 100 %) for page images: created once in `host`, it zooms whatever
+ * getFrame() returns at the time. Returns { el, zoom() }; el.hidden while the preview isn't page images.
+ */
+function prp_zoomBar(host, getFrame) {
+    let el = host.querySelector(':scope > .prp-zoom');
+    if (!el) {
+        el = document.createElement('div');
+        el.className = 'prp-zoom';
+        el.setAttribute('role', 'group');
+        el.setAttribute('aria-label', 'Zoom');
+        el.innerHTML = '<button type="button" data-z="-1" title="Zoom out" aria-label="Zoom out">&minus;</button>'
+            + '<button type="button" class="prp-zoom-val" data-z="0" title="Fit width">100%</button>'
+            + '<button type="button" data-z="1" title="Zoom in" aria-label="Zoom in">+</button>';
+        el.dataset.zoom = '100';
+        el.hidden = true;
+        el.addEventListener('click', e => {
+            const b = e.target.closest('button[data-z]');
+            if (!b) return;
+            const cur = Number(el.dataset.zoom) || 100;
+            const d = Number(b.dataset.z);
+            const next = d === 0 ? 100
+                : d > 0 ? (PRP_ZOOM_STEPS.find(z => z > cur) ?? cur)
+                : ([...PRP_ZOOM_STEPS].reverse().find(z => z < cur) ?? cur);
+            el.dataset.zoom = String(next);
+            el.querySelector('.prp-zoom-val').textContent = next + '%';
+            getFrame()?.contentDocument?.documentElement?.style.setProperty('--z', String(next));
+        });
+        host.appendChild(el);
+    }
+    return { el, zoom: () => Number(el.dataset.zoom) || 100 };
+}
+
+/** pdfOnly forms (the DV): fetch the PDF and show it in the frame (the browser's PDF viewer) — or its page images, when the form draws them. */
 async function prp_renderPdf() {
     const seq = ++prp_renderSeq;
     const current = $prp('prp-frame');
     prp_showError('');
     prp_setReady(false);
     current.hidden = true;
+    $prp('prp-frame-wrap').querySelector(':scope > .prp-zoom')?.setAttribute('hidden', '');   // back once the page images show
     $prp('prp-msg').hidden = false;
     $prp('prp-msg').textContent = 'Loading preview…';
     try {
-        const json = await prp_request('pdf');
+        // preview: a DV part print shows the form faded behind its entries; Download PDF gets the entries only (DvPrintService)
+        const json = await prp_request('pdf', { preview: true });
         if (seq !== prp_renderSeq) return;
+        const zoomBar = prp_zoomBar($prp('prp-frame-wrap'), () => $prp('prp-frame'));
+        zoomBar.el.hidden = !Array.isArray(json.pages);
+        if (Array.isArray(json.pages)) {   // page images: no PDF viewer controls, only the zoom
+            if (prp_pdfUrl) { URL.revokeObjectURL(prp_pdfUrl); prp_pdfUrl = null; }
+            prp_showPages(current, json.pages, zoomBar.zoom());
+            $prp('prp-msg').hidden = true;
+            prp_setReady(true);
+            return;
+        }
         const bin = atob(json.data);
         const bytes = new Uint8Array(bin.length);
         for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
@@ -1519,6 +1800,7 @@ async function prp_render(opts = {}) {
     const silent = !!opts.silent && !current.hidden && !!current.contentDocument?.body;
     const seq = ++prp_renderSeq;
     prp_showError('');
+    $prp('prp-frame-wrap').querySelector(':scope > .prp-zoom')?.setAttribute('hidden', '');   // HTML preview: no page-image zoom
     if (!silent) {
         prp_setReady(false);
         current.hidden = true;

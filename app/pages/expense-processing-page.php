@@ -9,7 +9,7 @@ namespace PHPMaker2024\FIMS;
  *   DV row   the DV's status, its entry (the SETUP JEV Accounting makes: no. + status) and its payment (check, or the payment JEV of
  *            the check / FTLA). A DV with no entry yet is listed by its header account. Opens Voucher?dv=<id>.
  *   JEV row  a standalone JEV (not from a DV) with its status. Opens JournalEntryVoucher?view_jev=<id>&status=<code>.
- * Stages (KPI cards / filter): Draft · In Process · For Payment (DV For Treasury) · Paid / Posted · Cancelled / Rejected.
+ * Stages (KPI cards / the filter labelled "Status"; the Type DV/JEV filter was removed 2026-12-14): Draft · In Process · For Payment (DV For Treasury) · Paid / Posted · Cancelled / Rejected.
  */
 $_ep_api = rtrim((string) Config('API.FIMS_URL'), '/');
 $_ep_api = preg_match('~/api$~', $_ep_api) ? $_ep_api : $_ep_api . '/api';
@@ -70,14 +70,8 @@ $_ep_api = preg_match('~/api$~', $_ep_api) ? $_ep_api : $_ep_api . '/api';
                 <select id="ep-f-fy" class="nha-filter-select"><option value="">All Years</option></select>
             </div>
             <div class="nha-filter-group">
-                <label class="nha-filter-label" for="ep-f-kind">Type</label>
-                <select id="ep-f-kind" class="nha-filter-select">
-                    <option value="">DVs and JEVs</option><option value="DV">DVs only</option><option value="JEV">JEVs only</option>
-                </select>
-            </div>
-            <div class="nha-filter-group">
-                <label class="nha-filter-label" for="ep-f-stage">Stage</label>
-                <select id="ep-f-stage" class="nha-filter-select"><option value="">All Stages</option></select>
+                <label class="nha-filter-label" for="ep-f-stage">Status</label>
+                <select id="ep-f-stage" class="nha-filter-select"><option value="">All Statuses</option></select>
             </div>
             <div class="nha-filter-group">
                 <label class="nha-filter-label" for="ep-f-group">Expense Group</label>
@@ -177,7 +171,7 @@ async function ep_req(path, params = {}) {
     return json;
 }
 const ep_filters = () => ({
-    fiscal_year: $ep('ep-f-fy').value, kind: $ep('ep-f-kind').value, stage: $ep('ep-f-stage').value, group: $ep('ep-f-group').value,
+    fiscal_year: $ep('ep-f-fy').value, stage: $ep('ep-f-stage').value, group: $ep('ep-f-group').value,
     book_id: $ep('ep-f-book').value, date_from: $ep('ep-f-from').value, date_to: $ep('ep-f-to').value, q: $ep('ep-f-q').value.trim(),
 });
 
@@ -299,7 +293,7 @@ async function ep_excel() {
     const f = ep_filters();
     ws.addRow(['NATIONAL HOUSING AUTHORITY']).font = { bold: true, size: 13 };
     ws.addRow(['EXPENSE PROCESSING — expense DVs and JEVs (accounts 5-…)']).font = { bold: true };
-    ws.addRow([[f.fiscal_year ? 'FY ' + f.fiscal_year : 'All years', f.kind || 'DVs and JEVs', f.stage ? ep.stages[f.stage] : 'All stages',
+    ws.addRow([[f.fiscal_year ? 'FY ' + f.fiscal_year : 'All years', f.stage ? ep.stages[f.stage] : 'All statuses',
         f.group ? f.group + ' ' + (ep.groups[f.group] || '') : 'All groups', f.date_from || f.date_to ? `${f.date_from || '…'} to ${f.date_to || '…'}` : '',
         f.q ? `search "${f.q}"` : ''].filter(Boolean).join(' · ')]);
     ws.addRow([]);
@@ -324,10 +318,10 @@ async function ep_excel() {
 
 // ── wiring ──
 (async function ep_init() {
-    ['ep-f-fy', 'ep-f-kind', 'ep-f-stage', 'ep-f-group', 'ep-f-book', 'ep-f-from', 'ep-f-to'].forEach(id => $ep(id).addEventListener('change', ep_load));
+    ['ep-f-fy', 'ep-f-stage', 'ep-f-group', 'ep-f-book', 'ep-f-from', 'ep-f-to'].forEach(id => $ep(id).addEventListener('change', ep_load));
     $ep('ep-f-q').addEventListener('input', () => { clearTimeout(ep.timer); ep.timer = setTimeout(ep_load, 350); });
     $ep('ep-clear').addEventListener('click', () => {
-        ['ep-f-kind', 'ep-f-stage', 'ep-f-group', 'ep-f-book', 'ep-f-from', 'ep-f-to', 'ep-f-q'].forEach(id => { $ep(id).value = ''; });
+        ['ep-f-stage', 'ep-f-group', 'ep-f-book', 'ep-f-from', 'ep-f-to', 'ep-f-q'].forEach(id => { $ep(id).value = ''; });
         ep_load();
     });
     $ep('ep-refresh').addEventListener('click', ep_load);

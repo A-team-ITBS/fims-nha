@@ -431,7 +431,7 @@ Options read `SARO-FX-26-0002 · FY 2026 — FIXTURE SARO B …` and `SARO-FX-26
                 "accounts_payable": 15000000.0, "balance_obligated": 430000000.0, "balance_disbursed": 195000000.0 } } }
 ```
 
-The info line reads "RFAs / LAAs of NG Subsidy in FY 2026 under the Sub-Program 101-001 — … + RFAs / LAAs connected to this SARO (1): 2 listed (1 connected to this SARO). Disbursed = released vouchers; amounts in million pesos."
+The info line reads "RFAs / LAAs of NG Subsidy in FY 2026 under the Sub-Program 101-001 — … + RFAs / LAAs connected to this SARO (1): 2 listed (1 connected to this SARO). Disbursed = released vouchers; amounts in million pesos." (the unit is the one picked in the dialog — pesos, thousand pesos or million pesos)
 RFA 1 is in because its form names SARO A (exact); RFA 2 is in because it names no SARO and draws on an NG line of Sub-Program 101-001 (the guess). SARO B (`/statement/4`) lists no obligations — nothing is connected to it and no NG Subsidy RFA is on its Sub-Program (RFA 3 is on a Corporate Receipt line, which the Sub-Program match skips).
 Note that the statement's disbursed is **55M**, not the page's NG figure of 75M: the 20M of DV4 was paid through the SARO itself, which the statement (per RFA / LAA) does not list.
 
@@ -535,8 +535,10 @@ The client's per-SARO workbooks (`for print` sheet — see "BATANGAS - August 20
 letterhead; HTML / PDF only, `format: 'docx'` answers 400). Layout: left-aligned title block (NATIONAL HOUSING AUTHORITY / STATUS OF FUNDS FOR <SARO description> /
 (In Million Pesos) / As of <today>, plus a *Region* line — the RC's name — when one is picked), then a ruled table **PAYEE · PARTICULARS · RFA # · OBLIGATED · DISBURSED ·
 ACCOUNTS PAYABLE**: the SARO (`SARO NO. … dated …`, its amount under OBLIGATED), each of its NCAs (amount under DISBURSED — the cash released), **TOTAL**, then
-*Obligations:* — one row per RFA / LAA — **Total**, **B A L A N C E**, and Prepared / Reviewed / Noted by lines. Amounts are in million pesos to three decimals, a
-negative in brackets. The sheet's *Validity Period* line is not printed: FIMS keeps no validity date on a SARO.
+*Obligations:* — one row per RFA / LAA — **Total**, **B A L A N C E**, and Prepared / Reviewed / Noted by lines. Amounts are in the **Amount Unit** of the print (2026-12-09 — `unit` of
+`POST /print/sof`: `P` Centavos (Full Amount) · `K` Thousand Pesos · `M` Million Pesos · `B` Billion Pesos, million = the sheet's and the default of the API; the title block's "(In … Pesos)" line follows; million and billion to three decimals, the others to two). The page's own **Amount Unit** filter has the same four choices (2026-12-09, like the Funding Registry's: Centavos (Full Amount) → Billion),
+a negative in brackets. The statement dialog has its own **Amount Unit** picker beside SARO and Region: it opens in the unit the page is on (Pesos unless changed) and picking another prints the
+statement again in it without loading anything again (the PDF shown, Print and Download PDF are always the same file). The sheet is in million pesos, so pick *Million Pesos* to match it. The sheet's *Validity Period* line is not printed: FIMS keeps no validity date on a SARO.
 
 **Obligations** (`StatusOfFundService::loadObligations()`) — the *approved* RFAs / LAAs (those that drew from a CBA — `budget_line_item_earmark` rows `converted`, not deleted), found up to three ways, together:
 
@@ -583,7 +585,7 @@ statement it always was (it shares the private `statement()` / `saroObligations(
 ## The page
 
 - **The register** (since 2026-12-08 — the table of `fund-utilization-monitoring-page.php`, copied with its names re-prefixed `sof_`): tabs **SARO · Trust Fund · NDRRMC** (the URL hash `#SARO` / `#TRUST` / `#NDRRMC` picks one; the old `#NG` / `#CORP` fall back to SARO),
-  filters Fiscal Year (All by default) · Region · Program · Project (narrows to the Program) · Search · **Amount Unit** (Pesos · Thousand · Million, Pesos by default — the cards and the table; the printed statement is always in million pesos) · Per Page · Reset, the summary cards of the open tab,
+  filters Fiscal Year (All by default) · Region · Program · Project (narrows to the Program) · Search · **Amount Unit** (Centavos (Full Amount) · Thousand · Million · Billion, the full amount by default — the cards, the table, and the unit the statement dialog opens in) · Per Page · Reset, the summary cards of the open tab,
   the info line, and the table with a TOTAL row. What the figures mean: [FUND-UTILIZATION.md](FUND-UTILIZATION.md). The register is asked for once and filtered in the browser.
 - **Statement** (modal): **a click anywhere on a SARO row** (its ID is a focusable `span role=button`, Enter / Space; not while text in the row is selected) or the header's **Print Statement** (the first SARO of the list, of the Fiscal Year picked) opens the Status of Funds
   of ONE SARO as a **PDF** — see "The statement" below. A row opens it on that SARO (the picker lists every SARO and can move to another; if the SARO has been deleted since the register was loaded the dialog says so instead of showing another one); the Region picker keeps one RC's RFAs / LAAs.

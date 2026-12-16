@@ -58,6 +58,8 @@ class TrialBalancePrintService
         return [
             'office'   => $t('office') !== '' ? $t('office') : 'MAIN OFFICE',
             'book'     => $t('book_name'),
+            // e.g. "PRE-CLOSING" / "ADJUSTED" / "POST-CLOSING" — appended to the TRIAL BALANCE title line
+            'stage'    => $t('stage_label'),
             'as_of'    => $t('as_of') !== '' ? $t('as_of') : date('F j, Y'),
             'rows'     => $rows,
             'total_d'  => round($totD, 2),
@@ -123,7 +125,7 @@ class TrialBalancePrintService
         $title = '<table class="ttl"><tr>'
             . '<td style="width:14%;text-align:center;">' . $img('letterhead/nha-logo.png', 54) . '</td>'
             . '<td style="width:51%;text-align:center;"><div class="b">NATIONAL HOUSING AUTHORITY</div>'
-            . '<div class="b">TRIAL BALANCE' . ($m['book'] !== '' ? ' &mdash; ' . $e($m['book']) : '') . '</div>'
+            . '<div class="b">' . ($m['stage'] !== '' ? $e($m['stage']) . ' ' : '') . 'TRIAL BALANCE' . ($m['book'] !== '' ? ' &mdash; ' . $e($m['book']) : '') . '</div>'
             . '<div class="b">' . $e($m['office']) . '</div><div>' . $e($m['as_of']) . '</div></td>'
             . '<td style="width:35%;text-align:center;white-space:nowrap;">' . $img('letterhead/pambansang-pabahay.png', 46, 'margin-right:5pt;')
             . $img('letterhead/bagong-pilipinas.png', 46) . '</td>'

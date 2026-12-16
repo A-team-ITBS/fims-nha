@@ -481,11 +481,24 @@ class CobService
     /**
      * WHERE conditions: 'Approved' first, always — then the caller's RC scope, then whichever filters are set.
      *
+     * "Approved" is NOT one rule — CO and COE are no longer symmetric (BudgetReqService::submitForReview()'s
+     * own doc comment): a CO line (li.budget_req_project_id IS NOT NULL — the same "tied to a Project" test
+     * BudgetLineItemService::approvedConditions() uses) is approved the instant br.program_submitted_at is
+     * stamped — it has no review chain of its own, so br.status_id (COE's alone now) says nothing about it.
+     * A COE line (budget_req_project_id IS NULL) keeps the original rule: br.status_id must read 'Approved'.
+     * Without this, every COB-derived figure (summary KPIs, sourcesAndUses(), the Fund Allocation form's own
+     * "Approved Budget (COB)" check) would never see an auto-approved CO project's budget at all.
+     *
      * @return string[]
      */
     private function conditions(array $f, string $scopeRcId): array
     {
-        $where = ["st.status_for = 'budget_req'", "LOWER(st.name) = 'approved'"];
+        $where = [
+            "(
+                (li.budget_req_project_id IS NOT NULL AND br.program_submitted_at IS NOT NULL)
+                OR (li.budget_req_project_id IS NULL AND st.status_for = 'budget_req' AND LOWER(st.name) = 'approved')
+            )",
+        ];
 
         if (($scope = $this->rcInSql($scopeRcId)) !== null) {
             $where[] = $scope;
@@ -1438,6 +1451,13 @@ class CobService
      * Not found when it does not exist, is not Approved, or belongs to an RC outside the caller's scope (the three look the same).
      * Line items of an older request with no program block come back in `unassigned_line_items`. Every line item, project,
      * program and the request itself carries the eight figures.
+     *
+     * "Approved" here means EITHER side is: a CO (program_submitted_at set — it auto-approves on submission, no
+     * review chain of its own) OR status_id itself reads Approved (COE's own chain — BudgetReqService::
+     * submitForReview()'s own doc comment). A header with only a CO side would otherwise never pass this at
+     * all, since status_id belongs to COE alone now and never moves for a CO-only header. Once the gate passes,
+     * everything under the header is returned regardless of which side it's on — this method doesn't filter
+     * per line item, so a header with both sides, one of them still unapproved, still shows both in full.
      */
     public function fetchById(string $budgetReferenceNumber, string $scopeRcId = ''): array
     {
@@ -1456,7 +1476,8 @@ class CobService
                  LEFT JOIN fims.responsibility_code rc ON rc.rc_id = br.rc_id
                  LEFT JOIN fims.responsibility_code prc ON prc.rc_id = rc.parent_rc_id
                  WHERE br.budget_reference_number = {$brn}
-                   AND st.status_for = 'budget_req' AND LOWER(st.name) = 'approved'".($scope !== null ? " AND {$scope}" : ''),
+                   AND (br.program_submitted_at IS NOT NULL OR (st.status_for = 'budget_req' AND LOWER(st.name) = 'approved'))"
+                   .($scope !== null ? " AND {$scope}" : ''),
                 'DB'
             );
             if (!$header) {

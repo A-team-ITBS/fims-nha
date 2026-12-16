@@ -16,6 +16,17 @@ $_ifr_api = $_amp_api ?? \PHPMaker2024\FIMS\Config('API.FIMS_URL');
 ?>
 
 <style>
+    /* the searchable filter dropdowns of the list (Regional Office/District Office, Contractor — built by ifr_fcBuild()) */
+    .amp-fc { position:relative; min-width:230px; }
+    .amp-fc input { width:100%; box-sizing:border-box; padding-right:28px; }
+    .amp-fc-clear { position:absolute; right:6px; top:50%; transform:translateY(-50%); border:0; background:none; cursor:pointer; font-size:16px; line-height:1; color:var(--afims-text-secondary,#6b7280); padding:2px 4px; }
+    .amp-fc-list { display:none; position:absolute; z-index:60; top:calc(100% + 4px); left:0; min-width:100%; width:max-content; max-width:min(420px, 90vw); max-height:260px; overflow:auto;
+                   background:var(--afims-surface,#fff); border:1px solid var(--afims-border,#d1d5db); border-radius:8px; box-shadow:0 8px 24px rgba(0,0,0,.12); }
+    .amp-fc.open .amp-fc-list { display:block; }
+    .amp-fc-opt { padding:8px 12px; font-size:13px; cursor:pointer; white-space:normal; word-break:break-word; }
+    .amp-fc-opt:hover { background:var(--afims-surface-subtle,#F4F7FA); }
+    .amp-fc-opt.active { font-weight:600; color:var(--afims-primary,#1d4ed8); }
+    .amp-fc-empty { padding:8px 12px; font-size:13px; color:var(--afims-text-secondary,#6b7280); }
     /* Account Code picker: the CIP / WIP categories are highlighted — a heading per group and a tinted, accented row */
     .ifr-acct-group { padding:6px 12px;font-size:11px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;
         color:var(--afims-primary, #1d4ed8);background:var(--afims-surface-subtle, #F4F7FA);border-top:1px solid var(--afims-border, #E3E6EE); }
@@ -87,8 +98,6 @@ $_ifr_api = $_amp_api ?? \PHPMaker2024\FIMS\Config('API.FIMS_URL');
     #ifr-aa-warn { align-items:flex-start;gap:8px; }
 
     /* EDIT: only project cost, dates, duration and the statement of work can change */
-    #ifr-edit-note { display:none;margin-bottom:18px;padding:10px 14px;border-radius:8px;font-size:13px;line-height:1.5;color:#92400E;background:#FEF3C7;border:1px solid #FDE68A; }
-    .ifr-edit #ifr-edit-note { display:block; }
     .ifr-edit #ifr-swa-section { display:none; }       /* the Statement of Work items are not edited here either: only the project details */
     .ifr-edit #ifr-entries-section { display:none; }   /* the Account Entries cannot be changed once the record exists: hidden while editing */
     .ifr-edit #ifr-rfa, .ifr-edit #ifr-swa { background:var(--afims-surface-subtle, #F4F7FA);color:var(--afims-text-secondary, #5B5E73);cursor:not-allowed; }
@@ -111,6 +120,9 @@ $_ifr_api = $_amp_api ?? \PHPMaker2024\FIMS\Config('API.FIMS_URL');
 
     /* progress bar of the list / view */
     .ifr-card-btn { cursor:pointer; user-select:none; }
+    .nha-summary.ifr-cards-4 { grid-template-columns:repeat(4, minmax(0, 1fr)) !important; }
+    #ifr-card-pending-wrap[hidden], #ifr-th-status[hidden] { display:none !important; }
+    @media (max-width: 900px) { .nha-summary.ifr-cards-4 { grid-template-columns:repeat(2, minmax(0, 1fr)) !important; } }
     .ifr-card-btn:focus-visible { outline:2px solid var(--afims-primary, #0035A9); outline-offset:2px; }
     .ifr-card-btn.selected { box-shadow:0 0 0 2px var(--afims-primary, #0035A9), var(--sh-md, 0 4px 12px rgba(0,0,0,.12)); }
     .ifr-bar { display:inline-block;vertical-align:middle;width:84px;height:8px;margin-right:8px;border-radius:4px;overflow:hidden;background:var(--afims-border, #E4ECF2); }
@@ -130,8 +142,6 @@ $_ifr_api = $_amp_api ?? \PHPMaker2024\FIMS\Config('API.FIMS_URL');
             <div id="ifr-body">
                 <input type="hidden" id="ifr-mode" value="add">
                 <input type="hidden" id="ifr-id" value="">
-                <div id="ifr-edit-note"><strong>Editing:</strong> only the project details (contract, area, TCT number, dates and contract duration) can be changed.
-                    The RFA, the SWA number, the Account Entries and the Statement of Work Accomplishments are locked — use Actions → Add Accomplishment to add work items.</div>
 
                 <!-- ── Project: the RFA (approved, Infrastructure, no PO) loads the details ── -->
                 <div class="amp-section">
@@ -236,7 +246,7 @@ $_ifr_api = $_amp_api ?? \PHPMaker2024\FIMS\Config('API.FIMS_URL');
 
                 <!-- ── Statement of Work Accomplishments (hidden while editing: more items are added with Actions → Add Accomplishment) ── -->
                 <div class="amp-section" id="ifr-swa-section">
-                    <h4 class="amp-section-header">Statement of Work Accomplishments <span class="opt">(description is required)</span>
+                    <h4 class="amp-section-header">Statement of Work Accomplishments <span class="opt">(optional — a description is required when a cost or % accomplishment is entered)</span>
                         <span class="amp-hdr-right"><button type="button" class="amp-add-btn" id="ifr-add-item">+ Add item</button></span>
                     </h4>
                     <div class="ifr-itm ifr-itm-head"><span class="c c-desc">Description</span><span class="c c-cost" style="text-align:right;">Cost (₱)</span><span class="c c-pct" style="text-align:right;">% Accomplishment</span><span class="c c-x"></span></div>
@@ -270,7 +280,7 @@ $_ifr_api = $_amp_api ?? \PHPMaker2024\FIMS\Config('API.FIMS_URL');
                         <div class="amp-group"><label class="amp-label" for="ifr-aa-project">Project Name</label><input type="text" class="amp-input" id="ifr-aa-project" readonly tabindex="-1"></div>                    </div>
                 </div>
                 <div class="amp-section">
-                    <h4 class="amp-section-header">Statement of Work Accomplishments <span class="opt">(description is required)</span></h4>
+                    <h4 class="amp-section-header">Statement of Work Accomplishments <span class="opt">(optional — a description is required when a cost or % accomplishment is entered)</span></h4>
                     <div class="ifr-itm ifr-itm-head"><span class="c c-desc">Description</span><span class="c c-cost" style="text-align:right;">Cost (₱)</span><span class="c c-pct" style="text-align:right;">% Accomplishment</span><span class="c c-x"></span></div>
                     <div id="ifr-aa-old" class="ifr-aa-old"></div>
                     <div id="ifr-aa-new"></div>
@@ -295,14 +305,54 @@ const IFR_PAGE_SIZE = 15;
 let ifr_page = 1, ifr_rows = [], ifr_loaded = false;
 let ifr_status = 'ongoing';                  // the card selected: ongoing (default) | transfer | completed — all by physical accomplishment
 const ifr_$ = id => document.getElementById(id);
+
+/* ── Who is using the page (GET /infra-iar/me): a Regional / District office inputs the records (no pro-forma JEV); the Accounting Department sees every project and only
+   the pro-forma JEV (no Add / Edit, plus the Pending JEV Posting card and the Status column). The API enforces it too; this just hides what cannot be used. ── */
+let ifr_caps = null, ifr_capsP = null;
+function ifr_loadCaps() {
+    if (!ifr_capsP) {
+        ifr_capsP = fetch(IFR_API + '/me', { credentials: 'same-origin', headers: amp_authHeaders() }).then(r => r.json()).then(j => {
+            ifr_caps = j && j.success ? j.data : { role: 'other', add: true, edit: true, proforma: true, status: false };
+            const pc = ifr_$('ifr-card-pending-wrap');
+            if (pc) {
+                pc.hidden = !ifr_caps.status;
+                if (ifr_caps.status) { ifr_$('ifr-cards')?.classList.add('ifr-cards-4'); if (ifr_status === 'ongoing') { ifr_status = 'pending_jev'; ifr_markCard(); } }
+            ifr_syncStatusCol();
+            if (!ifr_caps.donated) {                               // a Regional / District office has no Donated Assets: the switch is hidden (and a ?sub=donated link falls back to the records)
+                const sw = ifr_$('dna-sw-dna')?.closest('.dna-switch'); if (sw) sw.style.display = 'none';
+                if (typeof dna_showView === 'function' && typeof dna_view !== 'undefined' && dna_view === 'dna') dna_showView('ifr');
+            }   // the Accounting Department opens on the unposted JEVs
+            }
+            return ifr_caps;
+        }).catch(() => (ifr_caps = { role: 'other', add: true, edit: true, proforma: true, status: false }));
+    }
+    return ifr_capsP;
+}
+/* the Status column (the submitted JEV) belongs to the Pending JEV Posting card only: the On Going, For Transfer and Completed lists do not show it */
+function ifr_statusShown() { return !!(ifr_caps && ifr_caps.status && ifr_status === 'pending_jev' && ifr_$('ifr-th-status')); }
+function ifr_syncStatusCol() { const th = ifr_$('ifr-th-status'); if (th) th.hidden = !ifr_statusShown(); }
+const ifr_statusName = s => String(s || '').toLowerCase().replace(/_/g, ' ').replace(/(^|\s)\S/g, c => c.toUpperCase());
+function ifr_chip(s) {
+    const u = String(s || '').toUpperCase();
+    const col = u === 'POSTED' ? ['#DCFCE7', '#166534'] : (u === 'APPROVED' ? ['#DBEAFE', '#1E40AF'] : (u === 'DRAFT' ? ['#F1F3F9', '#5B5E73'] : ['#FEF3C7', '#92400E']));
+    return '<span style="display:inline-block;padding:1px 8px;border-radius:10px;font-size:11px;font-weight:600;background:' + col[0] + ';color:' + col[1] + ';">' + amp_esc(ifr_statusName(s)) + '</span>';
+}
+/* the Status column: the pro-forma (recording) JEV the Accounting Department submitted, and the transfer JEV when there is one */
+function ifr_statusCell(r) {
+    let h = r.jev_no ? '<div><code class="nha-code">' + amp_esc(r.jev_no) + '</code> ' + ifr_chip(r.jev_status) + '</div>'
+                     : '<div style="color:var(--afims-text-muted,#62657E);">No JEV yet</div>';
+    if (r.transfer_jev_no) h += '<div style="margin-top:4px;font-size:12px;">Transfer <code class="nha-code">' + amp_esc(r.transfer_jev_no) + '</code> ' + ifr_chip(r.transfer_jev_status) + '</div>';
+    return h;
+}
 const ifr_money = v => Number(v || 0).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const ifr_pct = v => Number(v || 0).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + '%';
 const ifr_dash = v => (v === null || v === undefined || v === '') ? '—' : amp_esc(v);
 
 /* ── Filters: Regional Office/District Office and Contractor — searchable dropdowns (same design as the Deliveries tab; no date range here) ── */
-const IFR_FC = { 'ifr-fc-office': { param: 'rc_id', key: 'offices' }, 'ifr-fc-contractor': { param: 'vendor_id', key: 'contractors' } };
-const ifr_fcSel  = { rc_id: '', vendor_id: '' };            // the chosen value of each filter ('' = all)
-let   ifr_fcData = { offices: [], contractors: [] };        // [{value, label}] from GET /infra-iar/filter-options
+const IFR_FC = { 'ifr-fc-office': { param: 'rc_id', key: 'offices' }, 'ifr-fc-contractor': { param: 'vendor_id', key: 'contractors' },
+                 'dna-fc-office': { param: 'dna_rc_id', key: 'donatedOffices' } };   // the last one filters the Donated Assets list
+const ifr_fcSel  = { rc_id: '', vendor_id: '', dna_rc_id: '' };            // the chosen value of each filter ('' = all)
+let   ifr_fcData = { offices: [], contractors: [], donatedOffices: [] };        // [{value, label}] from GET /infra-iar/filter-options
 function ifr_fcBuild() {
     Object.entries(IFR_FC).forEach(([id, cfg]) => {
         const wrap = ifr_$(id);
@@ -323,7 +373,7 @@ function ifr_fcBuild() {
         const choose = v => {
             ifr_fcSel[cfg.param] = v;
             input.dataset.typing = '0'; wrap.classList.remove('open'); sync();
-            ifr_page = 1; ifr_load();
+            if (cfg.param === 'dna_rc_id') { if (typeof dna_load === 'function') { dna_page = 1; dna_load(); } } else { ifr_page = 1; ifr_load(); }
         };
         input.addEventListener('focus', () => { input.dataset.typing = '0'; input.select(); wrap.classList.add('open'); render(); });
         input.addEventListener('click', () => { if (!wrap.classList.contains('open')) { wrap.classList.add('open'); render(); } });
@@ -350,7 +400,7 @@ async function ifr_loadFilterOptions() {
         const res  = await fetch(`${IFR_API}/filter-options`, { credentials: 'same-origin', headers: amp_authHeaders() });
         const json = await res.json();
         if (json.success) {
-            ifr_fcData = { offices: json.data.offices || [], contractors: json.data.contractors || [] };
+            ifr_fcData = { offices: json.data.offices || [], contractors: json.data.contractors || [], donatedOffices: json.data.donated_offices || [] };
             Object.keys(IFR_FC).forEach(id => ifr_$(id)?._sync?.());
         }
     } catch (e) { /* the filters just stay empty */ }
@@ -365,6 +415,7 @@ async function ifr_loadCards() {
         ifr_$('ifr-card-ongoing').textContent   = json.data.ongoing;
         ifr_$('ifr-card-transfer').textContent  = json.data.for_transfer;
         ifr_$('ifr-card-completed').textContent = json.data.completed;
+        if (ifr_$('ifr-card-pending')) ifr_$('ifr-card-pending').textContent = json.data.pending_jev;
     } catch (e) { /* the cards just stay empty */ }
 }
 function ifr_markCard() { document.querySelectorAll('.ifr-card-btn').forEach(c => c.classList.toggle('selected', c.dataset.status === ifr_status)); }
@@ -381,6 +432,7 @@ async function ifr_load() {
     ifr_loaded = true;
     window.PagePreloader?.show();
     try {
+        await ifr_loadCaps();
         const params = new URLSearchParams({ search: ifr_$('ifr-filter-search')?.value || '', page: ifr_page, limit: IFR_PAGE_SIZE, status: ifr_status });
         if (ifr_fcSel.rc_id)     params.set('rc_id', ifr_fcSel.rc_id);              // Regional Office/District Office filter
         if (ifr_fcSel.vendor_id) params.set('vendor_id', ifr_fcSel.vendor_id);      // Contractor filter
@@ -388,8 +440,10 @@ async function ifr_load() {
         if (!res.ok) throw new Error('HTTP ' + res.status);
         const json = await res.json();
         if (!json.success) throw new Error(json.message || 'Failed to load.');
+        ifr_syncStatusCol();
         ifr_renderTable(json.data ?? []);
         ifr_renderPagination(json.pagination ?? {});
+        ifr_loadCards();                                                            // the cards are recounted with every load, so they never lag behind the list
     } catch (e) {
         ifr_renderTable([]);
         amp_toast(e.message, 'error');
@@ -407,7 +461,7 @@ function ifr_renderTable(rows) {
     const tbody = ifr_$('ifr-tbody');
     ifr_rows = rows;
     if (!rows.length) {
-        tbody.innerHTML = '<tr><td colspan="9"><div class="nha-empty nha-empty-sm"><span class="nha-empty-title">No infrastructure records found.</span></div></td></tr>';
+        tbody.innerHTML = '<tr><td colspan="' + (document.querySelectorAll('#ifr-tbody')[0].closest('table').querySelectorAll('thead th:not([hidden])').length || 9) + '"><div class="nha-empty nha-empty-sm"><span class="nha-empty-title">No infrastructure records found.</span></div></td></tr>';
         return;
     }
     const offset = (ifr_page - 1) * IFR_PAGE_SIZE;
@@ -420,6 +474,7 @@ function ifr_renderTable(rows) {
         <td style="vertical-align:top;">${ifr_dash(r.requesting_office)}</td>
         <td style="vertical-align:top;text-align:right;white-space:nowrap;"><strong>${ifr_money(r.contract_cost)}</strong></td>
         <td style="vertical-align:top;white-space:nowrap;">${ifr_bar(r.accomplishment)}</td>
+        ${ifr_statusShown() ? '<td style="vertical-align:top;">' + ifr_statusCell(r) + '</td>' : ''}
         <td style="white-space:nowrap;vertical-align:top;">
             <div class="iar-menu">
                 <button type="button" class="iar-menu-trigger" aria-haspopup="true" aria-expanded="false" onclick="amp_toggleMenu(this)">
@@ -431,11 +486,11 @@ function ifr_renderTable(rows) {
                         <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/><path stroke-linecap="round" stroke-linejoin="round" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/></svg>
                         View
                     </button>
-                    <button type="button" class="iar-menu-item" onclick="amp_closeMenus();ifr_proforma(${r.swa_id})" title="Pro-forma JEV">
+                    ${ifr_caps && !ifr_caps.proforma ? '' : `<button type="button" class="iar-menu-item" onclick="amp_closeMenus();ifr_proforma(${r.swa_id})" title="Pro-forma JEV">
                         <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
                         Pro-forma
-                    </button>
-                    <div class="iar-menu-divider"></div>
+                    </button>`}
+                    ${ifr_caps && !ifr_caps.edit ? '' : `<div class="iar-menu-divider"></div>
                     <button type="button" class="iar-menu-item" onclick="amp_closeMenus();ifr_edit(${i})" title="Edit">
                         <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/></svg>
                         Edit
@@ -447,7 +502,7 @@ function ifr_renderTable(rows) {
                     <button type="button" class="iar-menu-item" onclick="amp_closeMenus();moa_open(${i})" title="${r.reference_number ? 'View MOA/Transfer' : 'Upload MOA/Transfer'}">
                         <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">${r.reference_number ? '<path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/><path stroke-linecap="round" stroke-linejoin="round" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/>' : '<path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"/>'}</svg>
                         ${r.reference_number ? 'View MOA/Transfer' : 'Upload MOA/Transfer'}
-                    </button>
+                    </button>`}
                 </div>
             </div>
         </td>
@@ -515,6 +570,11 @@ function ifr_view(i) {
     const entries = r.entries || [], items = r.items || [];
     const entTotal = entries.reduce((s, e) => s + Number(e.amount || 0), 0);
     amp_view_set('Infrastructure Record',r.swa_number || '', `
+        <div class="amp-tabs" id="ifr-vw-tabs">
+            <button type="button" class="amp-tab active" data-vt="details" onclick="ifr_viewTab('details')">Details</button>
+            <button type="button" class="amp-tab" data-vt="history" onclick="ifr_viewTab('history')">History</button>
+        </div>
+        <div id="ifr-vw-details">
         <div class="amp-vw-card"><h4 class="amp-vw-card-title">Inspection and Acceptance Report</h4>
             ${grid(2, vrow('SWA No.','<span class="amp-vw-code">' + amp_esc(r.swa_number) + '</span>'), vrow('RFA No.', ifr_dash(r.rfa_number)),
                       vrow('Regional Office/District Office', ifr_dash(r.requesting_office)), vrow('Contractor', ifr_dash(r.contractor)))}
@@ -540,7 +600,40 @@ function ifr_view(i) {
             <thead><tr><th>Description</th><th style="text-align:right;">Cost</th><th style="text-align:right;">% Accomplishment</th></tr></thead>
             <tbody>${items.map(it => `<tr><td style="white-space:pre-wrap;">${amp_esc(it.description)}</td><td style="text-align:right;white-space:nowrap;">${ifr_money(it.cost)}</td><td style="text-align:right;white-space:nowrap;">${ifr_pct(it.accomplishment_pct)}</td></tr>`).join('')}</tbody>
             <tfoot><tr><td style="text-align:right;">Total</td><td style="text-align:right;">${ifr_money(r.items_cost)}</td><td style="text-align:right;">${ifr_pct(r.accomplishment)}</td></tr></tfoot>
-        </table></div></div>`);
+        </table></div></div>
+        </div><!-- /#ifr-vw-details -->
+        <div id="ifr-vw-history" hidden>
+        <div class="amp-vw-card" id="ifr-hist-card"><h4 class="amp-vw-card-title">History <small style="font-weight:400;color:var(--afims-text-muted,#62657E);">&nbsp;Changes made to the details of this record</small></h4><div id="ifr-hist-body" class="amp-vw-tblwrap"><div style="padding:8px 2px;color:var(--afims-text-muted,#62657E);">Loading…</div></div></div>
+        </div><!-- /#ifr-vw-history -->`);
+    ifr_loadHistory(r.swa_id);
+}
+
+/* the Details / History tabs of the View */
+function ifr_viewTab(t) {
+    document.querySelectorAll('#ifr-vw-tabs .amp-tab').forEach(b => b.classList.toggle('active', b.dataset.vt === t));
+    ifr_$('ifr-vw-details').hidden = t !== 'details';
+    ifr_$('ifr-vw-history').hidden = t !== 'history';
+}
+
+/* the History card of the View: the changes made to the record's details, from the UAC audit trail (GET /infra-iar/history) */
+async function ifr_loadHistory(id) {
+    const box = ifr_$('ifr-hist-body');
+    try {
+        const res  = await fetch(IFR_API + '/history?id=' + encodeURIComponent(id), { credentials: 'same-origin', headers: amp_authHeaders() });
+        const json = await res.json();
+        if (!json.success) throw new Error(json.message || 'Failed to load the history.');
+        if (!box || !ifr_$('ifr-hist-card')) return;
+        const rows = json.data || [];
+        const cell = v => v ? amp_esc(v) : '—';
+        box.innerHTML = rows.length
+            ? '<table class="amp-v-table"><thead><tr><th>Date</th><th>User</th><th>Action</th><th>Detail</th><th>Previous</th><th>New</th></tr></thead><tbody>'
+              + rows.map(h => '<tr><td style="white-space:nowrap;">' + amp_esc(h.date_time) + '</td><td>' + amp_esc(h.user_name) + '</td><td>' + amp_esc(h.action) + '</td><td>' + amp_esc(h.field)
+                  + '</td><td style="white-space:pre-wrap;">' + cell(h.old_value) + '</td><td style="white-space:pre-wrap;">' + cell(h.new_value) + '</td></tr>').join('')
+              + '</tbody></table>'
+            : '<div style="padding:8px 2px;color:var(--afims-text-muted,#62657E);">No changes have been made to this record yet.</div>';
+    } catch (e) {
+        if (box) box.innerHTML = '<div style="padding:8px 2px;color:var(--afims-danger,#DC3545);">' + amp_esc(e.message) + '</div>';
+    }
 }
 
 /* ── Actions → Add Accomplishment: one more Statement of Work item, in the same window design as Add / Edit (#ifr-aa-overlay) ──
@@ -571,7 +664,7 @@ function ifr_addAccomplishment(i) {
         <div class="c c-x"></div></div>`).join('');
     ifr_$('ifr-aa-old').innerHTML = old;
     ifr_$('ifr-aa-new').innerHTML = `<div class="ifr-itm">
-        <div class="c c-desc"><div class="amp-combo"><input type="text" class="amp-input ifr-i-desc" id="ifr-aa-desc" maxlength="1000" autocomplete="off" placeholder="Select from the list or type the work item (required)"><div class="amp-combo-list"></div></div></div>
+        <div class="c c-desc"><div class="amp-combo"><input type="text" class="amp-input ifr-i-desc" id="ifr-aa-desc" maxlength="1000" autocomplete="off" placeholder="Select from the list or type the work item"><div class="amp-combo-list"></div></div></div>
         <div class="c c-cost"><input type="text" inputmode="decimal" class="amp-input amp-num" id="ifr-aa-cost" placeholder="0.00"></div>
         <div class="c c-pct"><input type="text" inputmode="decimal" class="amp-input amp-num" id="ifr-aa-pct" placeholder="0.00"></div>
         <div class="c c-x"></div></div>`;
@@ -861,8 +954,14 @@ async function ifr_edit(i) {
         typed = false;
         wrap.classList.remove('open');
         ifr_$('ifr-entries').innerHTML = '';
+        // Only a CIP / WIP account is defaulted: an RFA line already on one stays as it is; the lines on any other account (a capital-asset account such as
+        // 1-06-04-010 Buildings, or the Work-in-Process control account) are NOT copied — their amount is carried by ONE blank row whose picker opens on the
+        // CIP / WIP group, and the user chooses the account.
         const lines = (p.lines || []).filter(l => Number(l.amount) > 0);
-        (lines.length ? lines : [{}]).forEach(l => ifr_addEntry(l));          // pre-filled from the RFA
+        const keep  = lines.filter(l => !l.pick), other = lines.filter(l => l.pick);
+        const rows  = keep.slice();
+        if (other.length) rows.push({ account_code: '', account_title: '', pick: other[0].pick, amount: other.reduce((t, l) => t + Number(l.amount || 0), 0) });
+        (rows.length ? rows : [{}]).forEach(l => ifr_addEntry(l));          // pre-filled from the RFA
         ifr_refresh();
         setTimeout(ifr_openNextPick, 0);                                      // a line the RFA could not fill: open its CIP / WIP choice right away
     };
@@ -976,7 +1075,7 @@ function ifr_addEntry(en = {}) {
     // account that has sub-ledgers) — the row starts blank (the amount is kept) and its picker opens on that group for the user to choose
     // The RFA's own account is shown IN the box ("1-06-04-010 - Buildings") so it is clear which RFA account the amount comes from, but it is not
     // a valid choice: the code is left empty (data-code) and the box is marked until the user picks a CIP / WIP account from the list.
-    const rfaLbl = en.pick ? en.account_code + (en.account_title ? ' - ' + en.account_title : '') : '';
+    const rfaLbl = en.pick && en.account_code ? en.account_code + (en.account_title ? ' - ' + en.account_title : '') : '';   // (the form no longer passes the RFA's own account: the row starts blank)
     if (en.pick) {
         el.dataset.pick = en.pick;
         en = { ...en, account_code: '', account_title: '' };
@@ -984,8 +1083,8 @@ function ifr_addEntry(en = {}) {
     const lbl = rfaLbl || (en.account_code ? en.account_code + (en.account_title ? ' - ' + en.account_title : '') : '');
     el.innerHTML = `
         <div class="amp-combo">
-            <input type="text" class="amp-input ifr-f-acct${rfaLbl ? ' ifr-needs-pick' : ''}" placeholder="Search account code or title" value="${amp_attrEsc(lbl)}"
-                   title="${rfaLbl ? 'The RFA account is not valid here — choose a ' + el.dataset.pick + ' account from the list' : ''}"
+            <input type="text" class="amp-input ifr-f-acct${rfaLbl ? ' ifr-needs-pick' : ''}" placeholder="${el.dataset.pick ? 'Choose a ' + el.dataset.pick + ' account' : 'Search account code or title'}" value="${amp_attrEsc(lbl)}"
+                   title="${el.dataset.pick ? 'Choose a ' + el.dataset.pick + ' account from the list' : ''}"
                    data-code="${amp_attrEsc(en.account_code || '')}" data-label="${amp_attrEsc(lbl)}">
             <div class="amp-combo-list"></div>
         </div>
@@ -1090,7 +1189,7 @@ function ifr_addItem(it = {}) {
     el.className = 'ifr-itm';
     const f2 = v => (v === undefined || v === null || v === '') ? '' : amp_fmtMoney(v);
     el.innerHTML = `
-        <div class="c c-desc"><div class="amp-combo"><input type="text" class="amp-input ifr-i-desc" maxlength="1000" autocomplete="off" placeholder="Select from the list or type the work item (required)" value="${amp_attrEsc(it.description || '')}"><div class="amp-combo-list"></div></div></div>
+        <div class="c c-desc"><div class="amp-combo"><input type="text" class="amp-input ifr-i-desc" maxlength="1000" autocomplete="off" placeholder="Select from the list or type the work item" value="${amp_attrEsc(it.description || '')}"><div class="amp-combo-list"></div></div></div>
         <div class="c c-cost"><input type="text" inputmode="decimal" class="amp-input amp-num ifr-i-cost" placeholder="0.00" value="${amp_attrEsc(f2(it.cost))}"></div>
         <div class="c c-pct"><input type="text" inputmode="decimal" class="amp-input amp-num ifr-i-pct" placeholder="0.00" value="${amp_attrEsc(f2(it.accomplishment_pct))}"></div>
         <div class="c c-x"><button type="button" class="amp-link-danger amp-ent-remove" title="Remove item">&times;</button></div>`;
@@ -1147,7 +1246,6 @@ function ifr_error() {
     if (s && e && e < s) return 'The completion date (revised) cannot be before the date started.';
     if (ifr_isEdit()) return '';                       // the Statement of Work items are not part of the edit
     const items = ifr_itemRows().filter(r => !r.blank);
-    if (!items.length) return 'Add at least one item to the Statement of Work Accomplishments.';
     for (let i = 0; i < items.length; i++) {
         if (!items[i].description) return 'Work item ' + (i + 1) + ': the description is required.';
     }

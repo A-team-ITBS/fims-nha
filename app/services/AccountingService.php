@@ -29,10 +29,12 @@ class AccountingService
             $search = App\QuotedValue('%' . $q . '%', App\DataType::STRING, 'DB');
 
             $data = App\ExecuteRows(
-                "SELECT account_id, account_code, account_title
-                 FROM {$this->coaTable}
-                 WHERE (account_code ILIKE {$search} OR account_title ILIKE {$search})
-                 ORDER BY account_code ASC
+                "SELECT c.account_id, c.account_code, c.account_title, c.parent_account_id,
+                        p.account_code AS parent_account_code, p.account_title AS parent_account_title
+                 FROM {$this->coaTable} c
+                 LEFT JOIN {$this->coaTable} p ON p.account_id::text = c.parent_account_id::text
+                 WHERE (c.account_code ILIKE {$search} OR c.account_title ILIKE {$search})
+                 ORDER BY c.account_code ASC
                  LIMIT {$limit}",
                 'DB'
             );

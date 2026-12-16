@@ -127,6 +127,28 @@ class CashPositionService
                 ) cp ON TRUE";
     }
 
+    // Second-tier fallback (fims.opening_balances, same table/sign convention as
+    // openingBalanceFromTable()) for the Position Updates LIST/KPIs — those only ever read
+    // fims.cash_position's own opening_balance/closing_balance (via cashPositionJoin()), which is
+    // NULL for any bank account that has never had a single cash_position row saved (a brand-new
+    // account, or one tagged to a GL code only after that fiscal year's opening balances were
+    // already set up — refreshEarliestOpeningBalanceForAccountCode() only backfills accounts that
+    // existed AT THE TIME OpeningBalanceService::saveOpeningBalance() ran). COALESCE(...,0) then
+    // silently shows 0 instead of the real configured opening balance — "other account's opening
+    // balance not showing." This closes that specific gap by joining the same opening_balances
+    // sum getComputedBalance()'s own single-account OPENING_BALANCE tier uses; the third tier
+    // there (glBalanceAsOf(), truly untagged legacy accounts) isn't replicated here — rare enough,
+    // and per-account GL sums for a whole list would cost a LATERAL join of their own again.
+    private function openingBalanceFallbackJoin(string $effDateExpr): string
+    {
+        return "LEFT JOIN LATERAL (
+                    SELECT COUNT(*) AS cnt, COALESCE(SUM(ob.debit), 0) AS total_debit
+                    FROM {$this->tableOpeningBalances} ob
+                    WHERE ob.account_code = COALESCE(sl.account_code, ba.account_code)
+                      AND ob.fiscal_yr = EXTRACT(YEAR FROM ({$effDateExpr})::date)::int
+               ) ob ON TRUE";
+    }
+
     private function accountWhere($filters): array
     {
         $where = ["ba.status <> 'CLOSED'"];
@@ -184,8 +206,9 @@ class CashPositionService
     {
         // Same live-v_journals overlay (and same prior-closing rollforward for a date that has no
         // manual entry yet) as getUpdatesList() — otherwise these KPI totals double down on the
-        // same "frozen at save time" staleness bug.
-        $openingExpr = "COALESCE(CASE WHEN cp.position_date = CURRENT_DATE THEN cp.opening_balance ELSE cp.closing_balance END, 0)";
+        // same "frozen at save time" staleness bug. ob is openingBalanceFallbackJoin()'s own
+        // fims.opening_balances fallback for an account with no cash_position row at all yet.
+        $openingExpr = "COALESCE(CASE WHEN cp.position_date = CURRENT_DATE THEN cp.opening_balance ELSE cp.closing_balance END, CASE WHEN ob.cnt > 0 THEN ob.total_debit END, 0)";
         $row = App\ExecuteRow(
             "SELECT
                 COALESCE(SUM({$openingExpr}), 0) AS total_opening,
@@ -196,6 +219,7 @@ class CashPositionService
              FROM {$this->tableBankAccounts} ba
              LEFT JOIN {$this->tableChartOfAccounts} sl ON sl.account_id = ba.sl_code
              {$this->cashPositionJoin('')}
+             {$this->openingBalanceFallbackJoin('CURRENT_DATE')}
              LEFT JOIN LATERAL (
                     SELECT SUM(v.debit) AS live_receipts, SUM(v.credit) AS live_disbursements
                     FROM {$this->tableViewJournals} v
@@ -242,9 +266,12 @@ class CashPositionService
         // closing_balance forward as today's opening (same PRIOR_CLOSING rule getComputedBalance()
         // uses), so today's real GL activity shows up immediately without waiting on a manual save.
         $effDate = $asOfDate !== '' ? $this->str($asOfDate) : 'CURRENT_DATE';
+        // ob is openingBalanceFallbackJoin()'s fims.opening_balances fallback for a bank account
+        // with no cash_position row at all yet (never manually entered, or tagged to its GL code
+        // only after that fiscal year's opening balances were already set up).
         $openingExpr = $asOfDate !== ''
-            ? 'COALESCE(cp.opening_balance,0)'
-            : "COALESCE(CASE WHEN cp.position_date = {$effDate}::date THEN cp.opening_balance ELSE cp.closing_balance END, 0)";
+            ? 'COALESCE(cp.opening_balance, CASE WHEN ob.cnt > 0 THEN ob.total_debit END, 0)'
+            : "COALESCE(CASE WHEN cp.position_date = {$effDate}::date THEN cp.opening_balance ELSE cp.closing_balance END, CASE WHEN ob.cnt > 0 THEN ob.total_debit END, 0)";
 
         $rows = App\ExecuteRowsAssociative(
             "SELECT cp.cash_position_id, {$effDate}::date AS position_date,
@@ -259,6 +286,7 @@ class CashPositionService
              FROM {$this->tableBankAccounts} ba
              LEFT JOIN {$this->tableChartOfAccounts} sl ON sl.account_id = ba.sl_code
              {$this->cashPositionJoin($asOfDate)}
+             {$this->openingBalanceFallbackJoin($effDate)}
              LEFT JOIN LATERAL (
                     SELECT SUM(v.debit) AS live_receipts, SUM(v.credit) AS live_disbursements
                     FROM {$this->tableViewJournals} v
@@ -516,11 +544,7 @@ class CashPositionService
     // getComputedBalance() can fall through to glBalanceAsOf() below.
     private function openingBalanceFromTable(int $bankAccountId, string $positionDate): ?float
     {
-        $account = App\ExecuteRow(
-            "SELECT account_code FROM {$this->tableBankAccounts} WHERE bank_account_id = {$bankAccountId}",
-            'DB'
-        );
-        $accountCode = trim((string) ($account['account_code'] ?? ''));
+        $accountCode = $this->resolveBankAccountCode($bankAccountId);
         if ($accountCode === '') {
             return null;
         }
@@ -561,7 +585,9 @@ class CashPositionService
             return;
         }
         $accounts = App\ExecuteRowsAssociative(
-            "SELECT bank_account_id FROM {$this->tableBankAccounts} WHERE account_code = " . $this->str($accountCode),
+            "SELECT ba.bank_account_id FROM {$this->tableBankAccounts} ba
+             LEFT JOIN {$this->tableChartOfAccounts} sl ON sl.account_id = ba.sl_code
+             WHERE COALESCE(sl.account_code, ba.account_code) = " . $this->str($accountCode),
             'DB'
         ) ?: [];
 
@@ -619,11 +645,7 @@ class CashPositionService
     // balance so far."
     private function glBalanceAsOf(int $bankAccountId, string $positionDate): ?float
     {
-        $account = App\ExecuteRow(
-            "SELECT account_code FROM {$this->tableBankAccounts} WHERE bank_account_id = {$bankAccountId}",
-            'DB'
-        );
-        $accountCode = trim((string) ($account['account_code'] ?? ''));
+        $accountCode = $this->resolveBankAccountCode($bankAccountId);
         if ($accountCode === '') {
             return null;
         }

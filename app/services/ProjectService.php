@@ -194,10 +194,16 @@ class ProjectService
             return ['success' => false, 'message' => 'Project name is required.'];
         }
 
+        // Scoped to the SAME region too, not just program + name — otherwise a same-named project
+        // typed under a different region would silently resolve to another region's project_code
+        // instead of creating its own (rc_id is the project's own Region/District, see its column
+        // comment above create()).
+        $rcCondition = $rcId !== '' ? 'rc_id = ' . App\QuotedValue($rcId, DataType::STRING, 'DB') : 'rc_id IS NULL';
         $existing = App\ExecuteRow(
             "SELECT project_code FROM {$this->table}
              WHERE program_code = " . App\QuotedValue($programCode, DataType::STRING, 'DB') . "
-               AND LOWER(project_name) = LOWER(" . App\QuotedValue($name, DataType::STRING, 'DB') . ')',
+               AND LOWER(project_name) = LOWER(" . App\QuotedValue($name, DataType::STRING, 'DB') . ")
+               AND {$rcCondition}",
             'DB'
         );
         if ($existing) {

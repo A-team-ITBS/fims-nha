@@ -40,6 +40,10 @@ $_mrq_fmdRcCode = '35-074-0000000-032';
 $_mrq_isFmd = false;
 $_mrq_isAdmin = (int) $userid === -1;
 $_mrq_hasOffice = false;   // the user has an office (uac.users.rc_id): an originating office or a Region — see MRQ_HAS_OFFICE
+// Same "Budget Officer" uac.user_levels row budget-allocation-form.php's own $cbaIsBudgetOfficer checks (the
+// Requirements Checklist's FMD Check column there) — used here to scope "Print CBA" to the Budget Officer (or
+// a superadmin) specifically, narrower than MRQ_IS_FMD (any FMD user at any review step).
+$_mrq_isBudgetOfficer = false;
 try {
     // LEFT JOIN: a superadmin may have no office (rc_id) — the user row is still needed for its user_level_id
     $_mrq_rc = ExecuteRow(
@@ -51,14 +55,21 @@ try {
     $_mrq_hasOffice = $_mrq_rc !== null && trim((string) ($_mrq_rc['rc_id'] ?? '')) !== '';
     if ($_mrq_rc !== null) {
         foreach (explode(',', (string) ($_mrq_rc['user_level_id'] ?? '')) as $_mrq_level) {
-            if (trim($_mrq_level) === '-1') {
+            $_mrq_level = trim($_mrq_level);
+            if ($_mrq_level === '-1') {
                 $_mrq_isAdmin = true;
+            } elseif ($_mrq_level !== '' && (int) ExecuteScalar(
+                'SELECT COUNT(*) FROM uac.user_levels WHERE user_level_id = '.(int) $_mrq_level." AND LOWER(TRIM(name)) = 'budget officer'",
+                'DB'
+            ) > 0) {
+                $_mrq_isBudgetOfficer = true;
             }
         }
     }
 } catch (\Throwable $e) {
     $_mrq_isFmd = false;   // can't tell who this is -> the ordinary view, never an error page
     $_mrq_hasOffice = false;
+    $_mrq_isBudgetOfficer = false;
     LogError('memo-req-page: could not look up the current user\'s RC — '.$e->getMessage());
 }
 // Who is offered the "Process" action (details + Endorse / Approve / Return): FMD, and a superadmin without restriction.
@@ -311,6 +322,9 @@ const MRQ_API  = MRQ_BASE + '/budget_allocation';
 const MRQ_IS_FMD = <?php echo $_mrq_isFmd ? 'true' : 'false'; ?>;
 // true for a superadmin (user level -1): no restriction on the approving process, and Edit / Delete are kept
 const MRQ_IS_ADMIN = <?php echo $_mrq_isAdmin ? 'true' : 'false'; ?>;
+// true for the Budget Officer specifically (the uac.user_levels row named "Budget Officer") — narrower than
+// MRQ_IS_FMD (any FMD user at any review step). Scopes "Print CBA" (mpr_printAllowed()).
+const MRQ_IS_BUDGET_OFFICER = <?php echo $_mrq_isBudgetOfficer ? 'true' : 'false'; ?>;
 // who is offered the Process action: FMD, or a superadmin
 const MRQ_CAN_PROCESS = <?php echo $_mrq_canProcess ? 'true' : 'false'; ?>;
 // true when the user has an office (uac.users.rc_id) — an originating office, or a Region over its districts. Besides FMD and a
@@ -362,6 +376,10 @@ function mrq_isReturned(r)    { return mrq_sameStatus(r.status_name, MRQ_STATUS_
 function mrq_isApproved(r)    { return mrq_sameStatus(r.status_name, MRQ_STATUS_APPROVED); }
 // An RFA that already has a CAF (the list and the read carry `caf_count`, the CAFs not deleted): it gets no second one.
 function mrq_hasCaf(r)        { return Number(r.caf_count) > 0; }
+// A CBA marked Fully Utilized (is_fully_utilized, one-way — BudgetAllocationService::update()): excluded from
+// the Parent CBA picker on a new RFA/LAA, its unused COB/SARO remainder already released
+// (BudgetLineItemService::releaseUnusedCbaRemainder()). DB boolean may come back as true/'t'/1/'1'.
+function mrq_isFullyUtilized(r) { return !!(r && (r.is_fully_utilized === true || r.is_fully_utilized === 't' || r.is_fully_utilized === 1 || r.is_fully_utilized === '1')); }
 // A status's colour (settings_status.color, from the statuses loaded at start-up), or '' when it has none, is not loaded,
 // or is not a plain hex colour — nothing else may be put into a style attribute.
 function mrq_statusColor(name) {
@@ -403,15 +421,21 @@ function mrq_openFromUrl() {
     const coe = url.searchParams.get('coe') === '1';
     const amount = Number(url.searchParams.get('amount')) || 0;
     const payee = (url.searchParams.get('payee') || '').trim();
+    const desc = (url.searchParams.get('desc') || '').trim();   // ?desc=: the Description to prefill (petty cash replenishment RFA)
     mrq_pendingPcfId = Number(url.searchParams.get('pcf')) || null;
+    // ?pcr=: the petty cash REPLENISHMENT this RFA is raised for (Petty Cash Voucher tab -> Replenish -> Create RFA); written onto it once the RFA saves.
+    mrq_pendingPcrId = Number(url.searchParams.get('pcr')) || null;
+    url.searchParams.delete('pcr');
     url.searchParams.delete('open');
     url.searchParams.delete('coe');
     url.searchParams.delete('amount');
     url.searchParams.delete('pcf');
     url.searchParams.delete('payee');
+    url.searchParams.delete('desc');
     history.replaceState(null, '', url);
     if (want === 'new') {
-        mrq_new(coe ? { directCoe: true, requestedAmount: amount, payeeName: payee } : undefined);
+        // A petty cash RFA (?pcf= establishing a fund, ?pcr= replenishing one) has no Requirements Checklist to fill in.
+        mrq_new(coe ? { directCoe: true, requestedAmount: amount, payeeName: payee, description: desc, hideChecklist: !!(mrq_pendingPcfId || mrq_pendingPcrId) } : undefined);
     } else {
         mrq_edit(id);
     }
@@ -609,7 +633,7 @@ function mrq_renderTable(rows) {
             ${r.requesting_district_name ? `<div class="nha-td-sub" style="margin-top:2px;">${mrq_esc(r.requesting_district_name)}</div>` : ''}
         </td>
         <td>
-            <div>${mrq_esc(r.program_name || '—')}</div>
+            <div>${mrq_esc(r.program_name || (String(r.document_type || '').toUpperCase().split(',').includes('COE') ? 'COE' : '—'))}</div>
             ${r.sub_program_name ? `<div class="nha-td-sub" style="margin-top:2px;">${mrq_esc(r.sub_program_name)}</div>` : ''}
             ${r.project_name ? `<div class="nha-td-sub" style="margin-top:2px;">${mrq_esc(r.project_name)}</div>` : ''}
         </td>
@@ -617,7 +641,7 @@ function mrq_renderTable(rows) {
         <td style="white-space:nowrap;">${mrq_money(r.requested_total)}</td>
         <td>${mrq_dateCell(r.created_at)}</td>
         <td>${mrq_statusBadge(r.status_name, r.status_color)}</td>
-        <td>${mrq_actionMenu(id, mrq_isDraft(r), mrq_isReturned(r), String(r.allocation_type || '').toUpperCase(), mrq_isApproved(r), mrq_hasCaf(r))}</td>
+        <td>${mrq_actionMenu(id, mrq_isDraft(r), mrq_isReturned(r), String(r.allocation_type || '').toUpperCase(), mrq_isApproved(r), mrq_hasCaf(r), mrq_isFullyUtilized(r))}</td>
     </tr>`;
     }).join('');
 }
@@ -634,10 +658,14 @@ function mrq_renderTable(rows) {
 //   Create CAF — an RFA row only, for an FMD user OR a superadmin, only once the RFA is Approved (`isApproved`) and only
 //              while it has no CAF yet (`hasCaf`).
 //   Print CAF  — the opposite: an RFA row that HAS a CAF (`hasCaf`), for an FMD user OR a superadmin.
+//   Fully Utilized — a CBA row only, Approved only, not already marked (`isFullyUtilized`), for an FMD user OR a
+//              superadmin: one-way (BudgetAllocationService::update()'s own refusal once already set). Releases
+//              whatever the CBA never drew — its unused COB earmark AND its own SARO charge — back to their
+//              respective available balances (releaseUnusedCbaRemainder() / syncSaroLedger()).
 // The menu is positioned with fixed coordinates, so the table's own scrolling never clips it.
 // `type` is the row's own allocation type (CBA / RFA / LAA): an RFA page lists RFAs and LAAs together, so what is offered
 // per row (CAF) follows the row, not the page.
-function mrq_actionMenu(id, isDraft, isReturned = false, type = '', isApproved = false, hasCaf = false) {
+function mrq_actionMenu(id, isDraft, isReturned = false, type = '', isApproved = false, hasCaf = false, isFullyUtilized = false) {
     // View: the details modal without its decision buttons (see readone/memo-process-readone.php).
     const viewItem = `<button type="button" class="nha-menu-item" data-action="view" title="See the details of this memo request" onclick="mrq_closeMenus();mpr_open(${id}, true);">
                 <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/><path stroke-linecap="round" stroke-linejoin="round" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/></svg>
@@ -684,19 +712,28 @@ function mrq_actionMenu(id, isDraft, isReturned = false, type = '', isApproved =
     // button, readone/memo-process-readone.php's mpr_printOptions() — mrq_printAllocation() is still called
     // from there), only Print CAF below still needs the icon here.
     const printIcon ='<svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z"/></svg>';
-    // Print CAF: RFA rows only, for an FMD user or a superadmin, once the RFA has a CAF (`hasCaf` — there is nothing to
-    // print before that, for either role — see canCreateCaf's own comment on why admin isn't exempt from this one
-    // either). The row knows THAT it has a CAF, not which: they are looked up when it is clicked.
-    const printCafItem = !(type === 'RFA' && (MRQ_IS_ADMIN || MRQ_IS_FMD) && hasCaf) ? '' : `<button type="button" class="nha-menu-item" data-action="print-caf" title="Print the Certificate as to Availability of Funds of this RFA" onclick="mrq_closeMenus();mrq_printCafOfRfa(${id});">
+    // Print CAF: RFA rows only, for the Budget Officer or a superadmin — narrower than canCreateCaf above (any
+    // FMD user): printing itself is Budget Officer/admin only among FMD, at the user's own request (same
+    // restriction as the Process modal's own Print buttons — readone/memo-process-readone.php's
+    // mpr_renderPrint()) — once the RFA has a CAF (`hasCaf` — there is nothing to print before that). The row
+    // knows THAT it has a CAF, not which: they are looked up when it is clicked.
+    const printCafItem = !(type === 'RFA' && (MRQ_IS_ADMIN || MRQ_IS_BUDGET_OFFICER) && hasCaf) ? '' : `<button type="button" class="nha-menu-item" data-action="print-caf" title="Print the Certificate as to Availability of Funds of this RFA" onclick="mrq_closeMenus();mrq_printCafOfRfa(${id});">
                 ${printIcon}
                 Print CAF
+            </button>`;
+
+    // Fully Utilized: a CBA row only, Approved only, not already marked — see this function's own doc comment.
+    const canMarkFullyUtilized = type === 'CBA' && (MRQ_IS_ADMIN || MRQ_IS_FMD) && isApproved && !isFullyUtilized;
+    const fullyUtilizedItem = !canMarkFullyUtilized ? '' : `<button type="button" class="nha-menu-item" data-action="fully-utilized" title="Mark this CBA Fully Utilized: releases whatever it never drew back to the COB and the SARO" onclick="mrq_closeMenus();mrq_fullyUtilized(${id});">
+                <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>
+                Fully Utilized
             </button>`;
 
     // the sections that apply to this row, a divider between each — so a row never ends (or starts) with a stray divider
     // FMD gets Process instead of Edit / Delete; a superadmin gets Process AND keeps Edit / Delete (no restriction).
     const processSection = MRQ_CAN_PROCESS ? processItem : '';
     const editSection    = (MRQ_IS_ADMIN || !MRQ_IS_FMD) ? (isDraft ? editAndDelete : (isReturned ? editItem : '')) : '';
-    const sections = [viewItem, previewItem, processSection, editSection, cafItem + printCafItem]
+    const sections = [viewItem, previewItem, processSection, editSection, cafItem + printCafItem, fullyUtilizedItem]
         .filter(Boolean)
         .join('<div class="nha-menu-divider"></div>');
     return `<div class="nha-tools-menu">
@@ -764,6 +801,7 @@ function mrq_goTo(page) { if (page >= 1) { mrq_page = page; mrq_load(); } }
    that save: cleared whether the link succeeds or fails, so a later request raised from this same page
    can never be attached to a fund it has nothing to do with. */
 let mrq_pendingPcfId = null;
+let mrq_pendingPcrId = null;   // the petty cash replenishment this RFA is raised for (?pcr=)
 
 /* Called by the form modal after a successful save (budget-allocation-form.php's cbaAfterSave()). The
    form itself knows nothing about petty cash — this is where that knowledge lives.
@@ -776,7 +814,21 @@ let mrq_pendingPcfId = null;
    rather than implying the request did not go through. */
 async function mrq_onMemoSaved({ allocationId, edit }) {
     const pcfId = mrq_pendingPcfId;
+    const pcrId = mrq_pendingPcrId;
     mrq_pendingPcfId = null;
+    mrq_pendingPcrId = null;
+    if (pcrId && allocationId && !edit) {
+        try {
+            await mrq_request(`${MRQ_BASE}/petty-cash-vouchers/replenishments/${encodeURIComponent(pcrId)}/rfa`, {
+                method : 'PATCH',
+                headers: { 'Content-Type': 'application/json' },
+                body   : JSON.stringify({ allocation_id: allocationId }),
+            });
+            mrq_toast('Linked to the petty cash replenishment.', 'success');
+        } catch (e) {
+            mrq_toast(`The RFA was saved, but it could not be linked to the replenishment: ${e.message}`, 'warning');
+        }
+    }
     if (!pcfId || !allocationId || edit) return;
     try {
         await mrq_request(`${MRQ_BASE}/petty-cash-funds/update/${encodeURIComponent(pcfId)}`, {
@@ -855,8 +907,13 @@ async function mrq_openPrint(url, opts = {}) {
     try {
         const json = await mrq_request(url);            // { success, doc, payload }
         window.PagePreloader?.hide();                   // the preview shows its own "generating" state
-        const partTwoChoice = json.doc === 'RFA' && (MRQ_IS_FMD || MRQ_IS_ADMIN);
-        await prp_open(json.payload, { type: json.doc, partTwoChoice });
+        const isRfa = json.doc === 'RFA';
+        // The Budget Officer (not a superadmin) never gets a choice here: Part I is the originating office's own
+        // part, not FMD's — only Part II (FMD's own figures) is theirs to print, forced on with no switch back
+        // to Full RFA at all. Every other FMD user (Division Chief and up) and admin keep the full switch.
+        const budgetOfficerOnly = isRfa && MRQ_IS_BUDGET_OFFICER && !MRQ_IS_ADMIN;
+        const partTwoChoice = isRfa && (MRQ_IS_FMD || MRQ_IS_ADMIN) && !budgetOfficerOnly;
+        await prp_open(json.payload, { type: json.doc, partTwoChoice, forcePart2: budgetOfficerOnly });
         if (opts.part2 && partTwoChoice && typeof prp_setMode === 'function') await prp_setMode(true);
     } catch (e) {
         mrq_toast(e.message, 'error');
@@ -945,6 +1002,47 @@ async function mrq_preview(id) {
             body   : JSON.stringify({ status_id: statusId }),
         });
         mrq_toast(`Memo request ${ref} submitted for review.`, 'success');
+        mrq_load();
+    } catch (e) {
+        mrq_toast(e.message, 'error');
+    } finally {
+        window.PagePreloader?.hide();
+    }
+}
+
+// "Fully Utilized" in an Approved CBA row's Actions menu — one-way (BudgetAllocationService::update() itself
+// refuses a second call). Releases whatever the CBA never drew: its unused COB earmark
+// (BudgetLineItemService::releaseUnusedCbaRemainder()) and its own SARO charge, both down to only what was
+// actually drawn by a child RFA/LAA (BudgetAllocationService::syncSaroLedger()).
+async function mrq_fullyUtilized(id) {
+    const row = mrq_rows.find(r => Number(r.allocation_id) === Number(id));
+    if (!row || String(row.allocation_type || '').toUpperCase() !== 'CBA' || !mrq_isApproved(row)) {
+        mrq_toast('Only an Approved CBA can be marked Fully Utilized.', 'warning');
+        return;
+    }
+    const ref = mrq_refOf(row) ? `"${mrq_refOf(row)}"` : `#${id}`;
+    Swal.fire({
+        title: 'Mark Fully Utilized',
+        text: `Mark CBA ${ref} Fully Utilized? Whatever it never drew into an RFA/LAA is released back to the COB and the SARO — this cannot be undone.`,
+        icon: 'warning',
+        showCancelButton: true,
+        confirmButtonText: 'Yes, mark it',
+        cancelButtonText: 'Cancel',
+        confirmButtonColor: '#0f2045',
+    }).then(result => {
+        if (result.isConfirmed) mrq_doFullyUtilized(id, ref);
+    });
+}
+
+async function mrq_doFullyUtilized(id, ref) {
+    window.PagePreloader?.show();
+    try {
+        await mrq_request(`${MRQ_API}/update/${encodeURIComponent(id)}`, {
+            method : 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body   : JSON.stringify({ is_fully_utilized: true }),
+        });
+        mrq_toast(`CBA ${ref} marked Fully Utilized.`, 'success');
         mrq_load();
     } catch (e) {
         mrq_toast(e.message, 'error');

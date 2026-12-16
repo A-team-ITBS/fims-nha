@@ -264,6 +264,17 @@ $_jel_voucherView = 'Voucher';
                         <label>Book <span class="nha-req">*</span></label>
                         <select id="jaf-book"><option value="">Select a book…</option></select>
                     </div>
+                    <!-- Classification is NOT user-entered. The modules set it from the transaction that creates the JEV
+                         (Closing → CLOSING, Fixed-asset depreciation → DEPRECIATION, Opening balances → OPENING, everything else → REGULAR).
+                         The select stays in the DOM, hidden, so an existing JEV keeps its stored value when edited here. -->
+                    <select id="jaf-classification" hidden>
+                        <option value="REGULAR">Regular</option>
+                        <option value="ACCRUAL">Accrual (adjusting)</option>
+                        <option value="DEPRECIATION">Depreciation (adjusting)</option>
+                        <option value="PREPAYMENTS">Prepayments (adjusting)</option>
+                        <option value="CLOSING">Closing</option>
+                        <option value="OPENING">Opening</option>
+                    </select>
                     <div class="nha-fg" style="max-width:240px;">
                         <label>Responsibility Center</label>
                         <select id="jaf-rc"><option value="">— None —</option></select>
@@ -426,6 +437,15 @@ async function jel_boot() {
             await jaf_openAddFromFundTracking(fundTrackingId);
             return;
         }
+        // The Closing Balance page's "Prepare Closing Entry": ?new_jev_closing=1&fiscal_yr=…&book_id=… opens the
+        // "Add" form prefilled with the year-end closing lines (classification CLOSING), so the closing entry is
+        // created, reviewed and approved through this JEV module like any other JEV.
+        const closingFy = parseInt(q.get('fiscal_yr') || '', 10);
+        const closingBook = parseInt(q.get('book_id') || '', 10);
+        if (q.get('new_jev_closing') === '1' && closingFy > 0 && closingBook > 0) {
+            await jaf_openAddForClosing(closingFy, closingBook);
+            return;
+        }
         // The Funding Registry's "Create JEV" on an NCA row: ?new_jev_nca=<NCA number> opens the "Add" form with that NCA already in Reference No.
         const ncaRef = (q.get('new_jev_nca') || '').trim();
         if (ncaRef) await jaf_openAddForNca(ncaRef);
@@ -481,7 +501,7 @@ function jel_renderTable(rows) {
     tbody.innerHTML = rows.map(r => {
         const isStandalone = !r.dv_id;
         const rowClick = isStandalone
-            ? (r.jev_status === 'DRAFT' ? `jaf_openEdit(${r.jev_id})` : `jaf_loadForEdit(${r.jev_id}, true)`)
+            ? (r.jev_status === 'DRAFT' ? `jaf_openEdit(${r.jev_id})` : `jaf_viewPrint(${r.jev_id})`)
             : `jel_print(${r.dv_id}, null, ${r.jev_id})`;
         const actions = jel_actionButtons(r, isStandalone);
         return `<tr style="cursor:pointer;" onclick="${rowClick}">
@@ -522,7 +542,7 @@ function jel_actionButtons(r, isStandalone) {
     const viewItem = isStandalone
         ? (r.jev_status === 'DRAFT'
             ? `<a class="nha-menu-item" href="javascript:void(0);" onclick="jel_closeMenus(); jaf_openEdit(${r.jev_id});">${JEL_ICON_EDIT}Edit</a>`
-            : `<a class="nha-menu-item" href="javascript:void(0);" onclick="jel_closeMenus(); jaf_loadForEdit(${r.jev_id}, true);">${JEL_ICON_VIEW}View</a>`)
+            : `<a class="nha-menu-item" href="javascript:void(0);" onclick="jel_closeMenus(); jaf_viewPrint(${r.jev_id});">${JEL_ICON_VIEW}View</a>`)
         : `<a class="nha-menu-item" href="javascript:void(0);" onclick="jel_closeMenus(); jel_print(${r.dv_id}, null, ${r.jev_id});">${JEL_ICON_VIEW}View</a>`;
 
     // Hidden once the current user has already taken a step on this JEV (acted_by_me, from the list
@@ -868,7 +888,7 @@ function jaf_ncaBind() {
 jaf_ncaBind();
 
 function jaf_setFieldsDisabled(disabled) {
-    ['jaf-date', 'jaf-book', 'jaf-rc', 'jaf-nca', 'jaf-particulars'].forEach(id => { $jel(id).disabled = disabled; });
+    ['jaf-date', 'jaf-book', 'jaf-classification', 'jaf-rc', 'jaf-nca', 'jaf-particulars'].forEach(id => { $jel(id).disabled = disabled; });
     jaf_ncaClose(); jaf_ncaSync();   // read-only: no list, no ×
     $jel('jaf-btn-save').style.display = disabled ? 'none' : '';
     $jel('jaf-btn-addline').disabled = disabled;
@@ -892,6 +912,7 @@ async function jaf_openAdd() {
     jaf_hideError();
     $jel('jaf-date').value = new Date().toISOString().slice(0, 10);
     $jel('jaf-book').value = '';
+    $jel('jaf-classification').value = 'REGULAR';
     $jel('jaf-rc').value = '';
     jaf_ncaSet(null);
     $jel('jaf-particulars').value = '';
@@ -971,6 +992,47 @@ async function jaf_openAddFromFundTracking(fundTrackingId) {
     }
 }
 
+/* Open the Add JEV form prefilled with the year-end closing entry for a fiscal year / book. The lines come from
+ * GET /closing_balance (ClosingBalanceService::buildClosingLines) — the same figures the Closing Balance page
+ * previews — so the closing JEV is created and approved entirely within this module. If the year is already closed
+ * it refuses; if a closing JEV is already pending it opens that one instead of creating a duplicate. */
+async function jaf_openAddForClosing(fiscalYr, bookId) {
+    window.PagePreloader?.show();
+    try {
+        const res = await jel_authFetch(`${JEL_BASE}/closing_balance?fiscal_yr=${fiscalYr}&book_id=${bookId}`);
+        const json = await res.json();
+        if (!json.success) throw new Error(json.message || 'Could not prepare the closing entry.');
+        const d = json.data || {};
+        if (d.is_locked) throw new Error('Fiscal year ' + fiscalYr + ' is already closed for this book.');
+        if (d.pending_closing_jev) {   // one is already in the approval chain — open it rather than make another
+            window.location.href = 'JournalEntryVoucher?view_jev=' + encodeURIComponent(d.pending_closing_jev.jev_id) + '&status=' + encodeURIComponent(d.pending_closing_jev.status || '');
+            return;
+        }
+        if (Number(d.unposted_count) > 0) throw new Error('Cannot close yet: ' + d.unposted_count + ' Journal Entry Voucher(s) for this year/book are not posted. Post or reverse them first.');
+        if (!(d.closing_lines || []).length) throw new Error('No Revenue or Expense activity found for this fiscal year/book — nothing to close.');
+
+        await jaf_openAdd();
+        $jel('jaf-modal-title').textContent = 'Add Closing Journal Entry — FY ' + fiscalYr;
+        $jel('jaf-date').value = fiscalYr + '-12-31';
+        $jel('jaf-book').value = String(bookId);
+        $jel('jaf-classification').value = 'CLOSING';
+        $jel('jaf-particulars').value = 'Closing Entry — Revenue & Expense sweep to Equity';
+        $jel('jaf-lines-tbody').innerHTML = '';
+        jaf_lineSeq = 0;
+        (d.closing_lines || []).forEach(l => jaf_addLine({
+            account_code: l.account_code,
+            description: 'Year-end closing',
+            debit: Number(l.debit) || 0,
+            credit: Number(l.credit) || 0,
+        }));
+        jaf_recalc();
+    } catch (e) {
+        jel_showError(e.message);
+    } finally {
+        window.PagePreloader?.hide();
+    }
+}
+
 async function jaf_openEdit(jevId) {
     await jaf_loadForEdit(jevId, false);
 }
@@ -1006,6 +1068,7 @@ async function jaf_loadForEdit(jevId, readOnly) {
         $jel('jaf-modal-title').textContent = readOnly ? `View Journal Entry Voucher — ${jel_esc(jev.jev_no)}` : `Edit Journal Entry Voucher — ${jel_esc(jev.jev_no)}`;
         $jel('jaf-date').value = String(jev.jev_date).slice(0, 10);
         $jel('jaf-book').value = jev.book_id || '';
+        $jel('jaf-classification').value = jev.jev_classification || 'REGULAR';
         $jel('jaf-rc').value = (jev.lines ?? []).find(l => l.rc_id)?.rc_id || '';
         // its NCA: the box shows the NCA number the JEV carries — with that NCA's details (the list's own row when it has it, else the one the JEV came
         // with); an ID that no NCA has (it was saved for an NCA that did not exist yet, or the NCA is gone) is kept as it is — just the ID
@@ -1058,8 +1121,8 @@ function jaf_addLine(line) {
         <td class="jaf-line-no" style="text-align:center;color:var(--afims-text-muted,#62657E);"></td>
         <td><input type="text" class="nha-filter-input jaf-acct" style="width:100%;" placeholder="Select / search account code or name…" value="${jel_esc(jaf_acctLabel(line?.account_code))}"></td>
         <td><input type="text" class="nha-filter-input jaf-desc" style="width:100%;" placeholder="Particulars / sub-ledger (optional)" value="${jel_esc(line?.description)}"></td>
-        <td><input type="number" step="0.01" min="0" class="nha-filter-input jaf-debit text-end" style="width:100%;" placeholder="0.00" value="${line?.debit > 0 ? line.debit : ''}" oninput="jaf_onAmountInput(this, 'debit')"></td>
-        <td><input type="number" step="0.01" min="0" class="nha-filter-input jaf-credit text-end" style="width:100%;" placeholder="0.00" value="${line?.credit > 0 ? line.credit : ''}" oninput="jaf_onAmountInput(this, 'credit')"></td>
+        <td><input type="text" inputmode="decimal" autocomplete="off" class="nha-filter-input jaf-debit text-end" style="width:100%;" placeholder="0.00" value="${line?.debit > 0 ? Number(line.debit).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : ''}" oninput="jaf_onAmountInput(this, 'debit')" onfocus="jaf_unformatAmountField(this)" onblur="jaf_formatAmountField(this)"></td>
+        <td><input type="text" inputmode="decimal" autocomplete="off" class="nha-filter-input jaf-credit text-end" style="width:100%;" placeholder="0.00" value="${line?.credit > 0 ? Number(line.credit).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : ''}" oninput="jaf_onAmountInput(this, 'credit')" onfocus="jaf_unformatAmountField(this)" onblur="jaf_formatAmountField(this)"></td>
         <td><button type="button" class="jaf-remove-btn" title="Remove line" onclick="jaf_removeLine(${id})">&times;</button></td>
     `;
     $jel('jaf-lines-tbody').appendChild(tr);
@@ -1401,6 +1464,7 @@ async function jaf_save() {
     const body = {
         jev_date    : $jel('jaf-date').value,
         book_id     : $jel('jaf-book').value,
+        jev_classification : $jel('jaf-classification').value || 'REGULAR',
         particulars : $jel('jaf-particulars').value.trim(),
         reference_id     : jaf_ncaSel ? jaf_ncaSel.reference_id : null,
         lines       : jaf_collectLines(),

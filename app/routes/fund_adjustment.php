@@ -32,7 +32,7 @@ $fundAdjustmentReply = function ($response, array $result, int $okCode = 200) {
     return $response->withJson($result, $result['success'] ? ($result['httpCode'] ?? $okCode) : ($result['httpCode'] ?? 400));
 };
 
-// GET /fund_adjustment/funds — the fundings a request can amend (an approved SARO, a Trust Fund, an NDRRMC record), for the picker
+// GET /fund_adjustment/funds — the fundings a request can amend (a SARO, a Trust Fund, an NDRRMC record), for the picker
 $app->get('/fund_adjustment/funds', function ($request, $response, $args) use ($fundAdjustmentService, $fundAdjustmentReply) {
     try {
         return $fundAdjustmentReply($response, $fundAdjustmentService($request)->funds());
@@ -41,7 +41,7 @@ $app->get('/fund_adjustment/funds', function ($request, $response, $args) use ($
     }
 })->add($jwtMiddleware);
 
-// GET /fund_adjustment/fund/{id} — one funding as the form shows it: `fund` (details), `status` (Part 2, Current Funding Status), `assignments` (its projects and what each is assigned now)
+// GET /fund_adjustment/fund/{id} — one funding as the form shows it: `fund` (details), `status` (Part 2, Current Funding Status), `assignments` (its projects and what each is assigned now), `elsewhere` (the projects that belong to another funding of the same kind — not offered as a To / increase project)
 $app->get('/fund_adjustment/fund/{id}', function ($request, $response, $args) use ($fundAdjustmentService, $fundAdjustmentReply) {
     try {
         return $fundAdjustmentReply($response, $fundAdjustmentService($request)->fundContext((int) $args['id']));
