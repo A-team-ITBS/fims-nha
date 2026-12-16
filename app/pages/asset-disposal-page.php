@@ -14,7 +14,7 @@ try {
  * asset-disposal-page.php — Asset Disposal (PHPMaker page AssetDisposalPage, view views/AssetDisposalPage.php).
  *
  * Moved from the old system (Property Records side). Three tabs:
- *   Pending Entries    (PIS entries) the items the Property Inventory System dropped, by their Status of the Item:
+ *   Pending Entries    the Property Records items whose status was changed to a dropped one (Property Records → Edit → Status), by their Status of the Item:
  *                      5 Dropped: Disposed · 6 Dropped: Destroyed · 7 Dropped: Donation · 8 Dropped: Transfer. "Transfer" saves the item as a disposal entry.
  *   Manual JEV         the entries with no JEV yet: tick them → Create JEV (editable pro-forma, sent for approval).
  *   Disposed Assets    the dropped items whose disposal JEV is POSTED (they no longer show in Property Records): breakdown by category + a list.
@@ -42,6 +42,9 @@ try {
 #adp-root .adp-msg-err { color:#DC2626; }
 
 /* Pending Entries: the status cards (4 across at every width) and the searchable lists without codes */
+#adp-root #adp-add-overlay { align-items:flex-start;padding-top:24px; }   /* the Add window opens at the top, not centered */
+#adp-root #adp-add-overlay .nha-modal { max-height:calc(100vh - 48px); }
+#adp-root #adp-tbody tr.adp-row { cursor:pointer; }
 #adp-kpis { grid-template-columns:repeat(4,minmax(0,1fr)); }
 .adp-sc { cursor:pointer; }
 .adp-sc.on { outline:2px solid var(--afims-primary, #0035A9); }
@@ -143,12 +146,16 @@ textarea.adp-in { resize:vertical; }
         </div>
         <div>
             <h1 class="app-page-title">Asset Disposal</h1>
-            <p class="app-page-subtitle">Property items dropped in the Property Inventory System: disposed, destroyed, donated or transferred.</p>
+            <p class="app-page-subtitle">Property records items to dispose of: disposed, destroyed, donated or transferred.</p>
         </div>
         <div class="app-page-header-actions">
             <button id="adp-refresh" type="button" class="nha-btn-hdr" title="Load the entries again">
                 <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
                 Refresh
+            </button>
+            <button id="adp-m-add" type="button" class="nha-btn-hdr" style="display:none;background:var(--afims-success, #11A752);" title="Add items from the Property Records to the Pending Entries">
+                <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/></svg>
+                Add
             </button>
             <button id="adp-m-prev" type="button" class="nha-btn-hdr" style="display:none;" title="Preview the report of the entries listed in Manual JEV (the prompt chosen), print for signature">
                 <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z"/></svg>
@@ -166,23 +173,20 @@ textarea.adp-in { resize:vertical; }
     </div>
 
     <div class="nha-tabs no-print">
-        <button type="button" class="nha-tab active" data-tab="pis" onclick="adp_tab('pis')">Pending Entries</button>
-        <button type="button" class="nha-tab" data-tab="man" onclick="adp_tab('man')">Manual JEV</button>
+        <button type="button" class="nha-tab active" data-tab="man" onclick="adp_tab('man')">Pending Entries</button>
         <button type="button" class="nha-tab" data-tab="dsp" onclick="adp_tab('dsp')">Disposed Assets</button>
         <button type="button" class="nha-tab" data-tab="his" onclick="adp_tab('his')">Disposal Entries</button>
     </div>
 
     <div id="adp-error" class="adp-note" style="display:none;"></div>
 
-    <!-- ═════════ PIS ENTRIES ═════════ -->
-    <div id="adp-sec-pis">
-        <div class="nha-summary" id="adp-kpis"></div>
+    <!-- ═════════ ADD: the Property Records items that can be added to the Pending Entries ═════════ -->
+    <div class="nha-overlay" id="adp-add-overlay">
+    <div class="nha-modal u-modal-2xl">
+        <div class="nha-modal-hdr"><h3>Add to Pending Entries — Property Records</h3><button type="button" class="nha-modal-close" id="adp-add-x" aria-label="Close">&times;</button></div>
+        <div class="nha-modal-body" id="adp-sec-pis">
         <div class="nha-filters no-print">
             <div class="nha-filter-row">
-                <div class="nha-filter-group">
-                    <label class="nha-filter-label">Status of the Item</label>
-                    <input type="text" id="adp-f-status" class="nha-filter-input" placeholder="All Status — type to search" autocomplete="off">
-                </div>
                 <div class="nha-filter-group">
                     <label class="nha-filter-label">Category</label>
                     <input type="text" id="adp-f-cat" class="nha-filter-input" placeholder="All Categories — type to search" autocomplete="off">
@@ -210,7 +214,7 @@ textarea.adp-in { resize:vertical; }
                             <th class="amt adp-mw-120">Accum. Depr'n.</th>
                             <th class="amt adp-mw-120">Book Value</th>
                             <th class="adp-mw-200">End-User</th>
-                            <th class="adp-mw-150">Status of the Item</th>
+                            <th class="adp-mw-150">Status</th>
                             <th class="adp-w-100">Action</th>
                         </tr>
                     </thead>
@@ -222,10 +226,12 @@ textarea.adp-in { resize:vertical; }
                 <div id="adp-pagination" class="nha-pag-btns"></div>
             </div>
         </div>
+        </div>
+    </div>
     </div>
 
-    <!-- ═════════ MANUAL JEV ═════════ -->
-    <div id="adp-sec-man" style="display:none;">
+    <!-- ═════════ PENDING ENTRIES (the entries with no JEV yet) ═════════ -->
+    <div id="adp-sec-man">
         <div class="adp-bar">
             <div class="nha-filter-group">
                 <label class="nha-filter-label">Prompt</label>
@@ -404,7 +410,7 @@ const ADP_API = '<?php echo $_adp_api; ?>' + '/asset-disposal';
 const ADP_PAGE_SIZE = 15;
 const ADP_COLOR = { '5': '#DC2626', '6': '#7C2D12', '7': '#7C3AED', '8': '#2563EB' };
 const ADP_CARD  = { '5': 'nha-sc-navy', '6': 'nha-sc-amber', '7': 'nha-sc-teal', '8': 'nha-sc-green' };
-let adp_rows = [], adp_view = [], adp_by = [], adp_page = 1, adp_man = [], adp_his = [], adp_cur = 'pis';
+let adp_rows = [], adp_view = [], adp_by = [], adp_page = 1, adp_man = [], adp_his = [], adp_cur = 'man';
 let adp_rcs = [], adp_rcPick = '', adp_noRc = false, adp_pick1 = null, adp_pf = null, adp_jrows = [];
 const adp_flt = { status: '', cat: '', q: '' };
 const adp_$ = id => document.getElementById(id);
@@ -454,8 +460,8 @@ function adp_err(m) { const e = adp_$('adp-error'); e.textContent = m || ''; e.s
 function adp_tab(t) {
     adp_cur = t;
     document.querySelectorAll('#adp-root .nha-tab').forEach(b => b.classList.toggle('active', b.dataset.tab === t));
-    ['pis', 'man', 'dsp', 'his'].forEach(x => { adp_$('adp-sec-' + x).style.display = x === t ? '' : 'none'; });
-    ['adp-m-prev', 'adp-m-create'].forEach(id => { adp_$(id).style.display = t === 'man' ? '' : 'none'; });   // beside Refresh
+    ['man', 'dsp', 'his'].forEach(x => { adp_$('adp-sec-' + x).style.display = x === t ? '' : 'none'; });
+    ['adp-m-add', 'adp-m-prev', 'adp-m-create'].forEach(id => { adp_$(id).style.display = t === 'man' ? '' : 'none'; });   // beside Refresh
     adp_$('adp-d-prev').style.display = t === 'dsp' ? '' : 'none';
     if (t === 'man') adp_loadMan(); else if (t === 'dsp') adp_loadDsp(); else if (t === 'his') adp_loadHis();
 }
@@ -464,7 +470,7 @@ function adp_badgeNum(id, n) { adp_$(id).innerHTML = n ? `<span class="nha-bdg" 
 /* ───────── PIS ENTRIES ───────── */
 async function adp_load() {
     adp_err('');
-    adp_$('adp-tbody').innerHTML = '<tr><td colspan="10"><div class="nha-empty nha-empty-sm"><span class="nha-empty-title">Loading the pending entries…</span></div></td></tr>';
+    adp_$('adp-tbody').innerHTML = '<tr><td colspan="10"><div class="nha-empty nha-empty-sm"><span class="nha-empty-title">Loading the property records…</span></div></td></tr>';
     window.PagePreloader?.show();
     try {
         const d = await adp_get('pis-entries');
@@ -472,10 +478,10 @@ async function adp_load() {
         const cats = d.categories || [];
         nhaSearchableSelect(adp_$('adp-f-cat'), cats.map(c => ({ value: c.gl, label: c.name })));   // the options of the Category search (name; its code on the right)
         if (adp_flt.cat && !cats.some(c => c.gl === adp_flt.cat)) { adp_flt.cat = ''; adp_$('adp-f-cat').value = ''; }
-        adp_kpis(); adp_filter();
+        adp_filter();
     } catch (e) {
         adp_rows = []; adp_view = []; adp_by = [];
-        adp_err(e.message); adp_kpis(); adp_draw();
+        adp_err(e.message); adp_draw();
     } finally { window.PagePreloader?.hide(); }
     adp_counts();
 }
@@ -484,26 +490,16 @@ async function adp_counts() {
     try { adp_man = (await adp_get('manual-jev')).rows || []; } catch (e) { /* the tab shows the error */ }
     try { adp_his = (await adp_get('historical')).jevs || []; } catch (e) { /* idem */ }
 }
-function adp_kpis() {
-    adp_$('adp-kpis').innerHTML = (adp_by.length ? adp_by : [5, 6, 7, 8].map(s => ({ serv: String(s), label: '', count: 0, cost: 0 }))).map(b =>
-        `<div class="nha-sc adp-sc ${ADP_CARD[b.serv] || ''}${adp_flt.status === b.serv ? ' on' : ''}" onclick="adp_pickStatus('${b.serv}')" title="Show only this status">
-            <div class="nha-sc-top"><div><div class="nha-sc-label">${adp_esc(b.label)}</div><div class="nha-sc-val">${Number(b.count).toLocaleString('en-PH')}</div></div></div></div>`).join('');
-}
-function adp_pickStatus(s) {
-    adp_flt.status = adp_flt.status === s ? '' : s;
-    adp_$('adp-f-status').value = adp_flt.status ? (ADP_TYPES.find(t => t[0] === adp_flt.status) || ['', ''])[1] : '';
-    adp_kpis(); adp_filter();
-}
 function adp_filter() {
     const q = adp_flt.q.trim().toLowerCase();
     adp_view = adp_rows.filter(r =>
-        (!adp_flt.status || r.serv === adp_flt.status) && (!adp_flt.cat || r.gl_code === adp_flt.cat) &&
+        (!adp_flt.cat || r.gl_code === adp_flt.cat) &&
         (!q || [r.property_no, r.description, r.serial_no, r.model_no, r.po_no, r.end_user, r.rc_name, r.category, r.remarks].join(' ').toLowerCase().includes(q)));
     adp_page = 1; adp_draw();
 }
 function adp_draw() {
     const from = (adp_page - 1) * ADP_PAGE_SIZE, page = adp_view.slice(from, from + ADP_PAGE_SIZE);
-    adp_$('adp-tbody').innerHTML = page.length ? page.map(r => `<tr>
+    adp_$('adp-tbody').innerHTML = page.length ? page.map(r => `<tr class="adp-row" onclick="adp_trOpen(${r.inv_id})" title="Click to add this item">
         <td><span class="adp-code">${adp_dash(r.property_no)}</span></td>
         <td class="adp-desc">${adp_dash(r.description)}${r.remarks ? `<div class="adp-sub">${adp_esc(r.remarks)}</div>` : ''}</td>
         <td>${adp_dash(r.category)}<div class="adp-sub">${adp_esc(r.gl_code)}</div></td>
@@ -511,8 +507,8 @@ function adp_draw() {
         <td class="amt">${adp_money(r.cost)}</td><td class="amt">${adp_money(r.accum)}</td><td class="amt">${adp_money(r.book)}</td>
         <td class="adp-desc">${adp_dash(r.end_user)}</td>
         <td>${adp_badge(r.serv, r.status)}</td>
-        <td><button type="button" class="nha-btn nha-btn-secondary u-text-sm adp-btn-tr" onclick="adp_trOpen(${r.inv_id})">Transfer</button></td></tr>`).join('')
-        : `<tr><td colspan="10"><div class="nha-empty nha-empty-sm"><span class="nha-empty-title">${adp_rows.length ? 'No pending entry matches the filters.' : 'No pending entry found.'}</span></div></td></tr>`;
+        <td><button type="button" class="nha-btn nha-btn-secondary u-text-sm adp-btn-tr" onclick="event.stopPropagation();adp_trOpen(${r.inv_id})">Add</button></td></tr>`).join('')
+        : `<tr><td colspan="10"><div class="nha-empty nha-empty-sm"><span class="nha-empty-title">${adp_rows.length ? 'No property record item matches the filters.' : 'No property record item to add.'}</span></div></td></tr>`;
     const total = adp_view.length, last = Math.max(1, Math.ceil(total / ADP_PAGE_SIZE));
     adp_$('adp-from').textContent = total ? from + 1 : 0;
     adp_$('adp-to').textContent = Math.min(adp_page * ADP_PAGE_SIZE, total);
@@ -542,14 +538,17 @@ function adp_trFill(src, prompt, w) {
     adp_$('adp-tr-cost').value = adp_fmt(src.cost);
     adp_$('adp-tr-mon').value = adp_fmt(src.monthly);
     adp_$('adp-tr-prior').value = adp_fmt(src.prior_year);
-    adp_$('adp-tr-type').innerHTML = adp_badge(src.serv, src.status);
-    // the responsibility center is saved with the item; when the PIS code matches none, the user must select one
+    // a new entry: the Type of Disposal is chosen here (Disposed · Destroyed · Donation · Transfer); an existing entry shows its type
+    adp_$('adp-tr-type').innerHTML = adp_edit === null
+        ? '<select id="adp-tr-serv" class="adp-in"><option value="">Select the type</option>' + ADP_TYPES.map(t => '<option value="' + t[0] + '"' + (src.serv === t[0] ? ' selected' : '') + '>' + adp_esc(t[1]) + '</option>').join('') + '</select>'
+        : adp_badge(src.serv, src.status);
+    // the responsibility center is saved with the item; when the property record has no matching center, the user must select one
     const noRc = !src.rc_name;
     adp_noRc = noRc;
     adp_rcPick = '';
     adp_$('adp-tr-rc').innerHTML = noRc ? '<span class="adp-sub adp-err-text">No responsibility center matched' + (src.dept_desc ? ' for ' + adp_esc(src.dept_desc) : '') + (adp_edit === null ? ' — select one (required)' : ' — select one') + '</span>'
         : adp_esc(src.rc_name);
-    // the center can always be changed (even when it comes from the PIS): the picker shows the current one; it is required only when none matched
+    // the center can always be changed (even when it comes from the property record): the picker shows the current one; it is required only when none matched
     adp_$('adp-tr-rc-sel').style.display = '';
     adp_$('adp-tr-rc').style.display = noRc ? '' : 'none';
     const rin = adp_$('adp-tr-rcin');
@@ -566,7 +565,7 @@ function adp_trOpen(id) {
     const r = adp_rows.find(x => x.inv_id === id);
     if (!r) return;
     adp_pick1 = r; adp_edit = null;
-    adp_$('adp-tr-title').textContent = 'Transfer — New Disposal Entry';
+    adp_$('adp-tr-title').textContent = 'Add to Pending Entries — New Disposal Entry';
     adp_$('adp-tr-save').textContent = 'Create Entry';
     adp_trFill(r, '1', null);
 }
@@ -599,16 +598,17 @@ async function adp_trSave() {
     const btn = adp_$('adp-tr-save'); btn.disabled = true;
     try {
         const num = id => adp_$(id).value.trim() === '' ? '' : adp_num(adp_$(id).value);
-        const needRc = adp_noRc;   // required only when the PIS center matched none
+        const needRc = adp_noRc;   // required only when the property record has no matching center
         if (needRc && adp_edit === null && !adp_rcPick) { adp_$('adp-tr-msg').textContent = 'Select the responsibility center.'; return; }
+        if (adp_edit === null && !adp_$('adp-tr-serv').value) { adp_$('adp-tr-msg').textContent = 'Select the Type of Disposal.'; return; }
         const body = { ...(adp_rcPick ? { rc_id: adp_rcPick } : {}), jev_prompt_type: adp_$('adp-tr-prompt').value, description: adp_$('adp-tr-desc').value.trim(), end_user: adp_$('adp-tr-user').value.trim(), date_acquired: adp_$('adp-tr-adate').value,
             property_no: adp_$('adp-tr-prop').value.trim(), book_value: num('adp-tr-book'), acquisition_cost: num('adp-tr-cost'), monthly_depreciation: num('adp-tr-mon'), prior_year_depreciation: num('adp-tr-prior'),
             total_carrying_amount: num('adp-tr-carry'), total_selling_price: num('adp-tr-sell'), gain_on_sale: num('adp-tr-gain') };
-        const j = adp_edit === null ? await adp_post('transfer', { ...body, inv_id: adp_pick1.inv_id }) : await adp_post('entry-update', { ...body, entry_id: adp_edit });
+        const j = adp_edit === null ? await adp_post('transfer', { ...body, inv_id: adp_pick1.inv_id, serv: adp_$('adp-tr-serv').value }) : await adp_post('entry-update', { ...body, entry_id: adp_edit });
         if (!j.success) { adp_$('adp-tr-msg').textContent = j.message || 'Failed to save.'; return; }
         adp_$('adp-tr-overlay').classList.remove('open');
         adp_toast(j.message, 'success');
-        if (adp_edit === null) adp_load(); else adp_loadMan();
+        adp_load(); adp_loadMan();   // the item leaves the list of the window and shows in the Pending Entries
     } catch (e) { adp_$('adp-tr-msg').textContent = e.message; } finally { btn.disabled = false; }
 }
 
@@ -652,7 +652,7 @@ function adp_drawMan() {
         html += '<tr>' + cols.map(c => `<td class="${c[2] || 'adp-desc'}">${c[1](r)}</td>`).join('') +
             `<td class="u-nowrap"><button type="button" class="nha-btn nha-btn-secondary u-text-sm adp-btn-ed" onclick="adp_edOpen(${r.entry_id})">Edit</button></td></tr>`;
     });
-    adp_$('adp-m-tbody').innerHTML = html || `<tr><td colspan="${n}"><div class="nha-empty nha-empty-sm"><span class="nha-empty-title">${adp_man.some(r => r.jev_prompt_type === p) ? 'No entry matches the search.' : 'No Prompt ' + p + ' entry waiting for a JEV. Transfer an item of the Pending Entries first.'}</span></div></td></tr>`;
+    adp_$('adp-m-tbody').innerHTML = html || `<tr><td colspan="${n}"><div class="nha-empty nha-empty-sm"><span class="nha-empty-title">${adp_man.some(r => r.jev_prompt_type === p) ? 'No entry matches the search.' : 'No Prompt ' + p + ' entry waiting for a JEV. Click Add to add items from the Property Records.'}</span></div></td></tr>`;
     adp_$('adp-m-tfoot').innerHTML = list.length ? '<tr>' + cols.map((c, i) => c[4] ? `<td class="amt">${adp_money(list.reduce((a, r) => a + Number(r[c[4]] || 0), 0))}</td>` : (i === 0 ? `<td>TOTAL (${list.length})</td>` : '<td></td>')).join('') + '<td></td></tr>' : '';
     adp_selSync();
 }
@@ -947,12 +947,8 @@ function adp_dGo(p) {
 
 /* Pending Entries: Status of the Item and Category — searchable lists (type to search, click a match; clear the text for All) */
 function adp_fBindFilters() {
-    const si = adp_$('adp-f-status'), ci = adp_$('adp-f-cat');
-    const before = new Set(document.querySelectorAll('.nha-ss-dropdown'));
-    nhaSearchableSelect(si, ADP_TYPES.map(t => ({ value: t[1], label: t[1] })), o => { adp_flt.status = o ? (ADP_TYPES.find(t => t[1] === o.value) || [''])[0] : ''; adp_kpis(); adp_filter(); });
-    document.querySelectorAll('.nha-ss-dropdown').forEach(x => { if (!before.has(x)) x.classList.add('adp-ss-nocode'); });   // the status list shows the names only
+    const ci = adp_$('adp-f-cat');
     nhaSearchableSelect(ci, [], o => { adp_flt.cat = o ? o.value : ''; ci.value = o ? o.label : ''; adp_filter(); });
-    si.addEventListener('input', () => { if (si.value.trim() === '' && adp_flt.status) { adp_flt.status = ''; adp_kpis(); adp_filter(); } });
     ci.addEventListener('input', () => { if (ci.value.trim() === '' && adp_flt.cat) { adp_flt.cat = ''; adp_filter(); } });
 }
 
@@ -1070,6 +1066,8 @@ function adp_jvView(jevId) {
         adp_$('adp-tr-prompt').addEventListener('change', adp_trPrompt);
         ['adp-tr-carry', 'adp-tr-sell', 'adp-tr-book'].forEach(id => adp_$(id).addEventListener('input', adp_trAuto));
         adp_$('adp-m-create').addEventListener('click', adp_jvOpen);
+        adp_$('adp-m-add').addEventListener('click', () => { adp_$('adp-add-overlay').classList.add('open'); adp_load(); });
+        adp_$('adp-add-x').addEventListener('click', () => adp_$('adp-add-overlay').classList.remove('open'));
         adp_$('adp-m-prev').addEventListener('click', adp_manPreview);
         ['adp-tr-x', 'adp-tr-cancel'].forEach(id => adp_$(id).addEventListener('click', () => adp_$('adp-tr-overlay').classList.remove('open')));
         adp_$('adp-tr-save').addEventListener('click', adp_trSave);
@@ -1083,7 +1081,8 @@ function adp_jvView(jevId) {
             adp_$(id).addEventListener('input', e => { e.target.value = e.target.value.replace(/[^0-9.,-]/g, ''); });
             adp_$(id).addEventListener('blur', e => { if (e.target.value.trim() !== '') e.target.value = adp_fmt(adp_num(e.target.value)); });
         });
-        adp_load();
+        adp_tab('man');
+        adp_load();   // the responsibility centers and the items of the Add window
     };
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', run); else run();
 })();

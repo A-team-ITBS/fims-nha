@@ -21,7 +21,10 @@ use PHPMaker2024\FIMS\Service\RemittanceListService;
  *   GET /remittance-list/schedule?period=YYYY-MM&tax={EWT|VAT|PT}                                Tab 2: the Schedule of Internal Revenue Taxes Withheld — lines by fund (the check's bank account) in check-number order, OTHERS = no check
  *   GET /remittance-list/alphalist?period=YYYY-MM&tax={EWT|VAT|PT}                               Tab 3: the Alphabetical List of Payees — one row per TIN and ATC code, with the withholding agent
  *   GET /remittance-list/atc-codes?period=YYYY-MM                                           the sheet of BIR Form 0619-E / 1601-EQ for the month: only the ATC codes of its EWT lines on the remit list (wording and rate from fims.atc_codes), [{individual, non_individual, nature, rate}] — the page's "BIR Form" preview
+ *   GET /remittance-list/treasury?fiscal_yr=                                                    Check Preparation > Remittances > BIR (Tax): the Remittance DVs at Treasury / released, with their BIR returns and receipt
  *   GET /remittance-list/dv-data/{YYYY-MM}                                                      Remittance DV form fill for that month's withholding (all taxes, all vendors)
+ *   POST /remittance-list/dv/{id}/remit     {bank_account_id, receipt_no, receipt_date, receipt_document_url, form_refs?{EWT,VAT,PT}}   Treasury: pay BIR, release the FOR_TREASURY DV and file the receipt — no check, no FTLA
+ *   POST /remittance-list/dv/{id}/receipt   {receipt_no, receipt_date, receipt_document_url, bank_account_id?, form_refs?}               Treasury / Accounting: file the receipt of a DV released some other way
  * period = 'YYYY-MM' (the date of the voucher's check (its DV date until a check is prepared)). See RemittanceListService for what is listed and when a voucher's deductions appear.
  */
 $RemittanceListService = new RemittanceListService();
@@ -189,6 +192,36 @@ $app->get('/remittance-list/dv-data/{period:[0-9]{4}-[0-9]{2}}', function ($requ
         return $response->withJson($result, $result['httpCode'] ?? ($result['success'] ? 200 : 400));   // 403 for anyone but Accounting
     } catch (\Exception $e) {
         LogError('GET /remittance-list/dv-data ' . $e->getMessage());
+
+        return $response->withJson(['success' => false, 'message' => 'Internal server error'], 500);
+    }
+})->add($accessMiddleware)->add($jwtMiddleware);
+
+// Treasury pays BIR for a Remittance DV that is FOR_TREASURY: posts the payment entry, releases the DV and files BIR's receipt + proof in one step (remit);
+// `receipt` is the fallback that only files the receipt of a DV released some other way (Treasury / Accounting).
+$app->post('/remittance-list/dv/{id:[0-9]+}/{action:remit|receipt}', function ($request, $response, $args) use ($RemittanceListService) {
+    try {
+        $id   = (int) $args['id'];
+        $uid  = (int) $request->getAttribute('user_id');
+        $body = $request->getParsedBody() ?: [];
+        $r    = $args['action'] === 'remit' ? $RemittanceListService->remit($id, $body, $uid) : $RemittanceListService->recordReceipt($id, $body, $uid);
+
+        return $response->withJson($r, $r['httpCode'] ?? ($r['success'] ? 200 : 400));
+    } catch (\Exception $e) {
+        LogError('POST /remittance-list/dv/' . ($args['id'] ?? '') . '/' . ($args['action'] ?? '') . ' ' . $e->getMessage());
+
+        return $response->withJson(['success' => false, 'message' => 'Internal server error'], 500);
+    }
+})->add($accessMiddleware)->add($jwtMiddleware);
+
+// Check Preparation > Remittances > BIR (Tax): the Remittance DVs at Treasury (FOR_TREASURY) and the released ones, each with its BIR returns and BIR's receipt
+$app->get('/remittance-list/treasury', function ($request, $response, $args) use ($RemittanceListService) {
+    try {
+        $result = $RemittanceListService->treasuryList(array_intersect_key($request->getQueryParams(), ['fiscal_yr' => 1]));
+
+        return $response->withJson($result, $result['success'] ? 200 : 500);
+    } catch (\Exception $e) {
+        LogError('GET /remittance-list/treasury ' . $e->getMessage());
 
         return $response->withJson(['success' => false, 'message' => 'Internal server error'], 500);
     }

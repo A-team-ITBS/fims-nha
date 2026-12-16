@@ -373,6 +373,28 @@ $fileBaseUrl      = json_encode(rtrim(BasePath(), '/'));
     </div>
 </div>
 
+<!-- MODAL: View Validated FTLA -->
+<div id="modal-validated-ftla" class="nha-overlay" role="dialog" aria-modal="true" style="display:none">
+    <div class="nha-modal" style="max-width:900px;width:94vw;">
+        <div class="nha-modal-hdr">
+            <div>
+                <div class="nha-modal-title">Validated FTLA</div>
+                <div class="fims-modal-subtitle" id="vftla-subtitle"></div>
+            </div>
+            <button type="button" class="nha-modal-close" id="modal-validated-ftla-close" title="Close">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16"><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></svg>
+            </button>
+        </div>
+        <div class="nha-modal-body" style="padding:0;">
+            <div id="vftla-body" style="height:70vh;display:flex;align-items:center;justify-content:center;background:#f4f5f8;"></div>
+        </div>
+        <div class="nha-modal-foot">
+            <a id="vftla-open" class="nha-btn nha-btn-ghost" href="#" target="_blank" rel="noopener">Open in new tab</a>
+            <button type="button" class="nha-btn nha-btn-ghost" id="modal-validated-ftla-cancel">Close</button>
+        </div>
+    </div>
+</div>
+
 <!-- MODAL: Print / Download -->
 <div id="modal-print" class="nha-overlay" role="dialog" aria-modal="true" style="display:none">
     <div class="nha-modal u-modal-sm">
@@ -1158,7 +1180,7 @@ document.addEventListener('DOMContentLoaded', () => {
     class FTLAPreparation {
 
         static TOTAL_STEPS = 2;
-        static MODAL_IDS = ['modal-status-track', 'modal-attachments', 'modal-view-docs', 'modal-print', 'modal-ftla-request'];
+        static MODAL_IDS = ['modal-status-track', 'modal-attachments', 'modal-view-docs', 'modal-validated-ftla', 'modal-print', 'modal-ftla-request'];
         static scrollPosition = 0;
 
         static TYPE_LABEL = {
@@ -1459,6 +1481,8 @@ document.addEventListener('DOMContentLoaded', () => {
             on('modal-attachments-close', 'click', () => this._closeModal('modal-attachments'));
             on('modal-attachments-cancel', 'click', () => this._closeModal('modal-attachments'));
             on('modal-view-docs-close', 'click', () => this._closeModal('modal-view-docs'));
+            on('modal-validated-ftla-close', 'click', () => this._closeModal('modal-validated-ftla'));
+            on('modal-validated-ftla-cancel', 'click', () => this._closeModal('modal-validated-ftla'));
             on('modal-view-docs-cancel', 'click', () => this._closeModal('modal-view-docs'));
             on('btn-upload-att', 'click', () => this._uploadAttachment());
 
@@ -1642,6 +1666,13 @@ document.addEventListener('DOMContentLoaded', () => {
                                 Edit
                             </a>` : ''}
                             ${ftla_rowActionItems(r)}
+                            ${this._hasValidatedFtla(r) ? `
+                            <div class="nha-menu-divider"></div>
+                            <a class="nha-menu-item" href="javascript:void(0);"
+                               onclick="window._ftlaApp._viewValidatedFtla(${r.fund_transfer_id});ftl_closeMenus();">
+                                <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><polyline points="14 2 14 8 20 8"/><polyline points="9 15 11 17 15 13"/></svg>
+                                View Validated FTLA
+                            </a>` : ''}
                             ${['VALIDATED','SUBMITTED_TO_ACCOUNTING'].includes(r.status) ? `
                             <div class="nha-menu-divider"></div>
                             <a class="nha-menu-item" href="javascript:void(0);"
@@ -2391,6 +2422,25 @@ document.addEventListener('DOMContentLoaded', () => {
             let atts = rec?.attachments;
             if (typeof atts === 'string') { try { atts = JSON.parse(atts); } catch (_) { atts = []; } }
             return Array.isArray(atts) && atts.some(a => a && a.document_type === 'VALIDATED_FTLA');
+        }
+
+        // Shows the uploaded bank-validated copy in a modal (PDF in a frame, image inline).
+        _viewValidatedFtla(id) {
+            const rec = this.records.find(x => Number(x.fund_transfer_id) === Number(id));
+            if (!rec) return;
+            let atts = rec.attachments;
+            if (typeof atts === 'string') { try { atts = JSON.parse(atts); } catch (_) { atts = []; } }
+            const a = (atts || []).filter(x => x && x.document_type === 'VALIDATED_FTLA').pop();
+            const url = a ? this._fileUrl(a.url || a.file_url || '') : '';
+            const body = document.getElementById('vftla-body');
+            document.getElementById('vftla-subtitle').textContent = (rec.ftla_number || 'FTLA') + (a ? ' · ' + (a.name || a.file_name || '') : '');
+            const link = document.getElementById('vftla-open');
+            link.style.display = url ? '' : 'none';
+            link.href = url || '#';
+            if (!url) body.innerHTML = '<p class="nha-no-file">No validated FTLA uploaded.</p>';
+            else if (/\.(png|jpe?g|gif|webp)(\?|$)/i.test(url)) body.innerHTML = '<img src="' + this._esc(url) + '" alt="Validated FTLA" style="max-width:100%;max-height:100%;object-fit:contain;">';
+            else body.innerHTML = '<iframe src="' + this._esc(url) + '" title="Validated FTLA" style="width:100%;height:100%;border:0;"></iframe>';
+            this._openModal('modal-validated-ftla');
         }
 
         _pickValidatedFtla(id) {

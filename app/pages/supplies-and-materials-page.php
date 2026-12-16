@@ -353,7 +353,8 @@ function sm_syncTab() {
     sm_$('sm-stock-pane').hidden = acc;
     sm_$('sm-ac-pane').hidden = !acc;
     sm_$('sm-add').style.display = iss ? '' : 'none';
-    sm_$('sm-preview').style.display = iss ? '' : 'none';
+    sm_$('sm-preview').style.display = acc ? 'none' : '';
+    sm_$('sm-preview').title = iss ? 'Preview the Materials and Supplies Issue Journal of the month' : 'Preview the Consolidated Detailed Supplies Inventory Report';
     sm_drawHead(iss);
     // Issuances: filtered by Month; a category tab: Date From → As of Date, titled LIST OF …
     sm_$('sm-month-grp').style.display = iss ? '' : 'none';
@@ -772,7 +773,7 @@ function sm_boot() {
     sm_$('sm-refresh').addEventListener('click', () => { sm_page = 1; sm_loadTab(); });
     sm_$('sm-create-jev').addEventListener('click', () => sm_jevOpen(''));
     sm_$('sm-jev-close').addEventListener('click', sm_jevClose);
-    sm_$('sm-preview').addEventListener('click', sm_openPreview);
+    sm_$('sm-preview').addEventListener('click', sm_previewClick);
     sm_$('sm-mq-close').addEventListener('click', () => sm_$('sm-mq-overlay').classList.remove('open'));
     sm_$('sm-mq-overlay').addEventListener('mousedown', e => { if (e.target === sm_$('sm-mq-overlay')) sm_$('sm-mq-overlay').classList.remove('open'); });
     sm_$('sm-mq-year').addEventListener('input', sm_mqDraw);
@@ -998,6 +999,43 @@ async function sm_openPreview() {
         win.document.open(); win.document.write(doc); win.document.close();
     } catch (e) { win.close(); alert(e.message); }
 }
+/* A category tab > Preview Report: "CONSOLIDATED DETAILED SUPPLIES INVENTORY REPORT" of the account on screen (the items listed, with an amount), as of the As of Date filter — opens as a new preview page */
+const SM_INV_ROWS = 30;
+async function sm_openInventoryReport() {
+    const code = sm_category(), asOf = sm_$('sm-date-to').value || '', from = sm_$('sm-date-from').value || '';
+    const win = window.open('', '_blank', 'width=1000,height=800,menubar=yes,toolbar=no,scrollbars=yes');
+    if (!win) { alert('Pop-up blocked. Allow pop-ups for this site and try again.'); return; }
+    win.document.write('<p style="font-family:Arial;padding:20px;">Loading report…</p>');
+    try {
+        const params = new URLSearchParams({ category: code, status: 'posted', search: sm_$('sm-search').value || '', page: 1, limit: 100000, with_amount: 1 });
+        if (from) params.set('date_from', from);
+        if (asOf) params.set('date_to', asOf);
+        const json = await sm_get(SM_API + '/list?' + params);
+        if (!json.success) throw new Error(json.message || 'Failed to load the report.');
+        const rows = json.data || [];
+        if (!rows.length) { win.close(); alert('No supplies with an amount found for this account.'); return; }
+        const esc = sm_esc, amt = r => Number(r.total_amount ?? r.total ?? 0);
+        const d = asOf ? new Date(asOf + 'T00:00:00') : new Date();
+        const dText = d.toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' }).toUpperCase();
+        const yearEnd = d.getMonth() === 11 && d.getDate() === 31;                                  // Dec 31 = the year ended; any other date = as of that date
+        const when = yearEnd ? 'FOR THE YEAR ENDED ' + dText : 'AS OF ' + dText;
+        const name = String(rows[0].category_title || '').toUpperCase();
+        const head = '<div class="ttl"><div>NATIONAL HOUSING AUTHORITY</div><div>CONSOLIDATED DETAILED SUPPLIES INVENTORY REPORT</div><div>' + esc(name) + '</div><div>' + esc(code) + '</div><div>' + esc(when) + '</div></div>'
+            + '<table><colgroup><col style="width:36px"><col><col style="width:110px"><col style="width:130px"></colgroup><thead><tr><th>#</th><th>DESCRIPTION</th><th>UNIT COST</th><th>TOTAL</th></tr></thead><tbody>';
+        const pages = []; for (let i = 0; i < rows.length; i += SM_INV_ROWS) pages.push(rows.slice(i, i + SM_INV_ROWS));
+        const total = rows.reduce((x, r) => x + amt(r), 0);
+        const html = pages.map((pr, p) => {
+            const last = p === pages.length - 1;
+            return '<div class="pg">' + head + pr.map((r, i) => '<tr><td>' + (p * SM_INV_ROWS + i + 1) + '</td><td class="l">' + esc(r.item_description) + '</td><td class="n">' + (r.unit_cost === null || r.unit_cost === undefined ? '' : sm_cost4(r.unit_cost)) + '</td><td class="n">' + sm_money(amt(r)) + '</td></tr>').join('')
+                + (last ? '<tr class="blank"><td>&nbsp;</td><td></td><td></td><td></td></tr><tr class="grand"><td></td><td class="l">GRAND TOTAL</td><td></td><td class="n">' + sm_money(total) + '</td></tr>' : '') + '</tbody></table></div>';
+        }).join('');
+        const doc = '<!DOCTYPE html><html><head><meta charset="utf-8"><title>Consolidated Detailed Supplies Inventory Report — Preview</title><style>' + SM_REPORT_CSS + SM_WIN_CSS + ' table{font-size:9pt;} @page{margin:0;size:portrait;} .pg{page:auto;}</style></head><body>'
+            + '<div class="tb no-print"><span class="hint"><i>Preview of the report. Click Print to print it.</i></span><button type="button" onclick="window.print()">Print</button><button type="button" class="sec" onclick="window.close()">Close</button></div>'
+            + html + '</body></html>';
+        win.document.open(); win.document.write(doc); win.document.close();
+    } catch (e) { win.close(); alert(e.message); }
+}
+const sm_previewClick = () => sm_activeTab === 'issuances' ? sm_openPreview() : sm_openInventoryReport();
 /* "REPORT ON SUPPLIES AND MATERIALS ISSUED" — the printed form of the old Supplies Monthly JEV (inventory-issuance.js _renderReportPage): RIS No., Item, Stock No., Dept./Proj., Unit, Qty Issued
    (the Property Unit fills these in by hand: the quantity is not kept), then the Unit Cost and Amount for the Accounting Unit; a TOTAL per RIS, the Recapitulation and the Prepared / Certified / Costed by box. */
 const SM_ISSUED_CSS = '.smr{font-family:"Times New Roman",Times,serif;color:#000;font-size:12px;max-width:900px;margin:0 auto 18px;background:#fff;padding:10px 12px;box-sizing:border-box;} .smr *{box-sizing:border-box;}'

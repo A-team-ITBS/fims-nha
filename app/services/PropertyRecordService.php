@@ -45,7 +45,7 @@ class PropertyRecordService
 
     private const STATUS_LABELS = [
         '1' => 'Issued',
-        '2' => 'Returned: Unserviceable',
+        '2' => 'Unserviceable',
         '3' => 'Returned: Serviceable',
         '4' => 'Donation',
         '5' => 'Dropped: Disposed',      // 5-8: set by Asset Disposal → Transfer (the item keeps its disposal details, DISP_*, in line_transaction)
@@ -1236,7 +1236,9 @@ class PropertyRecordService
     private function display(array $k, bool $saved = false): array
     {
         $serv = (string) ($k['SERV'] ?? '');
-        if (trim($serv) === '') {
+        if ($saved) {   // the register shows two statuses only: Unserviceable (2; an item added to Asset Disposal stays so until its JEV is posted) or Serviceable
+            $serv = in_array($serv, ['2', '5', '6', '7', '8'], true) ? '2' : 'SERVICEABLE';
+        } elseif (trim($serv) === '') {
             $serv = 'SERVICEABLE';
         }
         $unit = (string) ($k['UNIT'] ?? '');
@@ -1258,6 +1260,7 @@ class PropertyRecordService
             'cost'          => (float) ($k['COST'] ?? 0),
             'date_acquired' => $this->text($k['DATEACQD'] ?? ''),
             'status'        => $serv,
+            'transferred'   => isset($k['DISP_PROMPT']),   // already added to Asset Disposal: its status can no longer be changed here
             'status_label'  => self::STATUS_LABELS[$serv] ?? $serv,
             'rc_code'       => $this->text($k['RCCODE'] ?? ''),
             'location'      => $this->text($k['dept_proj_desc'] ?? ''),
@@ -1695,14 +1698,21 @@ class PropertyRecordService
                 if (strlen($pn) > 100 || strlen((string) $loc) > 255 || strlen($ds) > 1000 || strlen((string) $dep) > 50) {
                     return ['success' => false, 'message' => 'A value is too long.'];
                 }
-                $clean[] = [$key, $pn, $ds, $loc, $dep];
+                $st = array_key_exists('status', $e) ? strtoupper(trim((string) $e['status'])) : '';   // '' = unchanged · SERVICEABLE · UNSERVICEABLE
+                if ($st !== '' && !in_array($st, ['SERVICEABLE', 'UNSERVICEABLE'], true)) {
+                    return ['success' => false, 'message' => 'The status is not valid.'];
+                }
+                if ($st !== '' && str_starts_with($key, 'IAR|')) {
+                    return ['success' => false, 'message' => 'The status of an item of the IAR module cannot be changed here.'];
+                }
+                $clean[] = [$key, $pn, $ds, $loc, $dep, $st];
             }
             $pns = array_filter(array_column($clean, 1), fn ($v) => $v !== '');
             if (count($pns) !== count(array_unique(array_map('strtoupper', $pns)))) {
                 return ['success' => false, 'message' => 'The same Property Number is entered twice.'];
             }
             $json = fn ($v) => $this->q(json_encode($v, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)) . '::jsonb';
-            foreach ($clean as [$key, $pn, $ds, $loc, $dep]) {
+            foreach ($clean as [$key, $pn, $ds, $loc, $dep, $st]) {
                 $p = explode('|', $key);
                 if ($p[0] === 'IAR') {
                     [, $po, $dr, $idx] = array_pad($p, 4, '');
@@ -1766,6 +1776,22 @@ class PropertyRecordService
                     }
                     if ($loc !== null) {
                         $items[$ii]['LOCATION'] = $loc;
+                    }
+                    if ($st !== '') {   // Unserviceable (2) = the item can be added to Asset Disposal; Serviceable takes it back to the status it had (not once it is added there)
+                        if (isset($items[$ii]['DISP_PROMPT'])) {
+                            return ['success' => false, 'message' => 'The status of an item already added to Asset Disposal cannot be changed.'];
+                        }
+                        $cur = (string) ($items[$ii]['SERV'] ?? '');
+                        if ($st === 'UNSERVICEABLE') {
+                            if ($cur !== '2') {
+                                $items[$ii]['STATUS_PREV'] = $cur;
+                                $items[$ii]['SERV'] = '2';
+                            }
+                        } elseif ($cur === '2') {
+                            $prev = (string) ($items[$ii]['STATUS_PREV'] ?? '3');
+                            $items[$ii]['SERV'] = $prev === '' || $prev === '2' ? '3' : $prev;
+                            unset($items[$ii]['STATUS_PREV']);
+                        }
                     }
                     $hit = true;
                     break;
@@ -1864,6 +1890,7 @@ class PropertyRecordService
                 'cost'         => $u['cost'],
                 'status'       => $u['status'],
                 'status_label' => $u['status_label'],
+                'transferred'  => !empty($u['transferred']),
                 'accum_depr'   => $dep['accum'],
                 'accum_begin'  => $dep['begin'],
                 'monthly_depr' => $dep['monthly'],

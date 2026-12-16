@@ -7,13 +7,12 @@ use PHPMaker2024\FIMS as App;
 /**
  * Asset Disposal — PIS ENTRIES (Property Records side).
  *
- * The Property Inventory System (PIS) keeps the items that were taken out of the property register. Their Status of the Item (PIS "SERV"):
+ * The items taken out of the property register carry a dropped Status of the Item (set in Property Records → Edit → Status):
  *   5 Dropped: Disposed · 6 Dropped: Destroyed · 7 Dropped: Donation · 8 Dropped: Transfer
  * entries() lists them (only PAR items, TYPENO 1, of the PPE accounts 1-06-…) with the depreciation computed to date, the responsibility center of the PIS RCCODE and
  * a count / amount per status for the page's cards.
  *
- *   PIS   GET {PIS_API_BASE_URL}/inventory_by_status?SERV=5..8&page=&pageSize=   Authorization: Bearer {PIS_DONATION_TOKEN}
- *         (the same status endpoint and token of the donations; both in .env, never in code or in the browser). Cached 5 minutes per status.
+ *   Source: fims.property_records. The user changes the status of an item in Property Records (Edit → Status: 5-8); it then shows here, in Pending Entries. The PIS is not read.
  *
  * NO table of its own: a transferred item stays an item of fims.property_records with the PIS status 5-8 and its disposal details (see dispRows()).
  *
@@ -29,36 +28,20 @@ class AssetDisposalService
         '8' => 'Dropped: Transfer',
     ];
 
+    /** The status an item has in the property records before it is dropped. */
+    private const ITEM_STATUSES = ['1' => 'Issued', '2' => 'Returned: Unserviceable', '3' => 'Returned: Serviceable', '4' => 'Donation', 'SERVICEABLE' => 'Serviceable'];
+
     private const PROPERTY_TYPENO   = '1';
     private const PPE_GL_PREFIX     = '1-06-';   // property, plant and equipment accounts only (the semi-expendable 5-02-… items are not in the register)
     private const DEPRECIABLE_RATE  = 0.90;
     private const USEFUL_LIFE_MONTHS = 60;
-    private const MAX_PAGES         = 30;
 
     /**
      * The PIS entries: { rows[], by_status[{serv, label, count, cost}], categories[{gl, name}], total, error? }.
      */
     public function entries(): array
     {
-        $all   = [];
-        $error = null;
-        foreach (array_keys(self::STATUSES) as $serv) {
-            [$rows, $err] = $this->statusRows((string) $serv);
-            if ($err !== null) {
-                $error = $err;
-                break;
-            }
-            $all = array_merge($all, $rows);
-        }
-        if ($error !== null) {
-            return ['success' => false, 'message' => $error];
-        }
-
-        $done = [];
-        foreach ($this->dispRows() as $d) {
-            $done[(int) $d['item']['inv_id']] = true;   // already transferred: it is in Manual JEV / Historical Records
-        }
-        $all = array_values(array_filter($all, fn($r) => !isset($done[(int) ($r['inv_id'] ?? 0)])));
+        $all = $this->pendingItems();   // the property records items that can be added to the Pending Entries (not added yet)
 
         $rcs = [];
         foreach (App\ExecuteRows('SELECT rc_id, rc_code, rc_name FROM fims.responsibility_code', 'DB') ?: [] as $r) {
@@ -85,7 +68,7 @@ class AssetDisposalService
             $out[] = [
                 'inv_id'        => (int) ($r['inv_id'] ?? 0),
                 'serv'          => $serv,
-                'status'        => self::STATUSES[$serv] ?? $serv,
+                'status'        => self::STATUSES[$serv] ?? (self::ITEM_STATUSES[$serv] ?? ($serv !== '' ? $serv : 'Serviceable')),
                 'property_no'   => trim((string) ($r['PROPNO'] ?? '')),
                 'serial_no'     => trim((string) ($r['SNO'] ?? '')),
                 'description'   => trim((string) ($r['ITEMDESC'] ?? '')),
@@ -151,12 +134,11 @@ class AssetDisposalService
     }
 
     /**
-     * NO TABLE of its own: a transferred item is an ITEM of fims.property_records (line_transaction) whose status (SERV) is the PIS status 5-8 and that carries the disposal details:
+     * NO TABLE of its own: an added item is an ITEM of fims.property_records (line_transaction) that keeps its own status (SERV: Unserviceable) and carries the Type of Disposal (DISP_SERV 5-8) and the disposal details:
      *   DISP_PROMPT 1|2 · DISP_COST · DISP_MONTHLY · DISP_PRIOR (prior year's depreciation) · DISP_BOOK · DISP_CARRY · DISP_SELL · DISP_GAIN · DISP_AT (date) · DISP_JEV (JEV id once created)
-     *   DISP_NEW (the item was added to the property records by the transfer) · DISP_PREV_SERV (its status before)
+     *   (it leaves the property records when its disposal JEV is POSTED)
      * Manual JEV = the items with no DISP_JEV, Historical Records = the items with one.
      */
-    private const ITEM_KEYS = ['inv_id', 'TYPENO', 'GL', 'accnt_desc', 'GLCODE_SUB', 'inv_glcode_sub', 'PROPNO', 'SNO', 'ITEMDESC', 'MODELNO', 'DATEACQD', 'COST', 'UNIT', 'SERV', 'RCCODE', 'PROCURED_BY_DEPT', 'dept_proj_desc', 'PO_NO', 'DEPTCD', 'District', 'REMARKS'];
 
     private function text($v): string
     {
@@ -201,7 +183,7 @@ class AssetDisposalService
     private function shapeEntry(array $it): array
     {
         $n = fn($k) => array_key_exists($k, $it) && $it[$k] !== null && $it[$k] !== '' ? (float) $it[$k] : null;
-        $serv = $this->text($it['SERV'] ?? '');
+        $serv = $this->text($it['DISP_SERV'] ?? '') ?: $this->text($it['SERV'] ?? '');   // the Type of Disposal (5-8) chosen when it was added; the item's own status stays Unserviceable in the property records
 
         return [
             'entry_id' => (int) $it['inv_id'], 'serv' => $serv, 'status' => self::STATUSES[$serv] ?? $serv, 'jev_prompt_type' => (string) ($it['DISP_PROMPT'] ?? '1') === '2' ? '2' : '1',
@@ -287,20 +269,14 @@ class AssetDisposalService
         try {
             $invId = (int) ($body['inv_id'] ?? 0);
             $raw   = null;
-            foreach (array_keys(self::STATUSES) as $serv) {
-                [$rows, $err] = $this->statusRows((string) $serv);
-                if ($err !== null) {
-                    return ['success' => false, 'message' => $err];
-                }
-                foreach ($rows as $r) {
-                    if ((int) ($r['inv_id'] ?? 0) === $invId) {
-                        $raw = $r;
-                        break 2;
-                    }
+            foreach ($this->pendingItems() as $r) {
+                if ((int) ($r['inv_id'] ?? 0) === $invId) {
+                    $raw = $r;
+                    break;
                 }
             }
             if (!$raw) {
-                return ['success' => false, 'message' => 'This item is not in the Pending Entries.', 'httpCode' => 409];
+                return ['success' => false, 'message' => 'This item is not in the property records (or it was added already).', 'httpCode' => 409];
             }
             foreach ($this->dispRows() as $d) {
                 if ((int) $d['item']['inv_id'] === $invId) {
@@ -319,7 +295,10 @@ class AssetDisposalService
                 return ['success' => false, 'message' => $err];
             }
             $disp = array_merge($disp, $this->worksheet($body, $prompt, (float) $disp['DISP_BOOK']));
-            $serv = (string) (int) $raw['SERV'];
+            $serv = (string) ($body['serv'] ?? '');   // the Type of Disposal chosen in the window (Disposed · Destroyed · Donation · Transfer)
+            if (!isset(self::STATUSES[$serv])) {
+                return ['success' => false, 'message' => 'Select the Type of Disposal.', 'httpCode' => 422];
+            }
             $json = fn(array $items) => $this->q(json_encode($items, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)) . '::jsonb';
             $by   = $userId > 0 ? $userId : 'NULL';
             $in   = $this->q((string) $invId);
@@ -331,7 +310,7 @@ class AssetDisposalService
             $rcPick  = null;
             $sel     = $this->text($body['rc_id'] ?? '');   // the center chosen by the user (allowed even when the PIS gave one)
             if ($sel === '' && !$rcMatch && !($have && $this->text($have['rc_id'] ?? '') !== '')) {
-                return ['success' => false, 'message' => 'Select the responsibility center: ' . ($rcCode !== '' ? "the PIS code {$rcCode} matches none" : 'the PIS has none for this item') . '.', 'httpCode' => 422];
+                return ['success' => false, 'message' => 'Select the responsibility center: ' . ($rcCode !== '' ? "the code {$rcCode} of the item matches none" : 'the item has none') . '.', 'httpCode' => 422];
             }
             if ($sel !== '') {
                 $rcPick = App\ExecuteRow('SELECT rc_id, rc_code FROM fims.responsibility_code WHERE rc_id = ' . $this->q($sel), 'DB');
@@ -348,30 +327,14 @@ class AssetDisposalService
             App\Execute('BEGIN', 'DB');
             try {
                 $row = App\ExecuteRow('SELECT p.property_record_id, p.line_transaction FROM fims.property_records p WHERE EXISTS (SELECT 1 FROM ' . self::ELEMENTS . " AS x(elem) WHERE x.elem ->> 'inv_id' = {$in}) FOR UPDATE", 'DB');
-                if ($row) {                                   // the item is already in the property records: its status changes, in place
+                if ($row) {                                   // the item is in the property records (its status was changed there): it takes its disposal details, in place
                     $items = $this->itemsOf($row['line_transaction']);
                     foreach ($items as $i => $it) {
                         if ((int) ($it['inv_id'] ?? 0) === $invId) {
-                            $items[$i] = array_merge($it, $edits, ['DISP_PREV_SERV' => $this->text($it['SERV'] ?? '')], $disp, ['SERV' => $serv]);
+                            $items[$i] = array_merge($it, $edits, $disp, ['DISP_SERV' => $serv]);   // its own status (Unserviceable) is not changed
                         }
                     }
                     App\Execute('UPDATE fims.property_records SET line_transaction = ' . $json($items) . $rcSet . ", updated_by = {$by}, updated_at = CURRENT_TIMESTAMP WHERE property_record_id = " . (int) $row['property_record_id'], 'DB');
-                } else {                                      // not there: it is added to the property records (the row of its PO, or its own) with the status 5-8
-                    $item = [];
-                    foreach (self::ITEM_KEYS as $k) {
-                        $v = $raw[$k] ?? null;
-                        $item[$k] = in_array($k, ['inv_id', 'GLCODE_SUB'], true) ? ($v === null || $v === '' ? null : (int) $v) : ($k === 'COST' ? (float) ($v ?? 0) : $this->text($v));
-                    }
-                    $item = array_merge($item, $edits, ['SERV' => $serv, 'DISP_NEW' => true], $disp);
-                    $po   = $this->text($raw['PO_NO'] ?? '');
-                    $po   = ($po === '' || strtoupper($po) === 'N/A') ? 'DISP-' . $invId : $po;
-                    $cur  = App\ExecuteRow('SELECT property_record_id, line_transaction FROM fims.property_records WHERE po_number = ' . $this->q($po) . ' FOR UPDATE', 'DB');
-                    if ($cur) {
-                        App\Execute('UPDATE fims.property_records SET line_transaction = ' . $json(array_merge($this->itemsOf($cur['line_transaction']), [$item])) . $rcAdd . ", updated_by = {$by}, updated_at = CURRENT_TIMESTAMP WHERE property_record_id = " . (int) $cur['property_record_id'], 'DB');
-                    } else {
-                        $rc = $rcPick ?: $rcMatch;
-                        App\Execute('INSERT INTO fims.property_records (po_number, rc_id, line_transaction, created_by) VALUES (' . $this->q($po) . ', ' . ($rc ? $this->q($rc['rc_id']) : 'NULL') . ', ' . $json([$item]) . ", {$by})", 'DB');
-                    }
                 }
                 App\Execute('COMMIT', 'DB');
             } catch (\Throwable $e) {
@@ -506,7 +469,6 @@ class AssetDisposalService
                 if (!empty($it['DISP_NEW'])) {
                     return null;
                 }
-                $it['SERV'] = $this->text($it['DISP_PREV_SERV'] ?? '');
                 foreach (array_keys($it) as $k) {
                     if (str_starts_with($k, 'DISP_')) {
                         unset($it[$k]);
@@ -799,69 +761,35 @@ class AssetDisposalService
         }
     }
 
-    /** The PAR items of one PIS status, cached 5 minutes. Returns [rows[], error|null]. */
-    private function statusRows(string $serv): array
+    /**
+     * The items that can be ADDED to the Pending Entries: the UNSERVICEABLE items of fims.property_records (status 2, set in Property Records → Edit → Status; a Serviceable
+     * one is not offered) that are not added yet (no DISP_PROMPT). PAR items of the PPE accounts only. Each one is returned in the shape of the item (PROPNO, ITEMDESC, COST, DATEACQD, GL, RCCODE, …), with its
+     * row's responsibility center when the item has none.
+     */
+    private function pendingItems(): array
     {
-        $base  = rtrim((string) App\Env('PIS_API_BASE_URL', 'https://apigenerator.staging.nha.gov.ph/api'), '/');
-        $token = trim((string) App\Env('PIS_DONATION_TOKEN', ''));
-        if ($token === '') {
-            return [[], 'The access token of the Property Inventory System is not set (PIS_DONATION_TOKEN in .env).'];
-        }
-        $cache = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'fims_pis_serv' . $serv . '_' . md5($base . $token) . '.json';
-        if (is_file($cache) && time() - (int) @filemtime($cache) < 300) {
-            $hit = json_decode((string) @file_get_contents($cache), true);
-            if (is_array($hit)) {
-                return [$hit, null];
+        $out  = [];
+        $rows = App\ExecuteRows(
+            'SELECT p.property_record_id, p.po_number, rc.rc_code AS row_rc, e.elem FROM fims.property_records p LEFT JOIN fims.responsibility_code rc ON rc.rc_id = p.rc_id CROSS JOIN LATERAL ' . self::ELEMENTS
+            . " AS e(elem) WHERE e.elem ->> 'SERV' = '2' AND e.elem ->> 'DISP_PROMPT' IS NULL ORDER BY p.property_record_id, e.elem ->> 'inv_id'",
+            'DB'
+        ) ?: [];
+        foreach ($rows as $r) {
+            $it = json_decode((string) $r['elem'], true);
+            if (!is_array($it) || (int) ($it['inv_id'] ?? 0) <= 0) {
+                continue;
             }
-        }
-        $all = [];
-        for ($page = 1; $page <= self::MAX_PAGES; $page++) {
-            [$json, $err] = $this->request($base, $token, ['SERV' => $serv, 'page' => $page, 'pageSize' => 1000]);
-            if ($err !== null) {
-                return [[], $err];
+            $type = trim((string) ($it['TYPENO'] ?? ''));
+            if (($type !== '' && $type !== self::PROPERTY_TYPENO) || !str_starts_with(trim((string) ($it['GL'] ?? '')), self::PPE_GL_PREFIX)) {
+                continue;
             }
-            $data  = is_array($json['data'] ?? null) ? $json['data'] : [];
-            $total = (int) ($json['pagination']['total'] ?? count($data));
-            $all   = array_merge($all, $data);
-            if (!$data || count($all) >= $total) {
-                break;
+            if (trim((string) ($it['RCCODE'] ?? '')) === '') {
+                $it['RCCODE'] = (string) ($r['row_rc'] ?? '');
             }
-        }
-        $rows = array_values(array_filter($all, fn($r) => trim((string) ($r['TYPENO'] ?? '')) === self::PROPERTY_TYPENO && trim((string) ($r['SERV'] ?? '')) === $serv && str_starts_with(trim((string) ($r['GL'] ?? '')), self::PPE_GL_PREFIX)));
-        @file_put_contents($cache, json_encode($rows, JSON_UNESCAPED_UNICODE));
-
-        return [$rows, null];
-    }
-
-    /** One PIS request. Returns [json|null, error|null]. */
-    private function request(string $base, string $token, array $query): array
-    {
-        $ch = curl_init($base . '/inventory_by_status?' . http_build_query($query));
-        curl_setopt_array($ch, [
-            CURLOPT_RETURNTRANSFER => true,
-            CURLOPT_TIMEOUT        => 40,
-            CURLOPT_CONNECTTIMEOUT => 10,
-            CURLOPT_HTTPHEADER     => ['Accept: application/json', 'Authorization: Bearer ' . $token],
-        ]);
-        $body = curl_exec($ch);
-        $http = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
-        $err  = curl_error($ch);
-        curl_close($ch);
-        if ($body === false) {
-            return [null, 'The Property Inventory System could not be reached' . ($err !== '' ? " ({$err})" : '') . '.'];
-        }
-        $json = json_decode((string) $body, true);
-        if (!is_array($json)) {
-            return [null, "The Property Inventory System returned an unreadable response (HTTP {$http})."];
-        }
-        if ($http === 401 || $http === 403) {
-            return [null, 'The Property Inventory System refused the access token. Check PIS_DONATION_TOKEN in .env.'];
-        }
-        if (empty($json['success'])) {
-            return [null, (string) ($json['message'] ?? "The Property Inventory System returned an error (HTTP {$http}).")];
+            $out[] = $it;
         }
 
-        return [$json, null];
+        return $out;
     }
 
     private function monthsSince(string $date): int
