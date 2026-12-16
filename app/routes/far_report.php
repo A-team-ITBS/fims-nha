@@ -19,8 +19,8 @@ use PHPMaker2024\FIMS\Service\GlobalService;
 $FarReportService = new FarReportService();
 
 $farReports = [
-    'far1'  => ['fetchFar1', ['fiscal_year']],
-    'far1a' => ['fetchFar1a', ['fiscal_year']],
+    'far1'  => ['fetchFar1', ['fiscal_year', 'quarter']],
+    'far1a' => ['fetchFar1a', ['fiscal_year', 'quarter']],
     'far3'  => ['fetchFar3', ['as_of']],
     'far4'  => ['fetchFar4', ['fiscal_year', 'month']],
     'far5'  => ['fetchFar5', ['fiscal_year', 'quarter']],

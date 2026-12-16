@@ -399,24 +399,22 @@ function far_downloadFile() {
 
 /* ── The sheet (shared by the Excel file and its preview) ───────────────────────────────────── */
 const FAR_KIND = {   // the GAD FAR export's looks: purple title, coloured group heading, purple total
-    org:   { b: 1, sz: 12, color: '4A148C', h: 'center' },
-    title: { b: 1, sz: 14, color: '4A148C', h: 'center' },
-    sub:   { i: 1, sz: 10, color: '6B7280', h: 'center' },
-    meta:  { sz: 10, color: '333333', h: 'left' },
+    org:   { b: 1, sz: 12, h: 'center' },
+    title: { b: 1, sz: 14, h: 'center' },
+    sub:   { i: 1, sz: 10, h: 'center' },
+    meta:  { sz: 10, h: 'left' },
     blank: {},
-    head:  { b: 1, sz: 10, color: '1A237E', fill: 'E8EAF6', h: 'center', box: 1, wrap: 1 },
+    head:  { b: 1, sz: 10, h: 'center', box: 1, wrap: 1 },
     item:  { sz: 10, box: 1, wrap: 1 },
-    total: { b: 1, sz: 11, color: 'FFFFFF', fill: '4A148C', box: 1 },
-    sumh:  { b: 1, sz: 10, color: '1A237E', fill: 'E8EAF6', h: 'center', box: 1 },
+    total: { b: 1, sz: 11, box: 1 },
+    sumh:  { b: 1, sz: 10, h: 'center', box: 1 },
     sumv:  { b: 1, sz: 10, box: 1, h: 'right' },
     sig:   { b: 1, sz: 10, h: 'left' },
     sigl:  { sz: 10, h: 'left' },
 };
 const FAR_ROW_H = { org: 18, title: 22, head: 30, item: 28, total: 20, sig: 22 };
 /* column → heading colours: Current Year Budget (PS … Total) orange · the payables lavender · Total / Grand Total red */
-const FAR_HEAD_FILL = c => c >= 1 && c <= 5 ? { fill: 'FFF3E0', color: 'E65100' } : c === 6 || c === 7 ? { fill: 'E8EAF6', color: '283593' }
-    : c === 8 || c === 9 ? { fill: 'FFEBEE', color: 'C62828' } : null;
-/* Look of one cell: { b, i, sz, color, fill, h, box, wrap } from its row kind + column. */
+/* Look of one cell: { b, i, sz, h, box, wrap } from its row kind + column. */
 function far_cellStyle(kind, c) {
     const st = { ...(FAR_KIND[kind] || {}) };
     if (kind === 'item' || kind === 'total') st.h = c === 0 ? 'left' : (c === 10 ? 'left' : 'right');
@@ -445,7 +443,6 @@ function far_sheet() {
     const h1 = add('head', ['PARTICULARS', 'CURRENT YEAR BUDGET', '', '', '', '', "PRIOR YEAR'S BUDGET", '', 'TOTAL', 'GRAND TOTAL', 'REMARKS']);
     const h2 = add('head', ['', 'PS', 'MOOE', 'Fin. Exp', 'CO', 'TOTAL', "PRIOR YEAR'S ACCOUNTS PAYABLE", "CURRENT YEAR'S ACCOUNTS PAYABLE", '', '', '']);
     [[h1, 0, h2, 0], [h1, 1, h1, 5], [h1, 6, h1, 7], [h1, 8, h2, 8], [h1, 9, h2, 9], [h1, 10, h2, 10]].forEach(m => merges.push(m));
-    [h1, h2].forEach(r => { for (let c = 0; c < N; c++) { const f = FAR_HEAD_FILL(c); if (f) over[r + ',' + c] = f; } });
 
     rows.forEach(r => add('item', [far_rowName(r) + (far_rowSub(r) ? '\n' + far_rowSub(r) : ''), ...amounts(r), '']));
     add('total', ['TOTAL', ...amounts(t), '']);
@@ -490,8 +487,7 @@ function far_buildWorkbook() {
         vals.forEach((v, c) => {
             const st = { ...far_cellStyle(kind, c), ...(S.over[r + ',' + c] || {}) };
             const cell = row.getCell(c + 1);
-            cell.font = { name: 'Calibri', size: st.sz || 10, bold: !!st.b, italic: !!st.i, ...(st.color ? { color: { argb: 'FF' + st.color } } : {}) };
-            if (st.fill) cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF' + st.fill } };
+            cell.font = { name: 'Calibri', size: st.sz || 10, bold: !!st.b, italic: !!st.i, color: { argb: 'FF000000' } };
             cell.alignment = { horizontal: st.h, vertical: kind === 'item' ? 'top' : 'middle', wrapText: !!st.wrap };
             if (st.box) cell.border = { top: thin, bottom: thin, left: thin, right: thin };
             if (typeof v === 'number') cell.numFmt = NUM;
@@ -516,7 +512,7 @@ function far_excelPreviewHtml() {
         for (let r = r1; r <= r2; r++) for (let c = c1; c <= c2; c++) if (r !== r1 || c !== c1) covered.add(r + ',' + c);
     });
     const css = (st, kind) => [
-        st.fill && 'background:#' + st.fill, st.color && 'color:#' + st.color, st.b && 'font-weight:700', st.i && 'font-style:italic',
+        'color:#000', st.b && 'font-weight:700', st.i && 'font-style:italic',
         st.sz && 'font-size:' + st.sz + 'pt', st.h && 'text-align:' + st.h, st.box && 'border:1px solid #BFC7DB',
         kind === 'item' ? 'vertical-align:top' : (st.h === 'center' && 'vertical-align:middle'),
         kind === 'head' && 'height:26px', kind === 'title' && 'height:26px',

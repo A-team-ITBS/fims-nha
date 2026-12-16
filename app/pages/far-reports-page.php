@@ -118,7 +118,7 @@ $_far_start = $_far_single ? $far_initial_tab : 'far1';
     <div class="nha-tabs no-print" id="far-tabs">
         <button type="button" class="nha-tab" data-far="far1">FAR 1 · Budget Status</button>
         <button type="button" class="nha-tab" data-far="far1a">FAR 1-A · By Expense Type</button>
-        <button type="button" class="nha-tab" data-far="far3">FAR 3 · Unpaid Obligations</button>
+        <button type="button" class="nha-tab" data-far="far3">FAR 3 · AGING OF DUE AND DEMANDABLE OBLIGATIONS</button>
         <button type="button" class="nha-tab" data-far="far4">FAR 4 · Monthly Disbursements</button>
         <button type="button" class="nha-tab" data-far="far5">FAR 5 · Quarterly Receipts</button>
     </div>
