@@ -38,7 +38,7 @@ $app->get('/petty-cash-vouchers/replenishment-summary', function ($request, $res
         $p = $request->getQueryParams();
         // ?pcv_ids=1,2,3 — the PCVs picked for this replenishment (absent = all liquidated ones in the period; present but empty = none).
         $ids = array_key_exists('pcv_ids', $p) ? array_filter(array_map('intval', explode(',', (string) $p['pcv_ids']))) : null;
-        $result = $PettyCashVoucherService->replenishmentSummary((int) ($p['petty_cash_fund_id'] ?? 0), (string) ($p['from'] ?? ''), (string) ($p['to'] ?? ''), $ids);
+        $result = $PettyCashVoucherService->replenishmentSummary((int) ($p['petty_cash_fund_id'] ?? 0), (string) ($p['from'] ?? ''), (string) ($p['to'] ?? ''), $ids, (int) ($p['except'] ?? 0));
 
         return $response->withJson($result, $result['success'] ? 200 : 400);
     } catch (\Exception $e) {
@@ -88,7 +88,32 @@ $pcvRepRoute($app, 'post', '/petty-cash-vouchers/replenishments', static functio
 $pcvRepRoute($app, 'patch', '/petty-cash-vouchers/replenishments/{id}/cancel', static function ($request, $args, $userId) use ($PettyCashVoucherService) {
     return $PettyCashVoucherService->cancelReplenishment((int) $args['id'], $userId);
 });
+// Custodian: edit a Draft (its period / PCVs) — body: { from, to, pcv_ids }
+$pcvRepRoute($app, 'patch', '/petty-cash-vouchers/replenishments/{id}', static function ($request, $args, $userId) use ($PettyCashVoucherService) {
+    $b = $request->getParsedBody() ?: [];
+
+    return $PettyCashVoucherService->updateReplenishment((int) $args['id'], (string) ($b['from'] ?? ''), (string) ($b['to'] ?? ''), is_array($b['pcv_ids'] ?? null) ? $b['pcv_ids'] : [], $userId);
+});
+// Custodian: submit the Draft to Accounting (it can't be cancelled after this).
+$pcvRepRoute($app, 'patch', '/petty-cash-vouchers/replenishments/{id}/submit', static function ($request, $args, $userId) use ($PettyCashVoucherService) {
+    return $PettyCashVoucherService->submitReplenishmentToAccounting((int) $args['id'], $userId);
+});
+// Accounting: approve the review (all checks ticked) / return the WHOLE record — body: { remarks }
+$pcvRepRoute($app, 'patch', '/petty-cash-vouchers/replenishments/{id}/approve', static function ($request, $args, $userId) use ($PettyCashVoucherService) {
+    return $PettyCashVoucherService->approveReplenishment((int) $args['id'], $userId);
+});
+$pcvRepRoute($app, 'patch', '/petty-cash-vouchers/replenishments/{id}/return', static function ($request, $args, $userId) use ($PettyCashVoucherService) {
+    $b = $request->getParsedBody() ?: [];
+
+    return $PettyCashVoucherService->returnReplenishment((int) $args['id'], (string) ($b['remarks'] ?? ''), $userId);
+});
 // Accounting review. Return one PCV for compliance — body: { petty_cash_voucher_id, remarks, checks: {docs, purpose, no_claim, no_dup} }
+// Step 13b — the custodian confirms the replenished money was received (DV Released) — body: { remarks? }
+$pcvRepRoute($app, 'patch', '/petty-cash-vouchers/replenishments/{id}/receive', static function ($request, $args, $userId) use ($PettyCashVoucherService) {
+    $b = $request->getParsedBody() ?: [];
+
+    return $PettyCashVoucherService->confirmReplenishmentReceipt((int) $args['id'], (string) ($b['remarks'] ?? ''), $userId);
+});
 // One of the four checks ticked / unticked — body: { petty_cash_voucher_id, check: docs|purpose|no_claim|no_dup, value }
 $pcvRepRoute($app, 'patch', '/petty-cash-vouchers/replenishments/{id}/check', static function ($request, $args) use ($PettyCashVoucherService) {
     $b = $request->getParsedBody() ?: [];
