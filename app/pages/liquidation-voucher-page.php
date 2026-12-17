@@ -103,8 +103,11 @@ let lv_page = 1;
 let lv_searchTimer = null;
 const $lv = id => document.getElementById(id);
 
+// `path` carries NO leading "/" (the "/" is joined here, outside any quoted literal): on a sub-folder deployment _shared/subfolder-prefix.php
+// prefixes every bare-quoted "/word" in the page's JS, and LV_BASE already carries that prefix — a "/liquidation-vouchers/…" literal became
+// https://host/fims-nha/api/fims-nha/liquidation-vouchers/… (401). Same convention as print-preview-readone.php.
 async function lv_api(path, opts = {}) {
-    const res = await fetch(LV_BASE + path, { credentials: 'same-origin', ...opts });
+    const res = await fetch(LV_BASE + '/' + path, { credentials: 'same-origin', ...opts });
     let json = null;
     try { json = await res.json(); } catch (_) { /* empty or non-JSON body */ }
     if (!res.ok || !json?.success) throw new Error(json?.message || `Request failed (HTTP ${res.status}).`);
@@ -136,7 +139,7 @@ async function lv_load() {
     $lv('lv-error').style.display = 'none';
     try {
         const params = new URLSearchParams({ page: lv_page, limit: LV_PAGE_SIZE, source_type: $lv('lv-filter-type').value, search: $lv('lv-filter-search').value.trim() });
-        const json = await lv_api('/liquidation-vouchers/list?' + params);
+        const json = await lv_api('liquidation-vouchers/list?' + params);
         lv_renderTable(json.data ?? []);
         lv_renderPagination(json.pagination ?? {});
     } catch (e) {
@@ -190,7 +193,7 @@ async function lv_boot() {
     if (LV_PCV > 0) {
         history.replaceState(null, '', location.pathname); // a refresh must not reopen it
         try {
-            const j = await lv_api('/liquidation-vouchers/by-source?type=PCV&id=' + LV_PCV);
+            const j = await lv_api('liquidation-vouchers/by-source?type=PCV&id=' + LV_PCV);
             lvr_open(j.data.liquidation_voucher_id);
         } catch (_) { lvf_open({ source_type: 'PCV', source_id: LV_PCV }); }
     }

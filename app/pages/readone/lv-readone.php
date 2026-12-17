@@ -50,7 +50,7 @@ async function lvr_open(id) {
     body.innerHTML = '<div class="nha-loader"><div class="nha-spinner-sm"></div> Loading…</div>';
     document.getElementById('lvr-overlay').classList.add('open'); document.body.style.overflow = 'hidden';
     try {
-        const d = (await lv_api('/liquidation-vouchers/read/' + encodeURIComponent(id))).data;
+        const d = (await lv_api('liquidation-vouchers/read/' + encodeURIComponent(id))).data;
         document.getElementById('lvr-title').textContent = d.lv_number || 'Liquidation Voucher';
         const kv = (k, v) => `<div><div class="lvr-k">${k}</div><div class="lvr-v">${v || '—'}</div></div>`;
         const extra = Number(d.additional_reimbursement) > 0;

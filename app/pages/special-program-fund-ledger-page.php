@@ -177,7 +177,7 @@ async function spf_req(path, params = {}) {
     const headers = { Accept: 'application/json' };
     const t = window.ew && window.ew.API_JWT_TOKEN;
     if (t) headers['X-Authorization'] = 'Bearer ' + t;
-    const res = await fetch(SPF_API + path + (qs ? '?' + qs : ''), { credentials: 'same-origin', headers });
+    const res = await fetch(SPF_API + '/' + path + (qs ? '?' + qs : ''), { credentials: 'same-origin', headers });
     const json = await res.json().catch(() => ({}));
     if (!res.ok || json.success === false) throw new Error(json.message || 'HTTP ' + res.status);
     return json;
@@ -192,7 +192,7 @@ const spf_filters = () => ({
 // ── filters ──
 async function spf_loadFilters() {
     try {
-        const d = (await spf_req('/special-program-fund-ledger/filters')).data;
+        const d = (await spf_req('special-program-fund-ledger/filters')).data;
         $spf('spf-f-fy').insertAdjacentHTML('beforeend', d.fiscal_years.map(y => `<option value="${y}">${y}</option>`).join(''));
         if (d.fiscal_years.length) $spf('spf-f-fy').value = String(d.fiscal_years[0]);   // the latest year
         $spf('spf-f-prog').insertAdjacentHTML('beforeend', d.programs.map(p => `<option value="${spf_esc(p.code)}">${spf_esc(p.code)} ${spf_esc(p.name)}</option>`).join(''));
@@ -208,7 +208,7 @@ async function spf_load() {
     $spf('spf-body').innerHTML = '<tr><td colspan="11"><div class="nha-loader"><span class="nha-spinner-sm"></span> Loading…</div></td></tr>';
     $spf('spf-foot').innerHTML = '';
     try {
-        const r = await spf_req('/special-program-fund-ledger/ledger', spf_filters());
+        const r = await spf_req('special-program-fund-ledger/ledger', spf_filters());
         if (seq !== spf.seq) return;
         spf.res = r;
         spf.rows = r.data || [];
