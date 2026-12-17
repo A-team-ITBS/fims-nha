@@ -365,7 +365,7 @@ class DvPrintService
         $payNet  = $netSent > 0 ? $netSent
             : ($deductions ? round($gross - array_sum(array_map(static fn ($d) => $d['add'] ? -$d['amount'] : $d['amount'], $deductions)), 2) : $amount);
         $fields['AMOUNT']       = $payNet > 0 ? $fmt($payNet) : '';
-        $fields['AMOUNT_OBLIG'] = $payNet > 0 ? $fmt($payNet) : '';
+        $fields['AMOUNT_OBLIG'] = $payNet > 0 && !$hideFmd ? $fmt($payNet) : '';   // hide_fmd: Box B's "in the amount of" stays blank
         $fields['AMOUNT_NET']   = $payNet > 0 ? $fmt($payNet) : '';
         $fields['AMOUNT_WORDS'] = $payNet > 0 ? $this->amountInWords($payNet) : '';
 

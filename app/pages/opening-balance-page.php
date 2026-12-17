@@ -108,7 +108,7 @@ $_ob_api = preg_match('~/api$~', $_ob_api) ? $_ob_api : $_ob_api . '/api';
 
     <!-- INFO BANNER -->
     <div id="ob-info" class="ob-info-box no-print show">
-        ℹ️ Enter debit or credit opening amounts for each account. Totals must balance. Click "Post Opening Balance" to save as this fiscal year's starting figures — shown directly on the Trial Balance, and recorded as an Opening Balance Journal Entry Voucher (JEV) you can view and print. This is permanent once submitted: it cannot be edited, reversed, or cleared afterward.
+        ℹ️ Enter debit or credit opening amounts for each account. Totals must balance. Click "Submit for Approval" to create the Opening Balance Journal Entry Voucher (JEV) and send it into Accounting's JEV review chain. Only once that JEV is approved and posted are the figures recorded as this fiscal year's starting figures — shown directly on the Trial Balance. This is permanent once posted: it cannot be edited, reversed, or cleared afterward.
     </div>
 
     <!-- SUCCESS BANNER — inline, not a JS alert() popup, which browsers can silently suppress -->
@@ -121,6 +121,18 @@ $_ob_api = preg_match('~/api$~', $_ob_api) ? $_ob_api : $_ob_api . '/api';
         <strong>Locked:</strong> Opening balance for this fiscal year has already been submitted. <span id="ob-locked-jev"></span> It is permanent and cannot be edited, reversed, or cleared.
     </div>
 
+    <!-- PICK-A-BOOK PROMPT — the entry table only loads once a specific book is chosen -->
+    <div id="ob-pick-book" class="ob-info-box show" style="margin-top: 0;">
+        ℹ️ Select a Book above to load its Opening Balance entry form.
+    </div>
+
+    <!-- PENDING APPROVAL BANNER — the approve/reject/advance actions themselves live on the
+         Journal Entry Voucher page, which already drives every standalone JEV's review chain. -->
+    <div id="ob-pending-banner" class="ob-locked no-print" style="display:none; background: var(--afims-warning-soft, #FEF8D9); border-left-color: var(--afims-warning, #D97706); color: var(--afims-warning-text, #7E6908);">
+        <strong>Pending Approval:</strong> Submitted by <span id="ob-pending-preparer"></span> on <span id="ob-pending-date"></span> — total <span id="ob-pending-total"></span>.
+        Journal Entry Voucher <span id="ob-pending-jev"></span> is currently at <span id="ob-pending-status"></span>. It will be recorded here once that JEV is approved and posted.
+    </div>
+
     <!-- FILTERS -->
     <div class="nha-filters no-print">
         <div class="nha-filter-row">
@@ -129,9 +141,9 @@ $_ob_api = preg_match('~/api$~', $_ob_api) ? $_ob_api : $_ob_api . '/api';
                 <select id="ob-filter-fy" class="nha-filter-select"></select>
             </div>
             <div class="nha-filter-group">
-                <label class="nha-filter-label" for="ob-filter-book">Book</label>
+                <label class="nha-filter-label" for="ob-filter-book">Book <span style="color: var(--afims-danger, #DC3545);">*</span></label>
                 <select id="ob-filter-book" class="nha-filter-select">
-                    <option value="">All Books</option>
+                    <option value="">— Select a book —</option>
                 </select>
             </div>
             <div class="nha-filter-group" style="align-self: flex-end;">
@@ -183,7 +195,7 @@ $_ob_api = preg_match('~/api$~', $_ob_api) ? $_ob_api : $_ob_api . '/api';
         </div>
 
         <div class="ob-buttons no-print">
-            <button type="button" id="ob-post-btn" class="ob-btn-primary" disabled>Post Opening Balance →</button>
+            <button type="button" id="ob-post-btn" class="ob-btn-primary" disabled>Submit for Approval →</button>
             <button type="button" id="ob-cancel-btn" class="ob-btn-secondary">Cancel</button>
         </div>
     </div>
@@ -197,6 +209,7 @@ $_ob_api = preg_match('~/api$~', $_ob_api) ? $_ob_api : $_ob_api . '/api';
     // State
     let accounts = [];
     let isLocked = false;
+    let pendingJev = null;
     const API_URL = '<?= $_ob_api ?>';
     const JWT_TOKEN = window.ew?.API_JWT_TOKEN || '';
 
@@ -215,6 +228,9 @@ $_ob_api = preg_match('~/api$~', $_ob_api) ? $_ob_api : $_ob_api . '/api';
     const $totalDebit = document.getElementById('ob-total-debit');
     const $totalCredit = document.getElementById('ob-total-credit');
     const $difference = document.getElementById('ob-difference');
+    const $statusBar = document.getElementById('ob-status-bar');
+    const $pickBook = document.getElementById('ob-pick-book');
+    const $pendingBanner = document.getElementById('ob-pending-banner');
 
     // Fetch fiscal years for dropdown
     async function loadFiscalYears() {
@@ -260,19 +276,32 @@ $_ob_api = preg_match('~/api$~', $_ob_api) ? $_ob_api : $_ob_api . '/api';
         }
     }
 
-    // Fetch form data
+    // Fetch form data — a Book must be selected before the entry table loads.
     async function loadForm() {
-        $loading.style.display = 'block';
-        $form.style.display = 'none';
         $error.classList.remove('show');
         document.getElementById('ob-success').classList.remove('show');
         document.getElementById('ob-locked-banner').style.display = 'none';
+        $pendingBanner.style.display = 'none';
+        pendingJev = null;
         $postBtn.disabled = false;
 
+        const fy = $fy.value;
+        const bid = $bid.value || null;
+
+        if (!bid) {
+            $pickBook.classList.add('show');
+            $loading.style.display = 'none';
+            $form.style.display = 'none';
+            $statusBar.style.display = 'none';
+            return;
+        }
+        $pickBook.classList.remove('show');
+        $statusBar.style.display = '';
+        $loading.style.display = 'block';
+        $form.style.display = 'none';
+
         try {
-            const fy = $fy.value;
-            const bid = $bid.value || null;
-            const url = `${API_URL}/opening_balance?fiscal_yr=${fy}${bid ? '&book_id=' + bid : ''}`;
+            const url = `${API_URL}/opening_balance?fiscal_yr=${fy}&book_id=${bid}`;
 
             const resp = await fetch(url, {
                 headers: { 'X-Authorization': `Bearer ${JWT_TOKEN}` }
@@ -286,12 +315,16 @@ $_ob_api = preg_match('~/api$~', $_ob_api) ? $_ob_api : $_ob_api . '/api';
 
             accounts = data.data.accounts || [];
             isLocked = data.data.is_locked || false;
+            pendingJev = data.data.pending_jev || null;
 
             document.getElementById('ob-fy').textContent = fy;
 
             if (isLocked) {
                 document.getElementById('ob-locked-banner').style.display = 'block';
                 renderJevLinks(data.data.opening_jevs || [], data.data.legacy_jev);
+                $postBtn.disabled = true;
+            } else if (pendingJev) {
+                renderPendingJev();
                 $postBtn.disabled = true;
             }
 
@@ -302,6 +335,20 @@ $_ob_api = preg_match('~/api$~', $_ob_api) ? $_ob_api : $_ob_api . '/api';
             console.error('Load form error:', e);
             showError('Failed to load form data.');
         }
+    }
+
+    // Shows the Pending Approval banner for the OPENING JEV currently riding the standalone JEV
+    // review chain for this fiscal_yr/book — a link to the Journal Entry Voucher page, where the
+    // approve/reject/advance actions themselves live.
+    function renderPendingJev() {
+        if (!pendingJev) return;
+        $pendingBanner.style.display = 'block';
+        document.getElementById('ob-pending-preparer').textContent = pendingJev.prepared_by_name || ('User #' + pendingJev.prepared_by);
+        document.getElementById('ob-pending-date').textContent = pendingJev.prepared_at ? new Date(pendingJev.prepared_at).toLocaleString() : '';
+        document.getElementById('ob-pending-total').textContent = fmt(pendingJev.total_debit);
+        document.getElementById('ob-pending-status').textContent = pendingJev.status.replace(/_/g, ' ');
+        const $jevSlot = document.getElementById('ob-pending-jev');
+        $jevSlot.replaceChildren(jevLink({ jev_id: pendingJev.jev_id, jev_no: pendingJev.jev_no, status: pendingJev.status }));
     }
 
     // The locked banner names the Opening Balance JEV(s), each a link to the Journal Entry Voucher page.
@@ -358,8 +405,8 @@ $_ob_api = preg_match('~/api$~', $_ob_api) ? $_ob_api : $_ob_api . '/api';
                 accRow.innerHTML = `
                     <td style="padding-left:30px;">└─ ${acc.account_code}</td>
                     <td>${acc.account_title}</td>
-                    <td class="ob-amount"><input type="text" inputmode="decimal" autocomplete="off" class="ob-amt-input" value="${fmt(acc.debit)}" data-account-code="${acc.account_code}" data-group-code="${groupCode}" data-type="debit" ${isLocked ? 'disabled' : ''} /></td>
-                    <td class="ob-amount"><input type="text" inputmode="decimal" autocomplete="off" class="ob-amt-input" value="${fmt(acc.credit)}" data-account-code="${acc.account_code}" data-group-code="${groupCode}" data-type="credit" ${isLocked ? 'disabled' : ''} /></td>
+                    <td class="ob-amount"><input type="text" inputmode="decimal" autocomplete="off" class="ob-amt-input" value="${fmt(acc.debit)}" data-account-code="${acc.account_code}" data-group-code="${groupCode}" data-type="debit" ${(isLocked || pendingJev) ? 'disabled' : ''} /></td>
+                    <td class="ob-amount"><input type="text" inputmode="decimal" autocomplete="off" class="ob-amt-input" value="${fmt(acc.credit)}" data-account-code="${acc.account_code}" data-group-code="${groupCode}" data-type="credit" ${(isLocked || pendingJev) ? 'disabled' : ''} /></td>
                 `;
                 $tbody.appendChild(accRow);
             });
@@ -425,7 +472,7 @@ $_ob_api = preg_match('~/api$~', $_ob_api) ? $_ob_api : $_ob_api . '/api';
         if (diff < 0.01) {
             $diff.textContent = '0.00 ✓';
             $diff.className = 'ob-status-value balanced';
-            $postBtn.disabled = isLocked || totalDebit === 0;
+            $postBtn.disabled = isLocked || !!pendingJev || totalDebit === 0;
         } else {
             $diff.textContent = fmt(diff) + ' ✗';
             $diff.className = 'ob-status-value unbalanced';
@@ -487,14 +534,14 @@ $_ob_api = preg_match('~/api$~', $_ob_api) ? $_ob_api : $_ob_api . '/api';
             const data = await resp.json();
 
             if (data.success) {
-                await loadForm();  // Reload to show saved state
-                showSuccess(`Opening balance saved successfully! ${data.data.lines_saved} account(s) set for fiscal year ${data.data.fiscal_yr}, recorded in JEV ${data.data.jev_no}.`);
+                await loadForm();  // Reload to show the pending-approval state
+                showSuccess(`Submitted for approval as JEV ${data.data.jev_no} — ${data.data.lines_submitted} account(s) for fiscal year ${data.data.fiscal_yr}. It will be recorded once that JEV is approved and posted.`);
             } else {
-                showError(data.message || (data.errors?.join(', ') || 'Failed to post.'));
+                showError(data.message || (data.errors?.join(', ') || 'Failed to submit.'));
             }
         } catch (e) {
-            console.error('Post error:', e);
-            showError('Failed to post opening balance.');
+            console.error('Submit error:', e);
+            showError('Failed to submit opening balance.');
         }
     }
 

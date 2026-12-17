@@ -1365,7 +1365,10 @@ async function fr_view(id) {
             const ofTotal = onSaro ? fr_sum(kids) : (parseFloat(d.amount) || 0);   // what was to be received: the record's own amount (the NCA's, the funding agreement's), or all of the SARO's NCA releases
             const ofWhat = onSaro ? 'the NCA releases' : type === 'NCA' ? 'the NCA amount' : 'the funding amount';
             const left = Math.round((ofTotal - gotTotal) * 100) / 100;
-            const cols = onSaro ? 6 : 5;
+            const cols = onSaro ? 7 : 6;
+            // the GL account and the sub-ledger Treasury picked for the receipt (code, the title on hover)
+            const ledgerLine = (tag, code, title) => code ? `<div title="${fr_esc(title || '')}"><span class="nha-vd-muted">${tag}</span> <span class="nha-mono">${fr_esc(code)}</span></div>` : '';
+            const ledgerCell = r => (ledgerLine('GL', r.gl_account_code, r.gl_account_title) + ledgerLine('SL', r.sl_account_code, r.sl_account_title)) || fr_dash;
             const docLinks = r => (r.documents || []).map(f => {
                 const url = f.view_url || (/^https?:\/\//i.test(f.link || '') ? f.link : '');
                 const name = fr_esc(f.document_name || 'Document');
@@ -1373,11 +1376,12 @@ async function fr_view(id) {
             }).join('') || fr_dash;
             html += fr_vsec(`Actual Fund Receipts (${rc.length})`, rc.length
                 ? `<div class="nha-vd-tbl-wrap"><table class="nha-vd-tbl">
-                    <thead><tr><th>Receipt Date</th>${onSaro ? '<th>NCA</th>' : ''}<th>Bank Credit Reference No.</th><th class="r">Amount Received</th><th>Status</th><th>Supporting Documents</th></tr></thead>
+                    <thead><tr><th>Receipt Date</th>${onSaro ? '<th>NCA</th>' : ''}<th>Bank Credit Reference No.</th><th>GL / Sub-Ledger</th><th class="r">Amount Received</th><th>Status</th><th>Supporting Documents</th></tr></thead>
                     <tbody>${rc.map(r => `<tr>
                         <td style="white-space:nowrap;">${fr_esc(fr_fmtDate(r.receipt_date))}</td>
                         ${onSaro ? `<td><a href="#" class="nha-tbl-link nha-mono" onclick="event.preventDefault();fr_view(${Number(r.nca_id)})">${fr_esc(r.nca_reference_id || '#' + r.nca_id)}</a></td>` : ''}
                         <td class="nha-mono">${r.bank_credit_reference_no ? fr_esc(r.bank_credit_reference_no) : fr_dash}</td>
+                        <td>${ledgerCell(r)}</td>
                         <td class="r">${fr_esc(fr_pesoFull(r.amount_received))}</td>
                         <td><span class="nha-bdg ${RC_BDG[r.status] || 'nha-bdg-gray'} nha-bdg-xs" title="The status after this receipt">${fr_esc(r.status_label || r.status || '')}</span></td>
                         <td>${docLinks(r)}</td>
