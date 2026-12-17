@@ -182,35 +182,49 @@ class GeneralLedgerService
 
         $uid = $userId > 0 ? (string) $userId : 'NULL';
 
-        foreach ($lines as $line) {
-            // Post-once guard: a line already in general_ledger (e.g. a retried call) is skipped,
-            // not re-inserted — jev_line_id is UNIQUE, so this WHERE NOT EXISTS is belt-and-braces
-            // against the same race the UNIQUE constraint itself already blocks.
-            App\Execute(
-                "INSERT INTO {$this->table}
-                    (jev_id, jev_line_id, account_code, sl_code, sl_detail_id, rc_id, project_code, fiscal_yr, book_id, source_module, doc_ref_no,
-                     debit, credit, reference_no, description, posted_by, posting_date)
-                 SELECT {$jevId}, " . (int) $line['jevl_id'] . ', '
-                    . $this->str($line['account_code']) . ', '
-                    . $this->strOrNull($line['sl_code']) . ', '
-                    . $this->intOrNull($line['sl_detail_id']) . ', '
-                    . $this->strOrNull($line['rc_id']) . ', '
-                    . $this->strOrNull($line['project_code'] ?? null) . ', '   // the project of an Infrastructure WIP / CIP / permanent-account line
-                    . $this->intOrNull($jev['fiscal_yr']) . ', '
-                    . $this->intOrNull($jev['book_id']) . ', '
-                    . $this->strOrNull($jev['source_module']) . ', '
-                    . $this->strOrNull($jev['doc_ref_no']) . ', '
-                    . (float) $line['debit'] . ', ' . (float) $line['credit'] . ', '
-                    . $this->str($jev['jev_no']) . ', '
-                    . $this->strOrNull($line['description']) . ', ' . $uid . ', '
-                    // The ledger entry belongs on the JEV's own date (e.g. a collection dated 11/18 posted on
-                    // 11/28 still reads 11/18), not the day it happened to be posted — the column's
-                    // CURRENT_DATE default was dating every posting "today". Falls back to it only if the
-                    // JEV has no date.
-                    . ($jev['jev_date'] ? $this->str($jev['jev_date']) . '::date' : 'CURRENT_DATE') . "
-                 WHERE NOT EXISTS (SELECT 1 FROM {$this->table} WHERE jev_line_id = " . (int) $line['jevl_id'] . ' AND reversed_gl_id IS NULL)',
-                'DB'
+        // A MANUAL Opening Balance submission's JEV, now reaching POSTED at the end of the
+        // standalone JEV review chain. Record-only (see OpeningBalanceService's own docblock): its
+        // figures reach the reports through fims.opening_balances, never fims.general_ledger — a GL
+        // posting on top would count them twice. recordOpeningBalancesFromJev() writes those rows
+        // instead of the insert loop below.
+        if ($jev['jev_classification'] === 'OPENING') {
+            $recorded = (new OpeningBalanceService())->recordOpeningBalancesFromJev(
+                $jevId, (int) $jev['fiscal_yr'], (int) $jev['book_id'], $lines, $userId
             );
+            if (!$recorded['success']) {
+                return $recorded;
+            }
+        } else {
+            foreach ($lines as $line) {
+                // Post-once guard: a line already in general_ledger (e.g. a retried call) is skipped,
+                // not re-inserted — jev_line_id is UNIQUE, so this WHERE NOT EXISTS is belt-and-braces
+                // against the same race the UNIQUE constraint itself already blocks.
+                App\Execute(
+                    "INSERT INTO {$this->table}
+                        (jev_id, jev_line_id, account_code, sl_code, sl_detail_id, rc_id, project_code, fiscal_yr, book_id, source_module, doc_ref_no,
+                         debit, credit, reference_no, description, posted_by, posting_date)
+                     SELECT {$jevId}, " . (int) $line['jevl_id'] . ', '
+                        . $this->str($line['account_code']) . ', '
+                        . $this->strOrNull($line['sl_code']) . ', '
+                        . $this->intOrNull($line['sl_detail_id']) . ', '
+                        . $this->strOrNull($line['rc_id']) . ', '
+                        . $this->strOrNull($line['project_code'] ?? null) . ', '   // the project of an Infrastructure WIP / CIP / permanent-account line
+                        . $this->intOrNull($jev['fiscal_yr']) . ', '
+                        . $this->intOrNull($jev['book_id']) . ', '
+                        . $this->strOrNull($jev['source_module']) . ', '
+                        . $this->strOrNull($jev['doc_ref_no']) . ', '
+                        . (float) $line['debit'] . ', ' . (float) $line['credit'] . ', '
+                        . $this->str($jev['jev_no']) . ', '
+                        . $this->strOrNull($line['description']) . ', ' . $uid . ', '
+                        // The ledger entry belongs on the JEV's own date (e.g. a collection dated 11/18 posted on
+                        // 11/28 still reads 11/18), not the day it happened to be posted — the column's
+                        // CURRENT_DATE default was dating every posting "today". Falls back to it only if the
+                        // JEV has no date.
+                        . ($jev['jev_date'] ? $this->str($jev['jev_date']) . '::date' : 'CURRENT_DATE') . "
+                     WHERE NOT EXISTS (SELECT 1 FROM {$this->table} WHERE jev_line_id = " . (int) $line['jevl_id'] . ' AND reversed_gl_id IS NULL)',
+                    'DB'
+                );
+            }
         }
 
         $postedId = $this->getStatusIdByName('POSTED');

@@ -20,9 +20,13 @@
 --                     budget means "no DB source" ('none' → print em dash) or a real 0.
 --   budget_original   proposed_amount of the year's budget line items (COB "Original")
 --   budget_final      revised_amount (when non-zero, else proposed) of same (COB "Final")
---   actual_amount     POSTED general-ledger movement for the line, signed so receipts
---                     (credit-normal) and payments (debit-normal) are both positive.
---                     The year-end CLOSING JEV is excluded so revenue/expense is not zeroed.
+--   actual_amount     RECEIPTS: POSTED general-ledger movement on revenue accounts (credit-normal;
+--                     year-end CLOSING JEV excluded). PAYMENTS: the actual CHECKS issued (fims.checks.amount)
+--                     — NOT the JEV/ledger — classified by the object of the voucher each check paid
+--                     (checks → disbursement_vouchers → account_code pattern, else expense_class 'PS'/'MOOE'/'CO').
+--                     The statement keeps the official 9-line format, so a check whose voucher carries no object
+--                     (e.g. a payable-settlement DV coded only to Accounts Payable 2-01) cannot be placed on a
+--                     line and is left out — a source-data coding gap NHA should fix (carry the object forward).
 --
 -- LINE → ACCOUNT mapping lives in the line_map CTE (account_code LIKE pattern).
 -- Capital Expenditures excludes "Accumulated ..." (contra-asset depreciation) accounts.
@@ -58,21 +62,65 @@ WITH line_map(line_key, section, label, sort_order, normal, budget_src, pattern,
 lines AS (   -- one row per distinct line (collapse the multi-pattern rows)
     SELECT DISTINCT line_key, section, label, sort_order, budget_src FROM line_map
 ),
--- ACTUAL: POSTED GL movement per line, per book, per year (CLOSING JEV excluded)
-actual AS (
+-- ACTUAL (Receipts): POSTED GL movement on revenue accounts, per book, per year (CLOSING JEV excluded).
+-- Receipts are inflows, so they come from the ledger — there are no "checks" for money coming in.
+actual_receipts AS (
     SELECT lm.line_key,
            COALESCE(g.fiscal_yr, EXTRACT(YEAR FROM g.posting_date)::int) AS fiscal_yr,
            g.book_id,
-           SUM(CASE WHEN lm.normal = 'credit' THEN g.credit - g.debit ELSE g.debit - g.credit END) AS actual_amount
+           SUM(g.credit - g.debit) AS actual_amount   -- receipts are credit-normal
     FROM fims.general_ledger g
     JOIN fims.chart_of_accounts c ON c.account_code = g.account_code
-    JOIN line_map lm ON c.account_code LIKE lm.pattern
-        AND (NOT lm.exclude_accum OR c.account_title NOT ILIKE '%Accumulated%')
+    JOIN line_map lm ON lm.section = 'receipts' AND c.account_code LIKE lm.pattern
     WHERE NOT EXISTS (
         SELECT 1 FROM fims.journal_entry_vouchers cj
         WHERE cj.jev_id = g.jev_id AND cj.jev_classification = 'CLOSING'
     )
     GROUP BY lm.line_key, COALESCE(g.fiscal_yr, EXTRACT(YEAR FROM g.posting_date)::int), g.book_id
+),
+-- Resolve each Disbursement Voucher to its SCBAA payment line: first by the DV's accounting-entry
+-- account_code (same patterns as the budget side), else by its expense_class tag.
+dv_payment_line AS (
+    SELECT dv.dv_id,
+           COALESCE(
+               (SELECT lm.line_key FROM line_map lm
+                 WHERE lm.section = 'payments' AND dv.account_code IS NOT NULL AND dv.account_code LIKE lm.pattern
+                 ORDER BY lm.sort_order LIMIT 1),
+               -- expense_class tags in the data are 'PS' | 'MOOE' | 'CO' (the DV form's
+               -- short codes; 'CAPITAL_OUTLAY' kept as an alias for CO in case older rows use it)
+               CASE dv.expense_class
+                   WHEN 'PS'             THEN 'personnel_services'
+                   WHEN 'MOOE'           THEN 'mooe'
+                   WHEN 'CO'             THEN 'capital_expenditures'
+                   WHEN 'CAPITAL_OUTLAY' THEN 'capital_expenditures'
+               END
+           ) AS line_key
+    FROM fims.disbursement_vouchers dv
+),
+-- ACTUAL (Payments): the CHECKS actually issued (fims.checks) — NOT the JEV/ledger — summed by the
+-- payment line of the voucher each check paid. Checks carry no book_id, so payments actual is
+-- agency-wide (book_id NULL), the same grain as the budget. Cancelled/voided/spoiled checks are left out.
+-- Each issued check (not cancelled/voided/spoiled) is classified by its voucher's object of expenditure
+-- (dv_payment_line). The statement keeps the official 9-line format, so a check whose voucher carries no
+-- object (e.g. a payable-settlement DV coded only to Accounts Payable) cannot be placed on a line and is
+-- left out — see the NHA data-coding note in the class/file header.
+actual_payments AS (
+    SELECT dl.line_key,
+           COALESCE(EXTRACT(YEAR FROM ck.check_date)::int, dv.fiscal_yr) AS fiscal_yr,
+           NULL::int AS book_id,
+           SUM(ck.amount) AS actual_amount
+    FROM fims.checks ck
+    JOIN fims.disbursement_vouchers dv ON dv.dv_id = ck.dv_id
+    JOIN dv_payment_line dl ON dl.dv_id = dv.dv_id
+    WHERE ck.entry_type = 'Issued'
+      AND ck.status NOT IN ('cancelled', 'voided', 'spoiled')
+      AND dl.line_key IS NOT NULL
+    GROUP BY dl.line_key, COALESCE(EXTRACT(YEAR FROM ck.check_date)::int, dv.fiscal_yr)
+),
+actual AS (
+    SELECT line_key, fiscal_yr, book_id, actual_amount FROM actual_receipts
+    UNION ALL
+    SELECT line_key, fiscal_yr, book_id, actual_amount FROM actual_payments
 ),
 -- BUDGET (Payments): budget_line_items rolled to the line's chart class, agency-wide
 budget_bli AS (
