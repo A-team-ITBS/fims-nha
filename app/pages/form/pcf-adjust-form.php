@@ -134,7 +134,7 @@ function pcfa_close() {
 /* Step 1 — only a fund that can still be closed is offered. */
 async function pcfa_loadFunds() {
     try {
-        const json = await pcf_api('/petty-cash-funds/all');
+        const json = await pcf_api('petty-cash-funds/all');
         pcfa_funds = (json.data ?? []).filter(f => ['ACTIVE', 'ACKNOWLEDGED'].includes(String(f.status_code || '').toUpperCase()));
         $pcf('pcfa-fund').innerHTML = '<option value="">Select an existing fund…</option>' + pcfa_funds.map(f =>
             `<option value="${Number(f.petty_cash_fund_id)}">${pcf_esc(f.pcf_number)} — ${pcf_esc(f.officer_name)}</option>`).join('');
@@ -168,7 +168,7 @@ let pcfa_rows = [];
 
 async function pcfa_loadTab() {
     try {
-        const json = await pcf_api('/petty-cash-funds/adjustments');
+        const json = await pcf_api('petty-cash-funds/adjustments');
         pcfa_rows = json.data ?? [];
         pcfa_renderTab();
     } catch (e) {
@@ -228,7 +228,7 @@ async function pcfa_review(id, action) {
         if (remarks === null) return;
     }
     try {
-        const json = await pcf_api(`/petty-cash-funds/adjustment-review/${encodeURIComponent(id)}`, {
+        const json = await pcf_api(`petty-cash-funds/adjustment-review/${encodeURIComponent(id)}`, {
             method : 'PATCH',
             headers: { 'Content-Type': 'application/json' },
             body   : JSON.stringify({ action, remarks }),
@@ -276,7 +276,7 @@ function pcfa_addDocRow() {
         try {
             const fd = new FormData();
             fd.append('file', f);
-            const json = await pcf_api('/upload/file', { method: 'POST', body: fd });
+            const json = await pcf_api('upload/file', { method: 'POST', body: fd });
             row.dataset.link = json.link || '';
             statusEl.textContent = 'Uploaded: ' + f.name;
             statusEl.className = 'pcf-doc-status ok';
@@ -322,13 +322,13 @@ async function pcfa_submit(ev) {
     $pcf('pcfa-save').disabled = true;
     window.PagePreloader?.show();
     try {
-        const up = await pcf_api('/upload/multi-upload', {
+        const up = await pcf_api('upload/multi-upload', {
             method : 'POST',
             headers: { 'Content-Type': 'application/json' },
             body   : JSON.stringify({ file_data: docs }),
         });
         if (!up.multiple_node_id) throw new Error('The supporting documents could not be attached.');
-        const json = await pcf_api(`/petty-cash-funds/adjustment-request/${encodeURIComponent(fundId)}`, {
+        const json = await pcf_api(`petty-cash-funds/adjustment-request/${encodeURIComponent(fundId)}`, {
             method : 'POST',
             headers: { 'Content-Type': 'application/json' },
             body   : JSON.stringify({ adjustment_type: type, new_amount: newAmount, reason, multiple_node_id: up.multiple_node_id }),
