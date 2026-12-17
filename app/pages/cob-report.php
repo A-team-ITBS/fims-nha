@@ -77,10 +77,10 @@ $_cobr_api = Config('API.FIMS_URL');
         </div>
         <div class="nha-sc nha-sc-green">
             <div class="nha-sc-top"><div>
-                <div class="nha-sc-label">Available for Earmarking</div>
-                <div class="nha-sc-val" id="cobr-kpi-available">—</div>
+                <div class="nha-sc-label">Outstanding CBA</div>
+                <div class="nha-sc-val" id="cobr-kpi-cba">—</div>
             </div></div>
-            <p class="nha-kpi-sub">Revised Amount less Outstanding CBA, RFA Approved and LAA Issued</p>
+            <p class="nha-kpi-sub">Still held against the budget by approved CBAs</p>
         </div>
         <div class="nha-sc nha-sc-amber">
             <div class="nha-sc-top"><div>
@@ -404,7 +404,7 @@ function cobr_renderSummary(s) {
     set('cobr-kpi-requests', s ? s.requests : '—');
     set('cobr-kpi-requests-sub', s ? `${s.programs} program${s.programs === 1 ? '' : 's'} · ${s.projects} project${s.projects === 1 ? '' : 's'}` : 'Matches the chosen filters');
     set('cobr-kpi-revised', s ? cobr_peso(s.revised_amount) : '—');
-    set('cobr-kpi-available', s ? cobr_peso(s.available_amount) : '—');
+    set('cobr-kpi-cba', s ? cobr_peso(s.cba_requested) : '—');
     set('cobr-kpi-remaining', s ? cobr_peso(s.remaining_balance) : '—');
 }
 
