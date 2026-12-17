@@ -1286,7 +1286,7 @@ class DisbursementVoucherService
             $rows = App\ExecuteRows(
                 "SELECT a.allocation_id, a.allocation_number, a.request_referrence_no, a.fiscal_year,
                         a.requesting_rc_id, rc.rc_name AS department_name,
-                        a.vendor_id, v.vendor_name, v.address AS vendor_address, v.tin AS vendor_tin,
+                        a.vendor_id, a.payee_name, v.vendor_name, v.address AS vendor_address, v.tin AS vendor_tin,
                         a.po_number, a.po_amount, {$this->rfaLineTransactionSql()}, a.dv_id,
                         a.category_id, bc.name AS category_name, a.description, a.document_type
                  FROM {$this->tableRfa} a
@@ -1455,7 +1455,7 @@ class DisbursementVoucherService
             $rfa = App\ExecuteRow(
                 "SELECT a.allocation_id, a.allocation_number, a.request_referrence_no, a.fiscal_year,
                         a.requesting_rc_id, rc.rc_name AS department_name,
-                        a.vendor_id, v.vendor_name, v.address AS vendor_address, v.tin AS vendor_tin,
+                        a.vendor_id, a.payee_name, v.vendor_name, v.address AS vendor_address, v.tin AS vendor_tin,
                         a.po_number, a.po_amount, {$this->rfaLineTransactionSql()},
                         a.category_id, bc.name AS category_name, a.description, a.document_type
                  FROM {$this->tableRfa} a
@@ -1859,7 +1859,7 @@ class DisbursementVoucherService
                 App\ExecuteRows(
                     "SELECT a.allocation_id, a.allocation_number, a.request_referrence_no, a.fiscal_year,
                             a.requesting_rc_id, rc.rc_name AS department_name,
-                            a.vendor_id, v.vendor_name, v.address AS vendor_address, v.tin AS vendor_tin,
+                            a.vendor_id, a.payee_name, v.vendor_name, v.address AS vendor_address, v.tin AS vendor_tin,
                             a.po_number, a.po_amount, {$this->rfaLineTransactionSql()}, a.dv_id,
                             a.category_id, bc.name AS category_name, a.description, a.document_type
                      FROM {$this->tableRfa} a
