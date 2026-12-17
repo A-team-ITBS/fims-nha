@@ -255,7 +255,7 @@ function pof_authFetch(url, opts = {}) {
 }
 
 async function pof_getJson(path) {
-    const res  = await pof_authFetch(POF_API + path);
+    const res  = await pof_authFetch(POF_API + '/' + path);   // path has no leading "/": the sub-folder prefixer would double it (see pcv-form.php pcvf_api)
     if (!res.ok) throw new Error('HTTP ' + res.status);
     const json = await res.json();
     if (!json.success) throw new Error(json.message || 'Request failed.');
@@ -333,7 +333,7 @@ function pof_bindEvents() {
 async function pof_loadFiscalYears() {
     const sel = $pof('pof-fiscal-yr');
     try {
-        const json = await pof_getJson('/fiscal_year/all');
+        const json = await pof_getJson('fiscal_year/all');
         sel.innerHTML = '<option value="">Select fiscal year</option>' + (json.data ?? []).map(r =>
             `<option value="${pof_esc(r.fiscal_yr)}">${pof_esc(r.fiscal_yr)}</option>`).join('');
     } catch (e) {
@@ -345,7 +345,7 @@ async function pof_loadFiscalYears() {
 
 async function pof_loadPrograms() {
     try {
-        const [prog, proj] = await Promise.all([pof_getJson('/program/all'), pof_getJson('/project/all')]);
+        const [prog, proj] = await Promise.all([pof_getJson('program/all'), pof_getJson('project/all')]);
         pof_projects = proj.data ?? [];
         $pof('pof-program').innerHTML = '<option value="">— None —</option>' + (prog.data ?? []).map(p =>
             `<option value="${pof_esc(p.program_code)}">${pof_esc(p.program_code)} — ${pof_esc(p.program_name)}</option>`).join('');
@@ -375,7 +375,7 @@ function pof_onProjectChange() {
 async function pof_loadVendors() {
     const sel = $pof('pof-vendor');
     try {
-        const json = await pof_getJson('/vendors/all?active=1');
+        const json = await pof_getJson('vendors/all?active=1');
         pof_vendors = {};
         (json.data ?? []).forEach(v => { pof_vendors[v.vendor_id] = v; });
         sel.innerHTML = '<option value="">— Select Vendor —</option>' + (json.data ?? []).map(v =>
@@ -403,14 +403,14 @@ async function pof_refreshPoNumber() {
     const d = $pof('pof-po-date').value;
     if (!d) return;
     try {
-        const json = await pof_getJson('/purchase-order/po-number?po_date=' + encodeURIComponent(d));
+        const json = await pof_getJson('purchase-order/po-number?po_date=' + encodeURIComponent(d));
         $pof('pof-po-number').textContent = json.data.po_number;
     } catch (e) { /* the server assigns a number on save if this stays "—" */ }
 }
 
 /* ── Edit mode ─────────────────────────────────────────────── */
 async function pof_loadExisting() {
-    const json = await pof_getJson('/purchase-order/read/' + pof_id);
+    const json = await pof_getJson('purchase-order/read/' + pof_id);
     const po   = json.data;
     if (!POF_EDITABLE.includes(po.status)) {
         pof_showErrors([`This purchase order is ${po.status} and can no longer be edited.`]);
