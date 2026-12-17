@@ -112,10 +112,10 @@ $_cob_showNote = false;
         </div>
         <div class="nha-sc nha-sc-green">
             <div class="nha-sc-top"><div>
-                <div class="nha-sc-label">Available for Earmarking</div>
-                <div class="nha-sc-val" id="cob-kpi-available">—</div>
+                <div class="nha-sc-label">Outstanding CBA</div>
+                <div class="nha-sc-val" id="cob-kpi-cba">—</div>
             </div></div>
-            <p class="nha-kpi-sub">Revised Amount less Outstanding CBA, RFA Approved and LAA Issued</p>
+            <p class="nha-kpi-sub">Still held against the budget by approved CBAs</p>
         </div>
         <div class="nha-sc nha-sc-amber">
             <div class="nha-sc-top"><div>
@@ -512,7 +512,7 @@ function cob_renderSummary() {
     $cob('cob-kpi-requests').textContent = s ? s.requests : '—';
     $cob('cob-kpi-requests-sub').textContent = s ? `${s.programs} program${s.programs === 1 ? '' : 's'} · ${s.projects} project${s.projects === 1 ? '' : 's'}` : 'Matches current filters';
     $cob('cob-kpi-revised').textContent = s ? cob_fmt(s.revised_amount) : '—';
-    $cob('cob-kpi-available').textContent = s ? cob_fmt(s.available_amount) : '—';
+    $cob('cob-kpi-cba').textContent = s ? cob_fmt(s.cba_requested) : '—';
     $cob('cob-kpi-remaining').textContent = s ? cob_fmt(s.remaining_balance) : '—';
 }
 

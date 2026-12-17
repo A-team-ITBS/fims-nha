@@ -52,9 +52,10 @@ $_sb_api = preg_match('~/api$~', $_sb_api) ? $_sb_api : $_sb_api . '/api';
         <div>
             <h1 class="app-page-title">Statement of Comparison of Budget and Actual Amount</h1>
             <p class="app-page-subtitle">Compares the approved budget against actual receipts and payments for the selected fiscal year.
-                Actual amounts are taken from POSTED journal entries in the General Ledger. The budget columns are read from the
-                approved budget line items (Payments) and SARO/NCA fund releases (Assistance and Subsidy). Receipts that have no
-                budget source in the system (own-income targets) print a dash and are counted as zero in the totals.</p>
+                Actual payments are the checks issued, classified by the expense object of the voucher each check paid; actual
+                receipts come from the General Ledger. The budget columns are read from the approved budget line items (Payments)
+                and SARO/NCA fund releases (Assistance and Subsidy). Lines with no budget source print a dash and are counted as
+                zero in the totals.</p>
         </div>
         <div class="app-page-header-actions">
             <button id="sb-refresh" type="button" class="nha-btn-hdr" title="Refresh">

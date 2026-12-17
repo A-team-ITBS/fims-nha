@@ -48,16 +48,18 @@ $app->get('/opening_balance/carry_forward', function ($request, $response, $args
 })->add($accessMiddleware)->add($jwtMiddleware);
 
 // POST /opening_balance
-// Saves the fiscal year's beginning balances directly into fims.opening_balances — no JEV, no
-// posting to fims.general_ledger (see OpeningBalanceService::saveOpeningBalance()'s own
-// docblock). Also refreshes Cash Position's earliest entry for this year for every bank account
-// tagged to one of the saved account codes.
+// Submits the fiscal year's beginning balances for approval — creates the OPENING Journal Entry
+// Voucher at FOR_SECTION_CHIEF, entering the SAME standalone JEV review chain every other
+// standalone/payment JEV rides (see the Journal Entry Voucher page; approve/reject/advance all
+// happen through its existing /voucher/journal-entry/{id}/jev-status route, not a route here).
+// Nothing is written to fims.opening_balances yet — see
+// OpeningBalanceService::submitOpeningBalanceForReview()'s own docblock.
 // Body: {fiscal_yr, book_id, lines: [{account_code, debit, credit}]}
 $app->post('/opening_balance', function ($request, $response, $args) use ($OpeningBalanceService) {
     try {
         $body = $request->getParsedBody();
         $userId = CurrentUserID() ?? 0;
-        $result = $OpeningBalanceService->saveOpeningBalance($body, $userId);
+        $result = $OpeningBalanceService->submitOpeningBalanceForReview($body, $userId);
 
         return $response->withJson($result, $result['success'] ? 201 : 400);
     } catch (\Exception $e) {
@@ -67,7 +69,7 @@ $app->post('/opening_balance', function ($request, $response, $args) use ($Openi
     }
 })->add($accessMiddleware)->add($jwtMiddleware);
 
-// Note: there is intentionally no /opening_balance/reverse route. Once submitted, an Opening
+// Note: there is intentionally no /opening_balance/reverse route. Once POSTED, an Opening
 // Balance is fully locked — no edit, no reverse, no clear. The only way it's ever removed is
 // as a side effect of reversing the Closing that auto-carried it forward (see
 // ClosingBalanceService::reverseClosingBalance() -> OpeningBalanceService::deleteCarryForwardRows(),

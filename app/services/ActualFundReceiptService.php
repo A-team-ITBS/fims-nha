@@ -12,8 +12,8 @@ use PHPMaker2024\FIMS as App;
  *   NCA                — a record of tracking type NCA
  *   Funding Agreement  — a Trust Fund or NDRRMC record (the two kinds that carry a funding agreement, Part 1 of their form)
  * FMD's own information (reference, date, amount, agency, bank, agreement fields …) is read from that record and never
- * typed here; Treasury types only the Receipt Date, the Actual Amount Received, the Bank Credit Reference No. and the
- * Supporting Document.
+ * typed here; Treasury types only the Receipt Date, the Actual Amount Received, the Bank Credit Reference No., the GL / SL
+ * account the receipt is booked to (optional, from the chart of accounts — "02 - alter_table/108") and the Supporting Document.
  *
  * STATUS is computed, not stored. A fund may be received in instalments (one row per receipt), so what counts is what has been
  * received TO DATE against the fund's amount:
@@ -72,6 +72,10 @@ class ActualFundReceiptService
         App\LogError(static::class . ' ' . $e->getMessage());
         if (stripos($e->getMessage(), 'actual_fund_receipts') !== false && stripos($e->getMessage(), 'does not exist') !== false) {
             return 'The receipts table is not in this database yet. Run "01 - table/65 - fims_actual_fund_receipts.sql" (node install_system.js --sql-only → Run only NEW SQL files).';
+        }
+        // the GL / SL columns come from "02 - alter_table/108" — a database that has table 65 but not that alter yet fails every receipt query
+        if ((stripos($e->getMessage(), 'coa_account_id') !== false || stripos($e->getMessage(), 'sl_code') !== false) && stripos($e->getMessage(), 'does not exist') !== false) {
+            return 'The receipts table has no GL / SL columns yet. Run "02 - alter_table/108 - actual_fund_receipts_add_gl_sl.sql" (node install_system.js --sql-only → Run only NEW SQL files).';
         }
 
         return $fallback;
@@ -177,6 +181,7 @@ class ActualFundReceiptService
                    LEFT JOIN fims.fund_tracking f ON f.id = r.fund_tracking_id
                    LEFT JOIN fims.fund_tracking_type tt ON tt.fund_tracking_type_id = f.tracking_type_id
                    LEFT JOIN fims.fund_tracking par ON par.id = f.parent_id AND par.deleted_at IS NULL
+                   {$this->ledgerJoins()}
                   WHERE {$whereSql}
                   ORDER BY r.receipt_date DESC, r.receipt_id DESC
                   LIMIT {$limit}",
@@ -200,7 +205,7 @@ class ActualFundReceiptService
     {
         return "WITH r AS (
                     SELECT x.receipt_id, x.fund_tracking_id, x.receipt_date, x.amount_received, x.bank_credit_reference_no,
-                           x.multiple_node_id, x.created_by, x.created_at, x.updated_at,
+                           x.coa_account_id, x.sl_code, x.multiple_node_id, x.created_by, x.created_at, x.updated_at,
                            SUM(x.amount_received) OVER (PARTITION BY x.fund_tracking_id ORDER BY x.receipt_date, x.receipt_id) AS received_to_date,
                            SUM(x.amount_received) OVER (PARTITION BY x.fund_tracking_id) AS fund_received_total
                       FROM {$this->table} x
@@ -208,12 +213,24 @@ class ActualFundReceiptService
                 )";
     }
 
-    /** the fund's own columns a receipt row carries (alias f = the fund, tt = its type, par = its parent) */
+    /**
+     * the fund's own columns a receipt row carries (alias f = the fund, tt = its type, par = its parent) and the receipt's GL / SL account
+     * as the chart of accounts names them (aliases gl / sl — add ledgerJoins() to the query)
+     */
     private function fundColumns(): string
     {
         return "f.reference_id AS fund_reference_id, f.description AS fund_description, f.agency_name AS fund_agency_name,
                 f.fiscal_year AS fund_fiscal_year, f.date AS fund_date, f.amount AS fund_amount, f.deleted_at IS NOT NULL AS fund_deleted,
-                {$this->typeSql('tt')} AS type_code, par.reference_id AS parent_reference_id";
+                {$this->typeSql('tt')} AS type_code, par.reference_id AS parent_reference_id,
+                gl.account_code AS gl_account_code, gl.account_title AS gl_account_title, gl.status AS gl_account_status,
+                sl.account_code AS sl_account_code, sl.account_title AS sl_account_title, sl.status AS sl_account_status";
+    }
+
+    /** the joins fundColumns() needs for the receipt's GL / SL account (receipt alias r) */
+    private function ledgerJoins(): string
+    {
+        return 'LEFT JOIN fims.chart_of_accounts gl ON gl.account_id = r.coa_account_id
+                   LEFT JOIN fims.chart_of_accounts sl ON sl.account_id = r.sl_code';
     }
 
     /**
@@ -257,7 +274,8 @@ class ActualFundReceiptService
      *
      * @param list<int|string> $fundIds fims.fund_tracking ids
      * @return array<int,list<array<string,mixed>>> fund id => its receipts, oldest first (receipt date, then when entered); a fund with none is absent. Each receipt:
-     *         receipt_id, fund_tracking_id, receipt_date, amount_received, bank_credit_reference_no, received_to_date, balance (the fund's amount less received_to_date),
+     *         receipt_id, fund_tracking_id, receipt_date, amount_received, bank_credit_reference_no, the receipt's GL / SL account (coa_account_id, sl_code, gl_account_code / _title,
+     *         sl_account_code / _title — null when none was picked), received_to_date, balance (the fund's amount less received_to_date),
      *         status PARTIAL | FULL and status_label — the fund's standing AFTER that receipt, as in the list — and documents[] (document_name, link, view_url) + document_count.
      * Throws when the query fails (say table 65 is not applied yet): the caller decides what that means — the registry leaves the receipts out and never blocks the record.
      */
@@ -268,19 +286,35 @@ class ActualFundReceiptService
             return [];
         }
         $in = implode(',', $ids);
-        $rows = App\ExecuteRowsAssociative(
-            "WITH r AS (
-                 SELECT x.receipt_id, x.fund_tracking_id, x.receipt_date, x.amount_received, x.bank_credit_reference_no, x.multiple_node_id,
-                        SUM(x.amount_received) OVER (PARTITION BY x.fund_tracking_id ORDER BY x.receipt_date, x.receipt_id) AS received_to_date
-                   FROM {$this->table} x
-                  WHERE x.deleted_at IS NULL AND x.fund_tracking_id IN ({$in})
-             )
-             SELECT r.*, f.amount AS fund_amount
-               FROM r
-               LEFT JOIN fims.fund_tracking f ON f.id = r.fund_tracking_id
-              ORDER BY r.fund_tracking_id, r.receipt_date, r.receipt_id",
-            'DB'
-        ) ?: [];
+        // With the GL / SL account of each receipt. Before alter 108 is applied the table has no such columns: then the receipts are read without them (the section keeps
+        // showing, the GL / SL cells say "—") instead of the whole read failing and the registry dropping the section.
+        $rows = [];
+        foreach ([true, false] as $withLedger) {
+            $ledgerCols = $withLedger ? ', x.coa_account_id, x.sl_code' : '';
+            $ledgerSel = $withLedger ? ', gl.account_code AS gl_account_code, gl.account_title AS gl_account_title, sl.account_code AS sl_account_code, sl.account_title AS sl_account_title' : '';
+            $ledgerJoin = $withLedger ? $this->ledgerJoins() : '';
+            try {
+                $rows = App\ExecuteRowsAssociative(
+                    "WITH r AS (
+                         SELECT x.receipt_id, x.fund_tracking_id, x.receipt_date, x.amount_received, x.bank_credit_reference_no, x.multiple_node_id{$ledgerCols},
+                                SUM(x.amount_received) OVER (PARTITION BY x.fund_tracking_id ORDER BY x.receipt_date, x.receipt_id) AS received_to_date
+                           FROM {$this->table} x
+                          WHERE x.deleted_at IS NULL AND x.fund_tracking_id IN ({$in})
+                     )
+                     SELECT r.*, f.amount AS fund_amount{$ledgerSel}
+                       FROM r
+                       LEFT JOIN fims.fund_tracking f ON f.id = r.fund_tracking_id
+                       {$ledgerJoin}
+                      ORDER BY r.fund_tracking_id, r.receipt_date, r.receipt_id",
+                    'DB'
+                ) ?: [];
+                break;
+            } catch (\Throwable $e) {
+                if (!$withLedger) {
+                    throw $e;
+                }
+            }
+        }
 
         $docs = (new FileUploadServices())->attachmentsForMany(array_column($rows, 'multiple_node_id'));
         $byFund = [];
@@ -298,6 +332,12 @@ class ActualFundReceiptService
                 'receipt_date'             => $r['receipt_date'],
                 'amount_received'          => round((float) ($r['amount_received'] ?? 0), 2),
                 'bank_credit_reference_no' => (string) ($r['bank_credit_reference_no'] ?? ''),
+                'coa_account_id'           => $r['coa_account_id'] ?? null,
+                'sl_code'                  => $r['sl_code'] ?? null,
+                'gl_account_code'          => $r['gl_account_code'] ?? null,
+                'gl_account_title'         => $r['gl_account_title'] ?? null,
+                'sl_account_code'          => $r['sl_account_code'] ?? null,
+                'sl_account_title'         => $r['sl_account_title'] ?? null,
                 'received_to_date'         => $toDate,
                 'balance'                  => round($amount - $toDate, 2),
                 'status'                   => $status,
@@ -387,6 +427,7 @@ class ActualFundReceiptService
                    LEFT JOIN fims.fund_tracking f ON f.id = r.fund_tracking_id
                    LEFT JOIN fims.fund_tracking_type tt ON tt.fund_tracking_type_id = f.tracking_type_id
                    LEFT JOIN fims.fund_tracking par ON par.id = f.parent_id AND par.deleted_at IS NULL
+                   {$this->ledgerJoins()}
                   WHERE r.fund_tracking_id = {$fundId}
                   ORDER BY r.receipt_date, r.receipt_id",
                 'DB'
@@ -456,7 +497,8 @@ class ActualFundReceiptService
 
     /**
      * Records a receipt (no `receipt_id`) or corrects one (its `receipt_id`; the fund it is for cannot be changed — delete it and record another).
-     * Treasury types: receipt_date (YYYY-MM-DD), amount_received (> 0), bank_credit_reference_no, and optionally `documents` — the Supporting
+     * Treasury types: receipt_date (YYYY-MM-DD), amount_received (> 0), bank_credit_reference_no, optionally the GL / SL account it is booked to
+     * (`coa_account_id` = the GL's chart_of_accounts.account_id, `sl_code` = the SL's account_id — "02 - alter_table/108"; see checkLedgers()), and optionally `documents` — the Supporting
      * Documents as [{document_name, link}] (link = the key POST /api/upload/file returned, or a typed link), saved as one upload batch the way the
      * SARO form saves its documents. Leave `documents` out to keep a receipt's documents as they are; send [] to remove them all.
      * A new receipt names its fund with fund_tracking_id.
@@ -478,7 +520,7 @@ class ActualFundReceiptService
         }
         $receiptId = (int) ($data['receipt_id'] ?? 0);
         if ($receiptId > 0) {
-            $existing = App\ExecuteRow("SELECT receipt_id, fund_tracking_id FROM {$this->table} WHERE receipt_id = {$receiptId} AND deleted_at IS NULL", 'DB');
+            $existing = App\ExecuteRow("SELECT receipt_id, fund_tracking_id, coa_account_id, sl_code FROM {$this->table} WHERE receipt_id = {$receiptId} AND deleted_at IS NULL", 'DB');
             if (!$existing) {
                 return $this->err('That receipt was not found.', 404);
             }
@@ -524,6 +566,12 @@ class ActualFundReceiptService
             return $this->err("Bank Credit Reference No. \"{$ref}\" is already recorded for this fund.");
         }
 
+        // GL / SL (optional): checked only when sent — a save that leaves them out keeps what the receipt has
+        $ledgers = $this->checkLedgers($data, $receiptId > 0 ? $existing : null);
+        if (is_string($ledgers)) {
+            return $this->err($ledgers, 422);
+        }
+
         // The documents go up LAST, once everything the receipt itself can be refused for has passed — a receipt that is then rejected would
         // leave a batch of files nobody points at. null = not sent, keep what the receipt has.
         $documents = $this->saveDocuments($data, $userId);
@@ -532,11 +580,14 @@ class ActualFundReceiptService
         }
         $batch = $documents['sql'];
         $docSet = $batch === null ? '' : ", multiple_node_id = {$batch}";
+        $glSql = $ledgers['gl'] === null ? 'NULL' : $this->str($ledgers['gl']);
+        $slSql = $ledgers['sl'] === null ? 'NULL' : $this->str($ledgers['sl']);
+        $ledgerSet = $ledgers['set'] ? ", coa_account_id = {$glSql}, sl_code = {$slSql}" : '';
         try {
             if ($receiptId > 0) {
                 App\Execute(
                     "UPDATE {$this->table} SET receipt_date = {$this->str($date)}, amount_received = {$amount},
-                            bank_credit_reference_no = {$this->str($ref)}{$docSet},
+                            bank_credit_reference_no = {$this->str($ref)}{$docSet}{$ledgerSet},
                             updated_by = {$this->userSql($userId)}, updated_at = CURRENT_TIMESTAMP
                       WHERE receipt_id = {$receiptId}",
                     'DB'
@@ -544,8 +595,8 @@ class ActualFundReceiptService
             } else {
                 $row = App\ExecuteRow(
                     "INSERT INTO {$this->table}
-                        (fund_tracking_id, receipt_date, amount_received, bank_credit_reference_no, multiple_node_id, created_by)
-                     VALUES ({$fundId}, {$this->str($date)}, {$amount}, {$this->str($ref)}, " . ($batch ?? 'NULL') . ", {$this->userSql($userId)})
+                        (fund_tracking_id, receipt_date, amount_received, bank_credit_reference_no, coa_account_id, sl_code, multiple_node_id, created_by)
+                     VALUES ({$fundId}, {$this->str($date)}, {$amount}, {$this->str($ref)}, {$glSql}, {$slSql}, " . ($batch ?? 'NULL') . ", {$this->userSql($userId)})
                      RETURNING receipt_id",
                     'DB'
                 );
@@ -556,6 +607,78 @@ class ActualFundReceiptService
         }
 
         return $this->ok(['receipt_id' => $receiptId] + $this->fundStanding($fundId, $fund['amount']));
+    }
+
+    // ── General Ledger / Subsidiary Ledger — straight from the chart of accounts, by account code (the Funding Agency page's rules, AgencyServices::checkLedgers()) ──
+    //   GL = an Active account whose code has 4 segments (1-06-03-010); SL = an Active child of it with the 5th segment (1-06-03-010-01). Both optional.
+    private const GL_CODE = '/^[0-9]-[0-9]{2}-[0-9]{2}-[0-9]{3}$/';
+
+    /** @return array<string,mixed>|null the chart-of-accounts row of an account_id */
+    private function coaRow(string $accountId): ?array
+    {
+        return App\ExecuteRow(
+            'SELECT account_id, account_code, account_title, status, TRIM(parent_account_id) AS parent_account_id FROM fims.chart_of_accounts WHERE account_id = ' . $this->str($accountId),
+            'DB'
+        ) ?: null;
+    }
+
+    /**
+     * The GL / SL a save request carries (`coa_account_id`, `sl_code`; a blank value = none). Leaving both keys out keeps what the receipt has (`set` false).
+     * An account is only checked when it is being set or changed, so a receipt whose account the client deactivated later can still be saved as it is; changing the
+     * GL without sending an `sl_code` drops the old SL, which belonged to the old GL. $current = the stored receipt row when correcting one.
+     *
+     * @param array<string,mixed>|null $current
+     * @return array{gl: ?string, sl: ?string, set: bool}|string the accounts to store, or the message of the first thing wrong
+     */
+    private function checkLedgers(array $data, ?array $current): array|string
+    {
+        $hasGl = array_key_exists('coa_account_id', $data);
+        $hasSl = array_key_exists('sl_code', $data);
+        if (!$hasGl && !$hasSl) {
+            return ['gl' => null, 'sl' => null, 'set' => false];
+        }
+        $clean = static function (mixed $v): ?string {
+            $v = is_scalar($v) ? trim((string) $v) : '';
+
+            return $v === '' ? null : $v;
+        };
+        $curGl = $clean($current['coa_account_id'] ?? null);
+        $curSl = $clean($current['sl_code'] ?? null);
+        $gl = $hasGl ? $clean($data['coa_account_id']) : $curGl;
+        $sl = $hasSl ? $clean($data['sl_code']) : ($hasGl && $gl !== $curGl ? null : $curSl);
+
+        if ($sl !== null && $gl === null) {
+            return 'Pick the GL account first — a sub-ledger belongs to a GL account.';
+        }
+        $glRow = null;
+        if ($gl !== null && $gl !== $curGl) {
+            $glRow = $this->coaRow($gl);
+            if (!$glRow) {
+                return 'The GL account was not found in the chart of accounts.';
+            }
+            if (!preg_match(self::GL_CODE, (string) $glRow['account_code'])) {
+                return "{$glRow['account_code']} is not a General Ledger account — a GL is the 4-segment account code, for example 1-06-03-010.";
+            }
+            if (($glRow['status'] ?? '') !== 'Active') {
+                return "{$glRow['account_code']} is Inactive in the chart of accounts.";
+            }
+        }
+        if ($sl !== null && ($sl !== $curSl || $gl !== $curGl)) {
+            $glRow ??= $this->coaRow((string) $gl);
+            $slRow = $this->coaRow($sl);
+            if (!$slRow) {
+                return 'The sub-ledger was not found in the chart of accounts.';
+            }
+            if (!$glRow || (string) $slRow['parent_account_id'] !== (string) $glRow['account_id']
+                || !preg_match('/^' . preg_quote((string) $glRow['account_code'], '/') . '-[^-]+$/', (string) $slRow['account_code'])) {
+                return "{$slRow['account_code']} is not a sub-ledger of " . ($glRow['account_code'] ?? 'that GL account') . ' — an SL is the 5th segment under its GL account, for example ' . ($glRow['account_code'] ?? '1-06-03-010') . '-01.';
+            }
+            if (($slRow['status'] ?? '') !== 'Active') {
+                return "{$slRow['account_code']} is Inactive in the chart of accounts.";
+            }
+        }
+
+        return ['gl' => $gl, 'sl' => $sl, 'set' => true];
     }
 
     /**
