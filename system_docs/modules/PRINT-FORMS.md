@@ -63,6 +63,7 @@ app/services/IarPrintService.php     IAR: model(), html()
 app/services/LvPrintService.php      LV: model(), html()
 app/services/JevPrintService.php     JEV: model(), html() — A4 landscape
 app/services/DvPrintService.php      DV (PDF only): model(), pdf() — pdftk fill of the official form
+app/services/DvHtmlService.php       DV on-screen preview as HTML (front / attachment / back)
 app/services/LetterheadLayoutService.php   letterhead layout + saved default per document
 app/services/PrintPayloadService.php the print payload of a SAVED memo request / CAF: forAllocation(), forCaf() (+ the static mappings)
 app/routes/print.php                 POST /api/print/{doc}, GET /api/print/resolve-signatory,
@@ -1128,7 +1129,7 @@ repo yet, so it prints from the payload.
 
 **More than the form holds** (the voucher module allows any number of lines and
 any length): the box keeps what fits and says so, and an **attachment page** —
-inserted after the front, before the back page, only when something overflowed —
+inserted after the front (and before the back page, if `back_page: true` asked for it), only when something overflowed —
 lists everything with totals:
 - accounting entries: **GL codes only**, one row per GL — a line posted to an SL account prints as its 4-part GL
   (2-02-01-020-10 → 2-02-01-020) and the lines of one GL are summed (`entryRows()`) — and a last row with the
@@ -1170,24 +1171,39 @@ disbursement } overrides any of them (what FMD typed in the form's Obligation ca
 
 **Live preview in the DV form.** `voucher/form.php` shows this same preview beside the form (right pane, like the View modal):
 every change re-posts the form's current state — described to `prp_dvPayload()` as a voucher-shaped object — to `POST /print/dv`
-(`preview: true`, debounced). While Accounting's hidden Pro Forma grid is still empty, the accounting entries it sends are the form's own "Accounting Entry (Auto-generated)" lines (`vf_acctPreviewLines`), so ACCOUNT CODE / DEBIT / CREDIT and the TOTAL show as soon as an RFA amount is entered. `previewPages()` keeps the blank-form layer's page images in the temp folder
-(`dvpv_form_<hash>.cache`, keyed by paper / part / back page / grid size and the templates' dates), so a refresh only renders the values.
+(`preview: true`, debounced). While Accounting's hidden Pro Forma grid is still empty, the accounting entries it sends are the form's own "Accounting Entry (Auto-generated)" lines (`vf_acctPreviewLines`), so ACCOUNT CODE / DEBIT / CREDIT and the TOTAL show as soon as an RFA amount is entered.
+
+**The on-screen preview is real HTML (`DvHtmlService`, 12-17)**, like the RFA's — not the PDF in the browser's viewer and not page
+images. `POST /print/dv` with `preview: true` answers `{ success, mime: 'text/html', html }` (`PrintService::DOCS` `'preview_html'`);
+without `preview` it answers the filled PDF as before (Download PDF / Print). `html` is a whole page (`<html style="--z:100">`, no
+scripts, no external files) that the shared preview, the DV form's right pane and the View modal's pane show in a sandboxed frame
+(`prp_showHtml()`), with the zoom bar (`prp_zoomBar()` sets `--z`; 100 % = the page fits the frame's width). Pages: the **front**,
+and the **attachment** (when something overflowed); the **back** (Instructions + the 14-section Checklist) only with `back_page: true`, which nothing sends. The front is the form
+re-drawn as one SVG in points — boxes, rules and printed labels measured off `dv_background.pdf` — with the values over it at the
+PDF fields' own positions (`dv_form.pdf`'s AcroForm rectangles; the PDF fills its fields from the top, so the baseline is placed the
+same way). The Particulars + Computation, Box B's budget block and the redrawn >10-line grid are `DvPrintService`'s own overlay
+layouts (`compOverlayHtml()` / `boxBOverlayHtml()` / `gridOverlayHtml()` — the PDF overlays are built from the same HTML), so the preview
+places them where the PDF does. Lengths are `cqw` (1 pt = 100/612 of the sheet's width), so the proportions hold at any zoom. The
+values are blue; a part print (FMD / Accounting) shows the form faded with only that unit's own entries on a yellow highlight (the
+RFA's "Part II only"). Plain paper only — a `paper: 'preprinted'` preview shows the plain form. It is a **re-creation**: the PDF stays
+the official print, and the two can differ in small details (fonts, a label a pixel off). Nothing in the DV's preview can open the
+browser's PDF viewer any more, and it needs no `pdftk` / Ghostscript / Imagick (only the download does).
 
 | | |
 |---|---|
-| Endpoint | `POST /api/print/dv` (`format` = pdf only — html / docx → 400) |
-| Model / PDF | `DvPrintService::model()` / `pdf()` (`PrintService::DOCS` `'pdf_only' => true`) |
-| Preview | `prp_open(payload, { type: 'DV' })` — shows the PDF in the browser's viewer; no DOCX, no Edit Letterhead |
+| Endpoint | `POST /api/print/dv` (`format` = pdf only — html / docx → 400; `preview: true` → the HTML preview) |
+| Model / PDF / preview | `DvPrintService::model()` / `pdf()` (`PrintService::DOCS` `'pdf_only' => true`) / `DvHtmlService::html()` (`'preview_html'`) |
+| Preview | `prp_open(payload, { type: 'DV' })` — the form as HTML with a zoom bar; no DOCX, no Edit Letterhead |
 | Paper | Legal |
 | File name | `<voucher_number>` (blank → `DV-DRAFT`) |
-| Requires | `pdftk` on the PHP host (`/usr/bin/pdftk` in the Docker image; `PDFTK_PATH` overrides) |
+| Requires | `pdftk` on the PHP host for the PDF (`/usr/bin/pdftk` in the Docker image; `PDFTK_PATH` overrides); the preview needs nothing |
 
 **Two papers (`paper`):**
 
 - `plain` (default) — prints the whole form on blank paper:
   `_shared/template/dv_form.pdf` (the fields) filled and flattened over page 1 of
-  `dv_background.pdf` (the form itself), plus page 2 — the back, Instructions +
-  Checklist (`back_page: false` leaves it out).
+  `dv_background.pdf` (the form itself) — **one page** (12-17: the back, Instructions +
+  Checklist, is no longer printed; `back_page: true` adds it as page 2, nothing sends that).
 - `preprinted` — `_shared/template/dv.pdf`, REGIONAL's original field layout for
   the physical green forms: text only, to feed pre-printed DV stock. One page.
 

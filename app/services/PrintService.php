@@ -80,7 +80,7 @@ class PrintService
         'CFA' => ['service' => CfaPrintService::class, 'script' => 'gen_laareq_docx.js', 'paper' => 'A4', 'font' => 'Helvetica'],   // funding-request memo, the shared memo layout
         'MEMO' => ['service' => MemoRequestPrintService::class, 'script' => 'gen_laareq_docx.js', 'paper' => 'A4', 'font' => 'Helvetica'],   // the originating unit's memo request (non-FMD), the shared memo layout        // PDF-only forms ('pdf_only'): an official PDF form filled by the service's own
         // pdf() — no HTML / DOCX layout and no letterhead (the form has its own).
-        'DV'  => ['service' => DvPrintService::class, 'pdf_only' => true],
+        'DV'  => ['service' => DvPrintService::class, 'pdf_only' => true, 'preview_html' => DvHtmlService::class],   // the on-screen preview is the form as HTML (DvHtmlService); the download is the filled PDF
         'BIR2307' => ['service' => Bir2307PrintService::class, 'pdf_only' => true],   // a DV's Certificate of Creditable Tax Withheld at Source — payload { dv_id }
         'BIR2316' => ['service' => Bir2316PrintService::class, 'pdf_only' => true],
         'BIR1601C' => ['service' => Bir1601cPrintService::class, 'pdf_only' => true],
@@ -141,13 +141,11 @@ class PrintService
         }
 
         if (!empty($cfg['pdf_only'])) {
-            // the on-screen preview (payload `preview`) of a form that draws one as page images (DvPrintService::previewPages()):
-            // `pages` (base64 PNGs) instead of the PDF; when it can't, the PDF below
-            if (!empty($model['preview']) && method_exists($cfg['service'], 'previewPages')) {
-                $pages = (new $cfg['service']())->previewPages($model);
-                if ($pages) {
-                    return ['success' => true, 'filename' => $model['file_base'] . '.pdf', 'mime' => 'image/png', 'pages' => $pages];
-                }
+            // the on-screen preview (payload `preview`) of a form that draws one as HTML (DvHtmlService): `html` — a whole page,
+            // with no PDF viewer and nothing to rasterise — instead of the PDF
+            if (!empty($model['preview']) && !empty($cfg['preview_html'])) {
+                return ['success' => true, 'filename' => $model['file_base'] . '.html', 'mime' => 'text/html',
+                        'html' => (new $cfg['preview_html']())->html($model, new $cfg['service']())];
             }
             $bytes = (new $cfg['service']())->pdf($model);
 

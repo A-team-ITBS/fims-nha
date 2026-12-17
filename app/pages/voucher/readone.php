@@ -462,11 +462,10 @@ async function vr_open(id) {
     }
 }
 
-/* ── Live Print Preview (right pane) ── the official DV PDF (DvPrintService, POST print/dv with format pdf — the same payload
-   vr_print() opens in the shared print preview, prp_dvPayload()), shown beside the details like Process RFA's preview. The
-   modal widens to full size while it shows. Only the newest load may fill the pane (vr_previewSeq). */
+/* ── Live Print Preview (right pane) ── the DV as HTML (DvHtmlService, POST print/dv with preview — the same payload vr_print()
+   opens in the shared print preview, prp_dvPayload()), shown beside the details like Process RFA's preview. The modal widens
+   to full size while it shows. Only the newest load may fill the pane (vr_previewSeq). */
 let vr_previewSeq = 0;
-let vr_previewUrl = null;
 
 async function vr_loadPreview(dv) {
     const seq   = ++vr_previewSeq;
@@ -491,26 +490,12 @@ async function vr_loadPreview(dv) {
             body: JSON.stringify(Object.assign({}, prp_dvPayload(dv), { format: 'pdf', part: vr_dvPart(), preview: true })),   // the viewer's own print
         });
         const json = await res.json().catch(() => ({}));
-        if (!res.ok || !json.success || !(json.data || Array.isArray(json.pages))) throw new Error(json.message || `Request failed (${res.status}).`);
+        if (!res.ok || !json.success || typeof json.html !== 'string') throw new Error(json.message || `Request failed (${res.status}).`);
         if (seq !== vr_previewSeq) return;
-        // page images (like the RFA preview — no PDF viewer controls, the zoom in the pane's header); else the PDF
+        // the form as HTML (like the RFA preview — no PDF viewer controls, the zoom in the pane's header)
         const zoomBar = prp_zoomBar(pane.querySelector('.vr-preview-hdr'), () => $vr('vr-preview-frame'));
-        zoomBar.el.hidden = !Array.isArray(json.pages);
-        if (Array.isArray(json.pages)) {
-            if (vr_previewUrl) { URL.revokeObjectURL(vr_previewUrl); vr_previewUrl = null; }
-            prp_showPages(frame, json.pages, zoomBar.zoom());
-            msg.hidden = true;
-            return;
-        }
-        frame.removeAttribute('sandbox');
-        frame.removeAttribute('srcdoc');
-        const bin = atob(json.data);
-        const bytes = new Uint8Array(bin.length);
-        for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-        if (vr_previewUrl) URL.revokeObjectURL(vr_previewUrl);
-        vr_previewUrl = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
-        frame.src = vr_previewUrl + '#view=FitH';
-        frame.hidden = false;
+        zoomBar.el.hidden = false;
+        prp_showHtml(frame, json.html, zoomBar.zoom());
         msg.hidden = true;
     } catch (e) {
         if (seq !== vr_previewSeq) return;
@@ -525,7 +510,6 @@ function vr_hidePreview() {
     if (pane) pane.hidden = true;
     const frame = $vr('vr-preview-frame');
     if (frame) { frame.hidden = true; frame.removeAttribute('src'); frame.removeAttribute('srcdoc'); }
-    if (vr_previewUrl) { URL.revokeObjectURL(vr_previewUrl); vr_previewUrl = null; }
     const modal = $vr('vr-overlay').querySelector('.nha-modal');
     modal?.classList.remove('u-modal-full');
     modal?.classList.add('u-modal-xl');

@@ -50,7 +50,7 @@ $_prp_api = \PHPMaker2024\FIMS\Config('API.FIMS_URL');
     margin-top: 10px; padding: 8px 12px; border-radius: var(--rs, 7px);
     background: #FDECEC; color: #B42318; font-size: 13px;
 }
-/* Page-image previews (the DV — prp_showPages()): the zoom control, over the preview's top-right (or in a pane header) */
+/* HTML previews (the DV — prp_showHtml()): the zoom control, over the preview's top-right (or in a pane header) */
 .nha-root .prp-frame-wrap { position: relative; }
 .nha-root .prp-frame-wrap > .prp-zoom { position: absolute; top: 8px; right: 22px; z-index: 2; }
 .prp-zoom { display: inline-flex; align-items: center; gap: 2px; padding: 2px; border-radius: 6px; background: rgba(255,255,255,.95);
@@ -1684,35 +1684,30 @@ function prp_jevFromProforma(poNumber, receipt) {
 
 let prp_pdfUrl = null;   // blob URL of the PDF shown for a pdfOnly form
 
-/* ── Page-image previews ── a form that draws its preview as page images (the DV — DvPrintService::previewPages(), the
-   response's `pages`, base64 PNGs) shows them like the RFA's HTML preview: no PDF viewer controls, only a zoom (prp_zoomBar()).
-   Zoom 100 % = the page fits the frame's width. Also used by the DV view's own preview pane (voucher/readone.php). */
+/* ── HTML previews ── a form that draws its preview as real HTML (the DV — DvHtmlService, the response's `html`: the form's
+   pages, laid out in proportion to the width) shows it like the RFA's HTML preview: no PDF viewer controls, only a zoom
+   (prp_zoomBar()). Zoom 100 % = the page fits the frame's width. Also used by the DV form's and the DV view's own preview
+   panes (voucher/form.php, voucher/readone.php). */
 const PRP_ZOOM_STEPS = [50, 67, 75, 90, 100, 110, 125, 150, 175, 200, 250, 300];
 
-function prp_pagesHtml(pages, zoom) {
-    return '<!doctype html><html style="--z:' + zoom + '"><head><meta charset="utf-8"><style>'
-        + 'html,body{margin:0;background:#eceff1;}body{padding:14px 0 2px;}'
-        + '.pg{display:block;margin:0 auto 14px;width:calc((100vw - 32px) * var(--z) / 100);height:auto;background:#fff;'
-        + 'box-shadow:0 1px 4px rgba(0,0,0,.22);}'
-        + '</style></head><body>'
-        + pages.map((p, i) => '<img class="pg" alt="Page ' + (i + 1) + '" src="data:image/png;base64,' + p + '">').join('')
-        + '</body></html>';
+function prp_htmlDoc(html, zoom) {
+    return String(html).replace(/(<html\b[^>]*\bstyle="--z:)\d+/, '$1' + zoom);   // the page's own <html style="--z:100"> is what the zoom changes
 }
 
-/** Show page images in `frame` (replaced by a fresh copy — see prp_render()); returns the new frame. */
-function prp_showPages(frame, pages, zoom = 100) {
+/** Show the preview's HTML in `frame` (replaced by a fresh copy — see prp_render()); returns the new frame. */
+function prp_showHtml(frame, html, zoom = 100) {
     const fresh = frame.cloneNode(false);
     fresh.removeAttribute('src');
-    fresh.setAttribute('sandbox', 'allow-same-origin');   // images only: nothing runs inside; the zoom sets --z from outside
+    fresh.setAttribute('sandbox', 'allow-same-origin');   // markup only: nothing runs inside; the zoom sets --z from outside
     fresh.hidden = false;
-    fresh.srcdoc = prp_pagesHtml(pages, zoom);
+    fresh.srcdoc = prp_htmlDoc(html, zoom);
     frame.replaceWith(fresh);
     return fresh;
 }
 
 /**
- * The zoom control (− 100 % +, click the value for 100 %) for page images: created once in `host`, it zooms whatever
- * getFrame() returns at the time. Returns { el, zoom() }; el.hidden while the preview isn't page images.
+ * The zoom control (− 100 % +, click the value for 100 %) for an HTML preview: created once in `host`, it zooms whatever
+ * getFrame() returns at the time. Returns { el, zoom() }; el.hidden while the preview isn't an HTML one.
  */
 function prp_zoomBar(host, getFrame) {
     let el = host.querySelector(':scope > .prp-zoom');
@@ -1743,14 +1738,14 @@ function prp_zoomBar(host, getFrame) {
     return { el, zoom: () => Number(el.dataset.zoom) || 100 };
 }
 
-/** pdfOnly forms (the DV): fetch the PDF and show it in the frame (the browser's PDF viewer) — or its page images, when the form draws them. */
+/** pdfOnly forms: fetch the PDF and show it in the frame (the browser's PDF viewer) — or the form's HTML preview, when it draws one (the DV). */
 async function prp_renderPdf() {
     const seq = ++prp_renderSeq;
     const current = $prp('prp-frame');
     prp_showError('');
     prp_setReady(false);
     current.hidden = true;
-    $prp('prp-frame-wrap').querySelector(':scope > .prp-zoom')?.setAttribute('hidden', '');   // back once the page images show
+    $prp('prp-frame-wrap').querySelector(':scope > .prp-zoom')?.setAttribute('hidden', '');   // back once the HTML preview shows
     $prp('prp-msg').hidden = false;
     $prp('prp-msg').textContent = 'Loading preview…';
     try {
@@ -1758,10 +1753,10 @@ async function prp_renderPdf() {
         const json = await prp_request('pdf', { preview: true });
         if (seq !== prp_renderSeq) return;
         const zoomBar = prp_zoomBar($prp('prp-frame-wrap'), () => $prp('prp-frame'));
-        zoomBar.el.hidden = !Array.isArray(json.pages);
-        if (Array.isArray(json.pages)) {   // page images: no PDF viewer controls, only the zoom
+        zoomBar.el.hidden = typeof json.html !== 'string';
+        if (typeof json.html === 'string') {   // the form as HTML: no PDF viewer controls, only the zoom
             if (prp_pdfUrl) { URL.revokeObjectURL(prp_pdfUrl); prp_pdfUrl = null; }
-            prp_showPages(current, json.pages, zoomBar.zoom());
+            prp_showHtml(current, json.html, zoomBar.zoom());
             $prp('prp-msg').hidden = true;
             prp_setReady(true);
             return;
@@ -1800,7 +1795,7 @@ async function prp_render(opts = {}) {
     const silent = !!opts.silent && !current.hidden && !!current.contentDocument?.body;
     const seq = ++prp_renderSeq;
     prp_showError('');
-    $prp('prp-frame-wrap').querySelector(':scope > .prp-zoom')?.setAttribute('hidden', '');   // HTML preview: no page-image zoom
+    $prp('prp-frame-wrap').querySelector(':scope > .prp-zoom')?.setAttribute('hidden', '');   // a letterhead form's HTML: no zoom bar
     if (!silent) {
         prp_setReady(false);
         current.hidden = true;

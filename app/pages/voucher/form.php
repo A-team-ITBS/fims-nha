@@ -1248,12 +1248,12 @@ async function vf_loadPreview() {
             body: JSON.stringify(Object.assign({}, prp_dvPayload(vf_previewDv()), { format: 'pdf', part: '', preview: true })),
         });
         const json = await res.json().catch(() => ({}));
-        if (!res.ok || !json.success || !Array.isArray(json.pages)) throw new Error(json.message || `Request failed (${res.status}).`);
+        if (!res.ok || !json.success || typeof json.html !== 'string') throw new Error(json.message || `Request failed (${res.status}).`);
         if (seq !== vf_previewSeq) return;
         const zoomBar = prp_zoomBar(pane.querySelector('.vf-preview-hdr'), () => $vf('vf-preview-frame'));
         zoomBar.el.hidden = false;
         const scrollY = shown ? (frame.contentWindow?.scrollY || 0) : 0;
-        frame = prp_showPages(frame, json.pages, zoomBar.zoom());
+        frame = prp_showHtml(frame, json.html, zoomBar.zoom());
         if (scrollY) frame.addEventListener('load', () => frame.contentWindow?.scrollTo(0, scrollY), { once: true });
         msg.hidden = true;
         state.textContent = '';

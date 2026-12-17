@@ -921,7 +921,8 @@ class DeductionRemittanceService
 
         return ['create_dv' => $s['is_admin'] || in_array($rc, self::DV_RCS, true),
             'confirm' => $s['is_admin'] || in_array($rc, self::CONFIRM_RCS, true),
-            'remit' => $s['is_admin'] || $rc === self::RC_TREASURY];
+            'remit' => $s['is_admin'] || $rc === self::RC_TREASURY,
+            'admin' => (bool) $s['is_admin']];   // the superadmin: the page keeps Create DV for them although they can also remit
     }
 
     /**

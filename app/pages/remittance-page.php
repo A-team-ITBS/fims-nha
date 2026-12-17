@@ -227,8 +227,9 @@ const DR_MONTH_STATUS = {
 };
 const $dr = id => document.getElementById(id);
 let dr_onlyTreasury = false;
-// Treasury (can remit) does not create DVs — Create DV and its "waiting" hints are hidden for them
-const dr_canCreate = () => !!dr_can.create_dv && !dr_can.remit;
+// Treasury (can remit) does not create DVs — Create DV and its "waiting" hints are hidden for them. The superadmin can both
+// remit and create, so they keep Create DV (12-17).
+const dr_canCreate = () => !!dr_can.create_dv && (!dr_can.remit || !!dr_can.admin);
 // where an in-process remittance DV is, for someone who isn't creating it
 const DR_DV_STAGE = {
     DRAFT:          ['nha-bdg-gray', 'DV being prepared'],
