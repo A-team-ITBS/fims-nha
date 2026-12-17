@@ -273,7 +273,7 @@ function pcf_officerOptions() {
    The picker is rebuilt only if nothing has been chosen yet. */
 async function pcf_refreshOfficers() {
     try {
-        const json = await pcf_api('/accountable-officers/all?status=ACTIVE&with_accountability=1&without_petty_cash_fund=1');
+        const json = await pcf_api('accountable-officers/all?status=ACTIVE&with_accountability=1&without_petty_cash_fund=1');
         pcf_officers = json.data ?? [];
         const sel = $pcf('pcf-officer');
         if (sel.value) return;
@@ -387,7 +387,7 @@ async function pcf_onOfficerPicked() {
         return;
     }
     try {
-        const json = await pcf_api(`/petty-cash-funds/officer-defaults/${encodeURIComponent(officerId)}`);
+        const json = await pcf_api(`petty-cash-funds/officer-defaults/${encodeURIComponent(officerId)}`);
         const d = json.data ?? {};
         pcf_showOfficerInfo(d);
         if (d.rc_id) $pcf('pcf-rc').value = d.rc_id;
@@ -419,7 +419,7 @@ let pcf_accountability = null;     // the picked officer's bonded amount, or nul
 async function pcf_loadAccountability(officerId) {
     if (!officerId) return;
     try {
-        const json = await pcf_api(`/petty-cash-funds/officer-defaults/${encodeURIComponent(officerId)}`);
+        const json = await pcf_api(`petty-cash-funds/officer-defaults/${encodeURIComponent(officerId)}`);
         const d = json.data ?? {};
         $pcf('pcf-info-accountability').textContent = Number(d.accountability_amount) > 0
             ? pcf_money(d.accountability_amount)
@@ -486,7 +486,7 @@ function pcf_showOfficerInfo(d) {
 async function pcf_edit(id) {
     window.PagePreloader?.show();
     try {
-        const json = await pcf_api(`/petty-cash-funds/read/${encodeURIComponent(id)}`);
+        const json = await pcf_api(`petty-cash-funds/read/${encodeURIComponent(id)}`);
         pcf_openModal('edit', json.data);
     } catch (e) {
         pcf_toast(e.message, 'error');
@@ -553,7 +553,7 @@ function pcf_addDocRow() {
         try {
             const fd = new FormData();
             fd.append('file', f);
-            const json = await pcf_api('/upload/file', { method: 'POST', body: fd });
+            const json = await pcf_api('upload/file', { method: 'POST', body: fd });
             row.dataset.link = json.link || '';
             statusEl.textContent = 'Uploaded: ' + f.name;
             statusEl.className = 'pcf-doc-status ok';
@@ -617,7 +617,7 @@ async function pcf_save(ev) {
         // succeeded, so a validation failure cannot leave orphaned file rows
         // behind (the same order the memo request form settled on).
         const json = await pcf_api(
-            mode === 'edit' ? `/petty-cash-funds/update/${encodeURIComponent(id)}` : '/petty-cash-funds/add',
+            mode === 'edit' ? `petty-cash-funds/update/${encodeURIComponent(id)}` : 'petty-cash-funds/add',
             {
                 method : mode === 'edit' ? 'PATCH' : 'POST',
                 headers: { 'Content-Type': 'application/json' },
@@ -630,13 +630,13 @@ async function pcf_save(ev) {
         const fundId = mode === 'edit' ? id : json.petty_cash_fund_id;
         if (docs.length && fundId) {
             try {
-                const up = await pcf_api('/upload/multi-upload', {
+                const up = await pcf_api('upload/multi-upload', {
                     method : 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body   : JSON.stringify({ file_data: docs }),
                 });
                 if (up.multiple_node_id) {
-                    await pcf_api(`/petty-cash-funds/update/${encodeURIComponent(fundId)}`, {
+                    await pcf_api(`petty-cash-funds/update/${encodeURIComponent(fundId)}`, {
                         method : 'PATCH',
                         headers: { 'Content-Type': 'application/json' },
                         body   : JSON.stringify({ multiple_node_id: up.multiple_node_id }),

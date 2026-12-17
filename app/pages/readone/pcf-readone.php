@@ -212,7 +212,7 @@ async function pcfv_open(id) {
     $pcfv('pcfv-overlay').classList.add('open');
 
     try {
-        const json = await pcf_api(`/petty-cash-funds/read/${encodeURIComponent(id)}`);
+        const json = await pcf_api(`petty-cash-funds/read/${encodeURIComponent(id)}`);
 
         // The user may have closed this (or opened another fund) while it was loading.
         if (!$pcfv('pcfv-overlay').classList.contains('open')) return;
