@@ -512,9 +512,13 @@ const $pcf = id => document.getElementById(id);
 
 /* ── Fetch helper — same shape every other page here uses: a non-2xx or a
       { success:false } body both become a thrown Error carrying the server's
-      own message, so callers only ever handle one failure path. ────────────── */
+      own message, so callers only ever handle one failure path.
+      Pass the path WITHOUT a leading slash (pcf_api('petty-cash-funds/all')): on a sub-folder
+      deployment _shared/subfolder-prefix.php prefixes every quoted "/word" string, which would
+      double the folder after PCF_BASE (…/fims-nha/api/fims-nha/petty-cash-funds → 401). The
+      slash is joined here, after the prefixer has run. ────────────────────────────────────── */
 async function pcf_api(path, opts = {}) {
-    const res = await fetch(PCF_BASE + path, { credentials: 'same-origin', ...opts });
+    const res = await fetch(PCF_BASE + '/' + String(path).replace(/^\/+/, ''), { credentials: 'same-origin', ...opts });
     let json = null;
     try { json = await res.json(); } catch (_) { /* empty or non-JSON body */ }
     if (!res.ok || !json?.success) {
@@ -624,7 +628,7 @@ async function pcv_acknowledgeFund() {
     });
     if (!ask.isConfirmed) return;
     try {
-        await pcf_api(`/petty-cash-funds/acknowledge/${encodeURIComponent(fund.petty_cash_fund_id)}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ remarks: (ask.value || '').trim() }) });
+        await pcf_api(`petty-cash-funds/acknowledge/${encodeURIComponent(fund.petty_cash_fund_id)}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ remarks: (ask.value || '').trim() }) });
         pcf_toast('Fund acknowledged — you can now add Petty Cash Vouchers.', 'success');
         await pcv_loadFundFilter();
         pcf_load();
@@ -640,7 +644,7 @@ async function pcv_loadFundFilter() {
     const sel = $pcf('pcv-filter-fund');
     if (!sel) return;
     try {
-        const json = await pcf_api('/petty-cash-funds/all?status_code=ACTIVE,ACKNOWLEDGED');
+        const json = await pcf_api('petty-cash-funds/all?status_code=ACTIVE,ACKNOWLEDGED');
         pcv_funds = json.data ?? [];
         const keep = sel.value;
         sel.querySelectorAll('option[data-fund]').forEach(o => o.remove());   // reloading after an acknowledgement must not duplicate them
@@ -690,7 +694,7 @@ async function pcv_load() {
             page               : pcv_page,
             limit              : PCV_PAGE_SIZE,
         });
-        const json = await pcf_api(`/petty-cash-vouchers/list?${params}`);
+        const json = await pcf_api(`petty-cash-vouchers/list?${params}`);
 
         pcv_renderTable(json.data ?? []);
         pcv_renderPagination(json.pagination ?? {});
@@ -835,10 +839,10 @@ if (document.readyState === 'loading') {
    which simply leaves the select it feeds with nothing but its placeholder. */
 async function pcf_loadLookups() {
     const [officers, rcs, funds, statuses] = await Promise.allSettled([
-        pcf_api('/accountable-officers/all?status=ACTIVE&with_accountability=1&without_petty_cash_fund=1'),
-        pcf_api('/responsibility-center/all?status=Active'),
-        pcf_api('/type_of_fund/all'),
-        pcf_api('/petty-cash-funds/statuses'),
+        pcf_api('accountable-officers/all?status=ACTIVE&with_accountability=1&without_petty_cash_fund=1'),
+        pcf_api('responsibility-center/all?status=Active'),
+        pcf_api('type_of_fund/all'),
+        pcf_api('petty-cash-funds/statuses'),
     ]);
 
     if (officers.status === 'fulfilled') {
@@ -937,7 +941,7 @@ async function pcf_load() {
             page        : pcf_page,
             limit       : PCF_PAGE_SIZE,
         });
-        const json = await pcf_api(`/petty-cash-funds/list?${params}`);
+        const json = await pcf_api(`petty-cash-funds/list?${params}`);
 
         pcf_renderTable(json.data ?? []);
         pcf_renderPagination(json.pagination ?? {});
@@ -1168,7 +1172,7 @@ function pcf_createCashAdvanceDv(fundId) {
 async function pcf_setStatus(id, statusCode) {
     const closing = false;   // closing is a Fund Closure request now — this only re-activates
     try {
-        await pcf_api(`/petty-cash-funds/status/${encodeURIComponent(id)}`, {
+        await pcf_api(`petty-cash-funds/status/${encodeURIComponent(id)}`, {
             method : 'PATCH',
             headers: { 'Content-Type': 'application/json' },
             body   : JSON.stringify({ status_code: statusCode }),
@@ -1186,7 +1190,7 @@ async function pcf_setStatus(id, statusCode) {
 async function pcf_delete(id) {
     if (!await pcf_confirm('Delete this petty cash fund?', 'Its PCF number will not be reissued.', 'Delete', 'warning')) return false;
     try {
-        await pcf_api(`/petty-cash-funds/delete/${encodeURIComponent(id)}`, { method: 'DELETE' });
+        await pcf_api(`petty-cash-funds/delete/${encodeURIComponent(id)}`, { method: 'DELETE' });
         pcf_toast('Petty cash fund deleted.', 'success');
         pcf_load();
         return true;

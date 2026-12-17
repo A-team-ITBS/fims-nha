@@ -170,7 +170,7 @@ async function pcvr_saveRep() {
     if (!pcvr_fundId || !from || !to || !ids.length) return;
     $pcvr('pcvr-submit').disabled = true;
     try {
-        const json = await pcf_api('/petty-cash-vouchers/replenishments' + (pcvr_editId ? '/' + pcvr_editId : ''), {
+        const json = await pcf_api('petty-cash-vouchers/replenishments' + (pcvr_editId ? '/' + pcvr_editId : ''), {
             method: pcvr_editId ? 'PATCH' : 'POST', headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ petty_cash_fund_id: Number(pcvr_fundId), from, to, pcv_ids: ids }),
         });
@@ -198,7 +198,7 @@ function pcvr_bindEvents() {
 async function pcvr_loadTab() {
     pcvr_fillFunds();
     try {
-        pcvr_reps = (await pcf_api('/petty-cash-vouchers/replenishments')).data || [];
+        pcvr_reps = (await pcf_api('petty-cash-vouchers/replenishments')).data || [];
         pcvr_renderTab();
     } catch (e) {
         $pcf('pcvr-t-body').innerHTML = `<tr><td colspan="10" style="padding:16px;text-align:center;font-size:12px;">${pcf_esc(e.message)}</td></tr>`;
@@ -261,7 +261,7 @@ function pcvr_renderTab() {
 
 async function pcvr_repAction(id, path, okMsg) {
     try {
-        const json = await pcf_api(`/petty-cash-vouchers/replenishments/${encodeURIComponent(id)}/${path}`, { method: 'PATCH' });
+        const json = await pcf_api(`petty-cash-vouchers/replenishments/${encodeURIComponent(id)}/${path}`, { method: 'PATCH' });
         pcf_toast(json.message || okMsg, 'success');
         await pcvr_loadTab();
     } catch (e) { pcf_toast(e.message, 'error'); }
@@ -281,12 +281,12 @@ function pcvr_entriesHtml(lines) {
 }
 async function pcvr_view(id) {
     try {
-        const r = (await pcf_api('/petty-cash-vouchers/replenishments/' + encodeURIComponent(id))).data;
+        const r = (await pcf_api('petty-cash-vouchers/replenishments/' + encodeURIComponent(id))).data;
         pcvr_cur = r;
         const can = !!r.can_review;
         const short = iso => String(iso || '').slice(0, 10);
         // The Petty Cash Fund Record (Annex A) of this replenishment's period, with only its PCVs — shown beside the review.
-        const sum = await pcf_api('/petty-cash-vouchers/replenishment-summary?' + new URLSearchParams({
+        const sum = await pcf_api('petty-cash-vouchers/replenishment-summary?' + new URLSearchParams({
             petty_cash_fund_id: r.petty_cash_fund_id, from: short(r.period_from), to: short(r.period_to), except: id, pcv_ids: (r.pcv_ids || []).join(','),
         })).catch(() => null);
         const recHtml = sum?.data?.record ? pcvr_recordHtml(sum.data.record, short(r.period_from), short(r.period_to), sum.data.pcf_number) : '<div style="font-size:12px;color:var(--afims-text-muted, #62657E);">The fund record could not be loaded.</div>';
@@ -348,7 +348,7 @@ function pcvr_viewClose() { document.getElementById('pcvr-view-overlay').classLi
 
 async function pcvr_editRep(id) {
     try {
-        const r = (await pcf_api('/petty-cash-vouchers/replenishments/' + encodeURIComponent(id))).data;
+        const r = (await pcf_api('petty-cash-vouchers/replenishments/' + encodeURIComponent(id))).data;
         pcvr_fundId = String(r.petty_cash_fund_id);
         $pcf('pcvr-t-fund').value = pcvr_fundId;
         pcvr_open(r);
@@ -362,7 +362,7 @@ async function pcvr_submitRep(id) {
 async function pcvr_check(el) {
     const value = el.checked;
     try {
-        await pcf_api(`/petty-cash-vouchers/replenishments/${encodeURIComponent(pcvr_cur.replenishment_id)}/check`, {
+        await pcf_api(`petty-cash-vouchers/replenishments/${encodeURIComponent(pcvr_cur.replenishment_id)}/check`, {
             method: 'PATCH', headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ petty_cash_voucher_id: Number(el.dataset.pcv), check: el.dataset.chk, value }),
         });
@@ -382,7 +382,7 @@ async function pcvr_returnItem(pcvId) {
         inputValidator: v => (!v || !v.trim() ? 'Say what the custodian must comply with.' : undefined) });
     if (!res.isConfirmed) return;
     try {
-        const json = await pcf_api(`/petty-cash-vouchers/replenishments/${encodeURIComponent(pcvr_cur.replenishment_id)}/return-item`, {
+        const json = await pcf_api(`petty-cash-vouchers/replenishments/${encodeURIComponent(pcvr_cur.replenishment_id)}/return-item`, {
             method: 'PATCH', headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ petty_cash_voucher_id: Number(pcvId), remarks: res.value.trim(), checks: pcvr_checksOf(pcvId) }),
         });
@@ -396,7 +396,7 @@ async function pcvr_returnRec() {
         inputValidator: v => (!v || !v.trim() ? 'Say what the custodian must comply with.' : undefined) });
     if (!res.isConfirmed) return;
     try {
-        const json = await pcf_api(`/petty-cash-vouchers/replenishments/${encodeURIComponent(pcvr_cur.replenishment_id)}/return`, {
+        const json = await pcf_api(`petty-cash-vouchers/replenishments/${encodeURIComponent(pcvr_cur.replenishment_id)}/return`, {
             method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ remarks: res.value.trim() }),
         });
         pcf_toast(json.message || 'Returned.', 'success');
@@ -407,7 +407,7 @@ async function pcvr_returnRec() {
 async function pcvr_approve() {
     if (!await pcf_confirm('Approve this replenishment?', 'The custodian can then raise its RFA.', 'Approve', 'question')) return;
     try {
-        const json = await pcf_api(`/petty-cash-vouchers/replenishments/${encodeURIComponent(pcvr_cur.replenishment_id)}/approve`, { method: 'PATCH' });
+        const json = await pcf_api(`petty-cash-vouchers/replenishments/${encodeURIComponent(pcvr_cur.replenishment_id)}/approve`, { method: 'PATCH' });
         pcf_toast(json.message || 'Approved.', 'success');
         pcvr_viewClose(); await pcvr_loadTab();
     } catch (e) { pcf_toast(e.message, 'error'); }
@@ -424,7 +424,7 @@ async function pcvr_confirmReceipt(id) {
     });
     if (!ask.isConfirmed) return;
     try {
-        const json = await pcf_api(`/petty-cash-vouchers/replenishments/${encodeURIComponent(id)}/receive`, {
+        const json = await pcf_api(`petty-cash-vouchers/replenishments/${encodeURIComponent(id)}/receive`, {
             method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ remarks: (ask.value || '').trim() }),
         });
         pcf_toast(json.message || 'Receipt confirmed.', 'success');
@@ -446,7 +446,7 @@ async function pcvr_goRfa(repId, amount, fundId, repNo, from, to, pcvCount) {
     // The COE accounts of the RFA: the PCVs' expense accounts (the debit side of their entries — not the Petty Cash credit), one line per account code.
     let coeLines = [];
     try {
-        const rec = (await pcf_api('/petty-cash-vouchers/replenishments/' + encodeURIComponent(repId))).data;
+        const rec = (await pcf_api('petty-cash-vouchers/replenishments/' + encodeURIComponent(repId))).data;
         const by = new Map();
         (rec.items || []).filter(i => i.status !== 'RETURNED').forEach(i => (i.entries || []).forEach(l => {
             const d = Number(l.debit) || 0;
@@ -582,7 +582,7 @@ async function pcvr_load(keepSelection = false) {
         if (pcvr_editId) q.except = pcvr_editId;   // the Draft's own PCVs stay available to it
         if (keepSelection) q.pcv_ids = pcvr_selectedIds().join(',');
         else if (pcvr_editIds) { q.pcv_ids = pcvr_editIds.join(','); pcvr_editIds = null; }   // first load of an edit: its PCVs ticked
-        const d = (await pcf_api('/petty-cash-vouchers/replenishment-summary?' + new URLSearchParams(q))).data;
+        const d = (await pcf_api('petty-cash-vouchers/replenishment-summary?' + new URLSearchParams(q))).data;
         if (seq !== pcvr_seq) return;   // a newer period was picked meanwhile
         $pcvr('pcvr-auth').textContent  = pcf_money(d.authorized_amount);
         $pcvr('pcvr-auth-s').textContent = d.pcf_number || '';
