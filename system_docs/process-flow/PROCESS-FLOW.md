@@ -541,8 +541,15 @@ flowchart TD
 
 **Needs:** Section 1, step 12 (an Active admin fee rate; payee vendor V-SB-005 NHA Corporate Fund) and a **released
 project billing DV** — a DV RELEASED in Section 9 that draws from an RFA with project blocks and is ticked as a
-**Project billing voucher** (the checkbox under Particulars on the DV form, `disbursement_vouchers.is_billing`). **Sidebar:** Accounts Set-up → Administration Fees (the billings), Administration Fee Rate; DV
-Processing → Disbursement Voucher, Disbursement Preparation (FTLA Preparation tab).
+**Project billing voucher** (the checkbox under Particulars on the DV form, `disbursement_vouchers.is_billing`). **Sidebar:** DV Processing → Administration Fees (the billings),
+Disbursement Voucher, Disbursement Preparation (FTLA Preparation tab); Accounts Set-up → Administration Fee Rate.
+**User guide with screenshots (Word, for Accounting / FMD / Treasury):** [ADMIN-FEE-PROCESS-FLOW.docx](ADMIN-FEE-PROCESS-FLOW.docx) — the whole flow from
+the billing DV to the Admin Fee DV and the FTLA Request Memo, recorded on 2026-12-17 with the "E2E TEST" records (RFA 2643-87-01, billing DVs 26-12-0003 / 26-12-0004,
+Admin Fee DV 26-12-0005, FTLA-2026-12-0001).
+On the billing DV, pick the **RFA before the vendor**: the RFA fills in the vendor and the DV's account code (the RFA line's project account, e.g.
+1-04-03-020). Picking a vendor first sets the account code to the vendor's own account (e.g. 2-01-01-010 Accounts Payable) and the RFA does not overwrite it;
+the Admin Fee DV then debits Accounts Payable instead of the project account (`AdminFeeService::entryFor()` falls back to the billing's SETUP JEV debit,
+which for a PO / contract DV is 2-01-01-010-01 Accounts Payable 1).
 **Billing status:** Draft → For FMD Approval → Approved / Disapproved → In DV / In FTLA → Collected.
 NHA charges an administration fee (rate × billing amount) on each released project billing; it is paid **from the
 project's fund to the NHA Corporate Fund** through an **Admin Fee DV** — one DV per billing, on the billing's RFA
@@ -567,7 +574,7 @@ Management Fees income (4-02-02-340) is on this DV only if Accounting adds it as
 
 | Step | Log in as | Where (sidebar → page) | Do this | Expected result |
 |---|---|---|---|---|
-| 1 | Accounting Section Chief (RC 012) | Accounts Set-up → Administration Fees → **Select Billing DVs** | Filter (program, released dates, search); tick one or more released billing DVs; **Add to Draft** | One **Draft** row per DV; fee = billing amount × the Active rate (shown per row with the rate); the DVs leave the Select list |
+| 1 | Accounting Section Chief (RC 012) | DV Processing → Administration Fees → **Select Billing DVs** | Filter (program, released dates, search); tick one or more released billing DVs; **Add to Draft** | One **Draft** row per DV; fee = billing amount × the Active rate (shown per row with the rate); the DVs leave the Select list |
 | 1a | Accounting (alternative) | Select Billing DVs | No Active rate | Refused — "There is no Active admin fee rate — set one on the Admin Fee Rates page first" |
 | 1b | Accounting (alternative) | Administration Fees → **Remove** on a Draft row | Remove it | Row deleted; its DV can be picked again |
 | 1c | Any user (alternative) | Administration Fees | Open the page with no billings, filter to nothing, or the list cannot be loaded | The table says **"No data available."** ("… for the selected filters"; when loading fails, the reason and "Press Refresh to try again" — no action buttons) |
@@ -631,7 +638,7 @@ OUTSTANDING → STALE, or CANCELLED / VOIDED. **Release:** PENDING → NOTIFIED 
 | 6a | Treasury Officer (alternative) | FTLA / Prepare Check | Use a DV already on an FTLA for a check, or the reverse | Not offered / refused — one release per DV |
 | 6b | Accounting (RC 012) or a regional office | Disbursement Preparation → FTLA Preparation → **FTLA Request** (or Administration Fee → Collect Admin Fee → Create FTLA Request Memo) | Fill the memo to Treasury: Type (Accounting defaults to Admin Fee Fund Transfer, others to Regional Fund Transfer), FOR name / title (required), Particulars (required), Amount, Credit Account, RFA Number (search; only RFAs with a balance), signatory; **Submit to Treasury** (confirm) | Saved as a **DRAFT FTLA** in the FTLA list with that Type; the memo is locked at once (read-only, print only). Treasury opens the Draft FTLA with Edit, adds the debit account and DVs, and continues with steps 6–8 |
 | 6c | Any user (negative) | FTLA Request | Submit to Treasury with FOR — Name, FOR — Title or Particulars blank, or amount 0 | Refused — "… is required." / "Amount must be greater than zero." |
-| 6d | Accounting (RC 012) | Accounts Set-up → Administration Fees → Collect Admin Fee → **Create FTLA Request Memo** (Section 8C, step 8) | The memo opens here filled for the ticked admin fee billings (amount, Type Admin Fee Fund Transfer, titles); type the names; **Submit to Treasury** | The billings show **In FTLA** on Administration Fees and leave Collect Admin Fee; **Collected** once this FTLA is COMPLETED; cancelling the FTLA frees them |
+| 6d | Accounting (RC 012) | DV Processing → Administration Fees → Collect Admin Fee → **Create FTLA Request Memo** (Section 8C, step 8) | The memo opens here filled for the ticked admin fee billings (amount, Type Admin Fee Fund Transfer, titles); type the names; **Submit to Treasury** | The billings show **In FTLA** on Administration Fees and leave Collect Admin Fee; **Collected** once this FTLA is COMPLETED; cancelling the FTLA frees them |
 | 7 | Treasury | FTLA | Move it through For RM Approval → For Review → For Approval → Approved → Transmitted to Bank → Validated (bank confirmed) | Status Validated |
 | 8 | Treasury | FTLA | Submit to Accounting | **One combined payment JEV posted** for every DV on the FTLA (Dr Accounts Payable per DV / Cr Cash); every listed DV becomes RELEASED; the JEV print shows **ADADJ** |
 | 8a | Treasury | FTLA (Settlement to Main Depository — fund sweeping) | Submit to Accounting | **Settlement JEV posted** (Dr the Main Depository bank, Cr each swept bank — each bank's own Cash SL when tagged, else its GL); no DV is involved |

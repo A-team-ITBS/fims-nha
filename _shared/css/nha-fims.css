@@ -468,6 +468,8 @@ body { font-family: var(--font-body); }
 .u-rounded-l-0  { border-top-left-radius: 0 !important; border-bottom-left-radius: 0 !important; }
 .u-rounded-t-8  { border-top-left-radius: 8px !important; border-top-right-radius: 8px !important; }
 .u-rounded-b-8  { border-bottom-left-radius: 8px !important; border-bottom-right-radius: 8px !important; }
+.u-rounded-t-10 { border-top-left-radius: 10px !important; border-top-right-radius: 10px !important; }
+.u-rounded-b-10 { border-bottom-left-radius: 10px !important; border-bottom-right-radius: 10px !important; }
 .u-rounded-t-12 { border-top-left-radius: 12px !important; border-top-right-radius: 12px !important; }
 .u-rounded-b-12 { border-bottom-left-radius: 12px !important; border-bottom-right-radius: 12px !important; }
 

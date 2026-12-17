@@ -27,9 +27,13 @@ try {
 /* Investment Property — only what nha-fims.css has no class for. From nha-fims.css: the Actions menu (nha-tools-menu,
    nha-tools-dropdown, nha-menu-item; dark through nha-tools-dark on the root), the JEV status pill of the Depreciation
    Entries (nha-jev-st), the schedule / pro-forma split of Create JEV and its zoom buttons (nha-split nha-split-7-5,
-   nha-split-panel, nha-zoom) and the u-* utilities (u-text-right, u-nowrap, u-text-center, u-font-semibold). The colours
-   with no matching token (the green "new asset" highlight, the status chips, the red / green messages) are this page's own.
-   The printed reports (window.open / the schedule's srcdoc) keep their own CSS further down. */
+   nha-split-panel, nha-zoom). The font size / weight, spacing, layout, borders and corners are the u-* utilities on the
+   elements, in the HTML the script builds too (u-text-*, u-font-*, u-m* / u-p*, u-flex / u-grid, u-border*, u-rounded-*).
+   Left here: the colours with no matching token (the green "new asset" highlight, the status chips, the red / green
+   messages, the delete ×), the borders in such a colour, the borders of the inputs and the quarter buttons (their
+   :focus / :hover / active colour must win over a utility), padding of 9px (no utility), the table cells, positions,
+   widths / heights, the grid columns and the z-index. The printed reports (window.open / the schedule's srcdoc) keep
+   their own CSS further down. */
 
 /* the list: many columns, it scrolls sideways; its headers are centred (the cells keep their own alignment) */
 #ipr-root .nha-tbl th { white-space:nowrap;line-height:1.3; }
@@ -43,101 +47,73 @@ try {
 #ipr-root .nha-tbl tr.ipr-new td { background:#ECF8F0; }
 #ipr-root .nha-tbl tr.ipr-new td:first-child { box-shadow:inset 3px 0 0 #16A34A; }
 html.afims-dark[data-bs-theme="dark"] #ipr-root .nha-tbl tr.ipr-new td { background:#12301F; }
-.ipr-newtag { display:inline-block;margin-top:4px;padding:2px 8px;border-radius:999px;background:#DCF1E3;color:#166534;font-size:var(--fs-2xs);font-weight:var(--fw-bold);letter-spacing:.03em;white-space:nowrap; }
-.ipr-newnote { margin:0 0 14px;padding:10px 14px;border-radius:8px;background:#ECF8F0;border:1px solid #B6DEC2;color:#166534;font-size:var(--fs-sm);font-weight:var(--fw-semibold); }
+.ipr-newtag { background:#DCF1E3;color:#166534;letter-spacing:.03em; }
+.ipr-newnote { background:#ECF8F0;border:1px solid #B6DEC2;color:#166534; }
 /* the status of the property: Existing (green) / Demolished (red) */
-.ipr-stat { display:inline-block;padding:2px 9px;border-radius:999px;font-size:var(--fs-xs);font-weight:var(--fw-bold);white-space:nowrap;background:#DCF1E3;color:#166534; }
+.ipr-stat { padding:2px 9px;background:#DCF1E3;color:#166534; }
 .ipr-stat-demolished { background:#FEE2E2;color:#991B1B; }
 
 /* Book / Region filter dropdowns (searchable) */
 .ipr-fc { position:relative;min-width:230px; }
 .ipr-fc input { width:100%;box-sizing:border-box;padding-right:28px; }
-.ipr-fc-clear { position:absolute;right:6px;top:50%;transform:translateY(-50%);border:0;background:none;cursor:pointer;font-size:var(--fs-lg);line-height:1;color:var(--afims-text-secondary, #6b7280);padding:2px 4px; }
+.ipr-fc-clear { position:absolute;right:6px;top:50%;transform:translateY(-50%);background:none;cursor:pointer;color:var(--afims-text-secondary, #6b7280); }
 .ipr-fc-list { display:none;position:absolute;z-index:60;top:calc(100% + 4px);left:0;min-width:100%;width:max-content;max-width:min(420px, 90vw);max-height:260px;overflow:auto;
-              background:var(--afims-surface, #fff);border:1px solid var(--afims-border, #d1d5db);border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,.12); }
+              background:var(--afims-surface, #fff);box-shadow:0 8px 24px rgba(0,0,0,.12); }
 .ipr-fc.open .ipr-fc-list { display:block; }
 .ipr-fc.ipr-fc-right .ipr-fc-list { left:auto;right:0; }   /* the last filter opens leftwards so its list stays on screen */
-.ipr-fc-opt { padding:8px 12px;font-size:var(--fs-base);cursor:pointer;white-space:normal;word-break:break-word; }
+.ipr-fc-opt { cursor:pointer; }
 .ipr-fc-opt:hover { background:var(--afims-surface-subtle, #F4F7FA); }
-.ipr-fc-opt.active { font-weight:var(--fw-semibold);color:var(--afims-primary, #1d4ed8); }
-.ipr-fc-empty { padding:8px 12px;font-size:var(--fs-base);color:var(--afims-text-secondary, #6b7280); }
+.ipr-fc-opt.active { color:var(--afims-primary, #1d4ed8); }   /* not u-text-primary: that one is lighter in dark mode */
+.ipr-fc-empty { color:var(--afims-text-secondary, #6b7280); }
 
-/* Depreciation Entries: the JEV number and the particulars column */
+/* Depreciation Entries: the JEV number (not u-text-primary: lighter in dark mode) and the particulars column */
 #ipr-root .ipr-dep-jev { color:var(--afims-primary, #0035A9); }
-#ipr-root .ipr-dep-part { min-width:320px;white-space:normal; }
-#ipr-root .ipr-mr-6 { margin-right:6px; }
+#ipr-root .ipr-dep-part { min-width:320px; }
 
 /* View window */
-.ipr-grid { display:grid;grid-template-columns:repeat(2, minmax(0, 1fr));gap:12px 24px; }
-.ipr-k { font-size:var(--fs-xs);font-weight:var(--fw-semibold);text-transform:uppercase;letter-spacing:var(--ls-wide);color:var(--afims-text-muted, #62657E); }
-.ipr-v { font-size:var(--fs-base);color:var(--afims-text, #1A1B21);margin-top:2px;word-break:break-word; }
-.ipr-card { border:1px solid var(--afims-border, #E4ECF2);border-radius:10px;padding:14px 16px;margin-bottom:14px; }
-.ipr-card h4 { margin:0 0 10px;font-size:var(--fs-base);font-weight:var(--fw-bold);color:var(--afims-heading-fill, #000E3E); }
+.ipr-grid { grid-template-columns:repeat(2, minmax(0, 1fr));gap:12px 24px; }
+.ipr-card h4 { color:var(--afims-heading-fill, #000E3E); }
 html.afims-dark[data-bs-theme="dark"] .ipr-card h4 { color:#FFFFFF; }
 @media (max-width:760px) { .ipr-grid { grid-template-columns:minmax(0, 1fr); } }
 
 /* Signatories / Quarterly Report windows: small, with the year box and the quarter picker */
 #ipr-root .ipr-modal-sig { max-width:460px; }
 #ipr-root .ipr-modal-qtr { max-width:380px; }
-.ipr-sig-k { margin-bottom:4px; }
-.ipr-sig-row { display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:14px; }
-.ipr-sig-row:last-child { margin-bottom:0; }
-#ipr-root .ipr-qtr-year { margin-bottom:14px; }
-#ipr-root .ipr-qtr-k { margin-bottom:8px; }
-.ipr-qtr-picker { display:grid;grid-template-columns:repeat(4, minmax(0, 1fr));gap:8px; }
-.ipr-qtr-opt { display:flex;flex-direction:column;align-items:center;gap:2px;padding:10px 4px;border-radius:8px;cursor:pointer;font-size:15px;font-weight:var(--fw-bold);font-family:inherit;   /* 15px: between --fs-md and --fs-lg */
+.ipr-qtr-opt { cursor:pointer;font-size:15px;font-family:inherit;   /* 15px: between --fs-md and --fs-lg */
     border:1px solid var(--afims-border, #E4ECF2);background:var(--afims-surface, #FFFFFF);color:var(--afims-text, #1A1B21); }
-.ipr-qtr-opt small { font-size:var(--fs-2xs);font-weight:var(--fw-medium);color:var(--afims-text-muted, #62657E); }
 .ipr-qtr-opt:hover, .ipr-qtr-opt.active { border-color:var(--afims-primary, #0035A9);background:var(--afims-primary-soft, #E6EBF6); }
-.ipr-ef { display:flex;flex-direction:column;gap:4px; }
-.ipr-ef label { font-size:var(--fs-xs);font-weight:var(--fw-semibold);text-transform:uppercase;letter-spacing:var(--ls-wide);color:var(--afims-text-muted, #62657E); }
-.ipr-ef-input { width:100%;box-sizing:border-box;padding:9px 12px;font-size:var(--fs-md);font-family:inherit;color:var(--afims-text, #1A1B21);background:var(--afims-surface, #FFFFFF);border:1px solid var(--afims-border, #E4ECF2);border-radius:8px; }
+.ipr-ef-input { width:100%;box-sizing:border-box;padding:9px 12px;font-family:inherit;color:var(--afims-text, #1A1B21);background:var(--afims-surface, #FFFFFF);border:1px solid var(--afims-border, #E4ECF2); }
 .ipr-ef-input:focus { outline:none;border-color:var(--afims-primary, #0035A9); }
 /* the red message of a window (green once the JEV is submitted); shown with ipr-ef-show */
-.ipr-ef-err { display:none;margin-top:12px;padding:9px 12px;border-radius:8px;background:#FEE2E2;color:#991B1B;font-size:var(--fs-sm);font-weight:var(--fw-semibold); }
-.ipr-ef-err.ipr-ef-show { display:block;margin:0 0 12px; }
+.ipr-ef-err { display:none;padding:9px 12px;background:#FEE2E2;color:#991B1B; }
+.ipr-ef-err.ipr-ef-show { display:block; }
 .ipr-ef-err.ipr-pf-ok { background:#E7F6EC;color:#166534;border:1px solid #BBE5C8; }
 
 /* Create JEV: a full-screen window, the schedule on the left (nha-split-panel), the pro-forma card on the right */
-#ipr-root .ipr-modal-full { width:100vw !important;max-width:100vw !important;height:100vh !important;max-height:100vh !important;border-radius:0 !important; }
-.ipr-dpg-head { display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:14px; }
-.ipr-dpg-head .ipr-pf-title { margin:0; }
-.ipr-dpg-empty { padding:20px;text-align:center;color:var(--afims-text-muted, #62657E);font-size:var(--fs-sm); }
-.ipr-dep-sch { width:100%;height:calc(100vh - 360px);min-height:300px;border:1px solid var(--afims-border, #E4ECF2);border-radius:8px;background:#fff; }   /* the report is paper: white in dark mode too */
+#ipr-root .ipr-modal-full { width:100vw !important;max-width:100vw !important;height:100vh !important;max-height:100vh !important; }
+.ipr-dep-sch { width:100%;height:calc(100vh - 360px);min-height:300px;background:#fff; }   /* the report is paper: white in dark mode too */
 /* the pro-forma card: same look as the IAR module's Pro-forma JEV (Book, Particulars, account table, total, Print JEV / Submit) */
-.ipr-pf-title { font-size:var(--fs-xs);font-weight:var(--fw-semibold);text-transform:uppercase;letter-spacing:var(--ls-wide);color:var(--afims-text-muted, #62657E);margin:0 0 14px; }
-.ipr-pf-lbl { display:block;margin:0 0 6px;font-size:var(--fs-sm);font-weight:var(--fw-bold);text-transform:uppercase;letter-spacing:var(--ls-wide);color:var(--afims-text, #1A1B21); }
-.ipr-pf-lbl .req { color:#DC3545; } .ipr-pf-lbl .opt { font-weight:var(--fw-normal);text-transform:none;letter-spacing:0;color:var(--afims-text-muted, #62657E); }
-.ipr-pf-input { width:100%;box-sizing:border-box;padding:9px 12px;font-size:var(--fs-md);font-family:inherit;color:var(--afims-text, #1A1B21);
-    background:var(--afims-surface, #fff);border:1px solid var(--afims-border, #E4ECF2);border-radius:8px; }
+.ipr-pf-lbl .req { color:#DC3545; }
+.ipr-pf-input { width:100%;box-sizing:border-box;padding:9px 12px;font-family:inherit;color:var(--afims-text, #1A1B21);
+    background:var(--afims-surface, #fff);border:1px solid var(--afims-border, #E4ECF2); }
 .ipr-pf-input:focus { outline:none;border-color:var(--afims-primary, #0035A9); }
 .ipr-pf-input[readonly], .ipr-pf-input:disabled { background:var(--afims-surface-subtle, #F4F7FA);color:var(--afims-text-secondary, #5B5E73); }
 textarea.ipr-pf-input { resize:vertical; }
-.ipr-pf-field { margin-bottom:16px; }
-.ipr-pf-tbl { border:1px solid var(--afims-border, #E4ECF2);border-radius:10px;overflow:visible; }
-.ipr-pf-row { display:grid;grid-template-columns:minmax(0, 1fr) 190px 190px;align-items:center;border-top:1px solid var(--afims-border, #E4ECF2); }
-.ipr-pf-row:first-child { border-top:0; }
-.ipr-pf-row > div { padding:10px 12px;min-width:0; }
+.ipr-pf-row { grid-template-columns:minmax(0, 1fr) 190px 190px; }
+.ipr-pf-row > div { padding:10px 12px;min-width:0; }   /* the cells of every row (the script builds them in several places) */
 .ipr-pf-row-e { grid-template-columns:minmax(0,1fr) 170px 170px 38px; }
-.ipr-pf-head { background:var(--afims-surface-subtle, #F4F7FA);font-size:var(--fs-sm);font-weight:var(--fw-semibold);color:var(--afims-text-secondary, #5B5E73);border-radius:10px 10px 0 0; }
-.ipr-pf-head > div:nth-child(n+2) { text-align:center; }
-.ipr-pf-money { display:flex;align-items:center;gap:8px; } .ipr-pf-money span { color:var(--afims-text-secondary, #5B5E73); }
+.ipr-pf-head { background:var(--afims-surface-subtle, #F4F7FA);color:var(--afims-text-secondary, #5B5E73); }
+.ipr-pf-money span { color:var(--afims-text-secondary, #5B5E73); }
 .ipr-pf-money .ipr-pf-input { text-align:right; }
-.ipr-pf-total { background:var(--afims-surface-subtle, #F4F7FA);font-weight:var(--fw-bold);border-radius:0 0 10px 10px; }
-.ipr-pf-total .lbl { text-align:right;font-size:var(--fs-sm);text-transform:uppercase;letter-spacing:var(--ls-wide); }
-.ipr-pf-total .ipr-pf-money { justify-content:space-between; }
+.ipr-pf-total { background:var(--afims-surface-subtle, #F4F7FA); }
 @media (max-width:900px) { .ipr-pf-row { grid-template-columns:minmax(0, 1fr) 1fr 1fr; } }
-.ipr-dp-del { width:30px;height:30px;border:1px solid rgba(220,53,69,.4);border-radius:6px;background:none;color:#DC3545;font-size:18px;line-height:1;cursor:pointer; }   /* the × glyph */
+.ipr-dp-del { width:30px;height:30px;border:1px solid rgba(220,53,69,.4);background:none;color:#DC3545;cursor:pointer; }   /* the × glyph */
 .ipr-dp-del:hover { background:#DC3545;color:#fff; }
-/* + Add row, and the balance check (green when balanced, red when not) */
-.ipr-dp-bar { display:flex;justify-content:space-between;align-items:center;margin-top:8px; }
-.ipr-dp-bal { font-size:var(--fs-sm);font-weight:var(--fw-semibold); }
+/* the balance check: green when balanced, red when not */
 .ipr-dp-bal.ok { color:#166534; } .ipr-dp-bal.bad { color:#B91C1C; }
-.ipr-pf-actions { display:flex;justify-content:flex-end;margin-top:14px; }
-.ipr-pf-btn { height:38px;padding:0 24px;border-radius:8px;border:1px solid var(--afims-heading-fill, #000E3E);background:var(--afims-heading-fill, #000E3E);
-    color:var(--afims-pure-white, #FFFFFF);font-size:var(--fs-base);font-weight:var(--fw-semibold);font-family:var(--font-body);cursor:pointer; }
+.ipr-pf-btn { height:38px;border:1px solid var(--afims-heading-fill, #000E3E);background:var(--afims-heading-fill, #000E3E);color:var(--afims-pure-white, #FFFFFF);cursor:pointer; }
 .ipr-pf-btn:hover:not(:disabled) { opacity:.9; } .ipr-pf-btn:disabled { opacity:.5;cursor:not-allowed; }
-#ipr-dep-create-print { height:38px;padding:0 16px;font-size:var(--fs-base);margin-right:8px; }
+#ipr-dep-create-print { height:38px; }
 </style>
 
 <div id="ipr-root" class="nha-root nha-tools-dark">
@@ -253,7 +229,7 @@ textarea.ipr-pf-input { resize:vertical; }
 
     <!-- ── CREATE DEPRECIATION JEV (POST /infra-iar/depreciation-submit): the user selects the Book; the particulars and the accounts come from the category ── -->
     <div class="nha-overlay" id="ipr-dep-create">
-        <div class="nha-modal u-modal-lg ipr-modal-full">
+        <div class="nha-modal u-modal-lg ipr-modal-full u-rounded-0">
             <div class="nha-modal-hdr">
                 <h3>Create Depreciation JEV</h3>
                 <button type="button" class="nha-modal-close" id="ipr-dep-create-close" aria-label="Close">&times;</button>
@@ -283,15 +259,15 @@ textarea.ipr-pf-input { resize:vertical; }
         <div class="nha-modal ipr-modal-sig">
             <div class="nha-modal-hdr"><h3>Signatories</h3><button type="button" class="nha-modal-close" id="ipr-sig-close" aria-label="Close">&times;</button></div>
             <div class="nha-modal-body">
-                <div class="ipr-ef-err" id="ipr-sig-err"></div>
-                <div class="ipr-k ipr-sig-k">Prepared by</div>
-                <div class="ipr-sig-row"><input type="text" id="ipr-sig-n0" class="ipr-ef-input" placeholder="Name"><input type="text" id="ipr-sig-p0" class="ipr-ef-input" placeholder="Position/Title"></div>
-                <div class="ipr-k ipr-sig-k">Reviewed by</div>
-                <div class="ipr-sig-row"><input type="text" id="ipr-sig-n1" class="ipr-ef-input" placeholder="Name"><input type="text" id="ipr-sig-p1" class="ipr-ef-input" placeholder="Position/Title"></div>
-                <div class="ipr-k ipr-sig-k">Certified correct</div>
-                <div class="ipr-sig-row"><input type="text" id="ipr-sig-n2" class="ipr-ef-input" placeholder="Name"><input type="text" id="ipr-sig-p2" class="ipr-ef-input" placeholder="Position/Title"></div>
+                <div class="ipr-ef-err u-mb-12 u-rounded-8 u-text-sm u-font-semibold" id="ipr-sig-err"></div>
+                <div class="u-mb-4 u-text-xs u-font-semibold u-uppercase u-tracking-wide u-text-muted">Prepared by</div>
+                <div class="u-grid u-grid-cols-2 u-gap-8 u-mb-14"><input type="text" id="ipr-sig-n0" class="ipr-ef-input u-text-base u-rounded-8" placeholder="Name"><input type="text" id="ipr-sig-p0" class="ipr-ef-input u-text-base u-rounded-8" placeholder="Position/Title"></div>
+                <div class="u-mb-4 u-text-xs u-font-semibold u-uppercase u-tracking-wide u-text-muted">Reviewed by</div>
+                <div class="u-grid u-grid-cols-2 u-gap-8 u-mb-14"><input type="text" id="ipr-sig-n1" class="ipr-ef-input u-text-base u-rounded-8" placeholder="Name"><input type="text" id="ipr-sig-p1" class="ipr-ef-input u-text-base u-rounded-8" placeholder="Position/Title"></div>
+                <div class="u-mb-4 u-text-xs u-font-semibold u-uppercase u-tracking-wide u-text-muted">Certified correct</div>
+                <div class="u-grid u-grid-cols-2 u-gap-8"><input type="text" id="ipr-sig-n2" class="ipr-ef-input u-text-base u-rounded-8" placeholder="Name"><input type="text" id="ipr-sig-p2" class="ipr-ef-input u-text-base u-rounded-8" placeholder="Position/Title"></div>
             </div>
-            <div class="nha-modal-foot"><button type="button" class="nha-btn nha-btn-ghost" id="ipr-sig-cancel">Cancel</button><button type="button" class="ipr-pf-btn" id="ipr-sig-ok">Open report</button></div>
+            <div class="nha-modal-foot"><button type="button" class="nha-btn nha-btn-ghost" id="ipr-sig-cancel">Cancel</button><button type="button" class="ipr-pf-btn u-py-0 u-px-24 u-rounded-8 u-text-base u-font-semibold" id="ipr-sig-ok">Open report</button></div>
         </div>
     </div>
 
@@ -303,13 +279,13 @@ textarea.ipr-pf-input { resize:vertical; }
                 <button type="button" class="nha-modal-close" id="ipr-qtr-close" aria-label="Close">&times;</button>
             </div>
             <div class="nha-modal-body">
-                <div class="ipr-ef ipr-qtr-year"><label for="ipr-qtr-year">Year</label><input type="number" id="ipr-qtr-year" class="ipr-ef-input" min="2000" max="2100" step="1" inputmode="numeric"></div>
-                <div class="ipr-k ipr-qtr-k">Choose the quarter</div>
-                <div id="ipr-qtr-picker" class="ipr-qtr-picker">
-                    <button type="button" class="ipr-qtr-opt" data-qtr="1">Q1<small>Jan – Mar</small></button>
-                    <button type="button" class="ipr-qtr-opt" data-qtr="2">Q2<small>Apr – Jun</small></button>
-                    <button type="button" class="ipr-qtr-opt" data-qtr="3">Q3<small>Jul – Sep</small></button>
-                    <button type="button" class="ipr-qtr-opt" data-qtr="4">Q4<small>Oct – Dec</small></button>
+                <div class="u-flex u-flex-col u-gap-4 u-mb-14"><label class="u-text-xs u-font-semibold u-uppercase u-tracking-wide u-text-muted" for="ipr-qtr-year">Year</label><input type="number" id="ipr-qtr-year" class="ipr-ef-input u-text-base u-rounded-8" min="2000" max="2100" step="1" inputmode="numeric"></div>
+                <div class="u-mb-8 u-text-xs u-font-semibold u-uppercase u-tracking-wide u-text-muted">Choose the quarter</div>
+                <div id="ipr-qtr-picker" class="u-grid u-grid-cols-4 u-gap-8">
+                    <button type="button" class="ipr-qtr-opt u-flex u-flex-col u-items-center u-gap-2 u-py-10 u-px-4 u-rounded-8 u-font-bold" data-qtr="1">Q1<small class="u-text-2xs u-font-medium u-text-muted">Jan – Mar</small></button>
+                    <button type="button" class="ipr-qtr-opt u-flex u-flex-col u-items-center u-gap-2 u-py-10 u-px-4 u-rounded-8 u-font-bold" data-qtr="2">Q2<small class="u-text-2xs u-font-medium u-text-muted">Apr – Jun</small></button>
+                    <button type="button" class="ipr-qtr-opt u-flex u-flex-col u-items-center u-gap-2 u-py-10 u-px-4 u-rounded-8 u-font-bold" data-qtr="3">Q3<small class="u-text-2xs u-font-medium u-text-muted">Jul – Sep</small></button>
+                    <button type="button" class="ipr-qtr-opt u-flex u-flex-col u-items-center u-gap-2 u-py-10 u-px-4 u-rounded-8 u-font-bold" data-qtr="4">Q4<small class="u-text-2xs u-font-medium u-text-muted">Oct – Dec</small></button>
                 </div>
             </div>
         </div>
@@ -355,7 +331,7 @@ function ipr_fcBuild() {
         const wrap = ipr_$(id);
         if (!wrap) return;
         wrap.innerHTML = '<input type="text" class="nha-filter-input" autocomplete="off" placeholder="' + ipr_esc(wrap.dataset.all) + '">'
-            + '<button type="button" class="ipr-fc-clear" hidden title="Clear">×</button><div class="ipr-fc-list"></div>';
+            + '<button type="button" class="ipr-fc-clear u-border-0 u-text-lg u-leading-none u-py-2 u-px-4" hidden title="Clear">×</button><div class="ipr-fc-list u-border u-rounded-8"></div>';
         const input = wrap.querySelector('input'), list = wrap.querySelector('.ipr-fc-list'), clear = wrap.querySelector('.ipr-fc-clear');
         let shown = [];
         const labelOf = v => (ipr_fcData[cfg.key].find(o => String(o.value) === String(v)) || {}).label || '';
@@ -363,9 +339,9 @@ function ipr_fcBuild() {
         const render = () => {
             const q = input.dataset.typing === '1' ? input.value.trim().toLowerCase() : '';     // the shown label is not a search
             shown = ipr_fcData[cfg.key].filter(o => !q || String(o.label).toLowerCase().includes(q));
-            list.innerHTML = '<div class="ipr-fc-opt" data-i="-1">' + ipr_esc(wrap.dataset.all) + '</div>'
-                + (shown.length ? shown.map((o, i) => '<div class="ipr-fc-opt' + (String(o.value) === String(ipr_fcSel[cfg.param]) ? ' active' : '') + '" data-i="' + i + '">' + ipr_esc(o.label) + '</div>').join('')
-                                : '<div class="ipr-fc-empty">No match</div>');
+            list.innerHTML = '<div class="ipr-fc-opt u-py-8 u-px-12 u-text-base u-whitespace-normal u-break-words" data-i="-1">' + ipr_esc(wrap.dataset.all) + '</div>'
+                + (shown.length ? shown.map((o, i) => '<div class="ipr-fc-opt u-py-8 u-px-12 u-text-base u-whitespace-normal u-break-words' + (String(o.value) === String(ipr_fcSel[cfg.param]) ? ' active u-font-semibold' : '') + '" data-i="' + i + '">' + ipr_esc(o.label) + '</div>').join('')
+                                : '<div class="ipr-fc-empty u-py-8 u-px-12 u-text-base">No match</div>');
         };
         const choose = v => {
             ipr_fcSel[cfg.param] = v;
@@ -456,9 +432,9 @@ function ipr_depRender() {
         <td class="u-nowrap u-font-semibold u-text-center">${ipr_esc(r.period)}</td>
         <td class="u-nowrap u-font-semibold u-text-center ipr-dep-jev">${ipr_dash(r.jev_no)}</td>
         <td class="u-nowrap u-text-center">${ipr_dash(r.jev_date)}</td>
-        <td class="ipr-dep-part">${ipr_dash(r.particulars)}</td>
+        <td class="ipr-dep-part u-whitespace-normal">${ipr_dash(r.particulars)}</td>
         <td class="u-nowrap u-text-center">${r.jev_status ? ipr_apprChip(r.jev_status) : '—'}</td>
-        <td class="u-nowrap u-text-center"><button type="button" class="nha-btn-act ipr-mr-6" onclick="ipr_sigAsk(() => ipr_depSchedule(${i}))" title="The Quarterly Depreciation Schedule of this entry">Schedule</button><button type="button" class="nha-btn-act" onclick="ipr_depCreate(${i})">View</button></td></tr>`).join('')
+        <td class="u-nowrap u-text-center"><button type="button" class="nha-btn-act u-mr-6" onclick="ipr_sigAsk(() => ipr_depSchedule(${i}))" title="The Quarterly Depreciation Schedule of this entry">Schedule</button><button type="button" class="nha-btn-act" onclick="ipr_depCreate(${i})">View</button></td></tr>`).join('')
         : '<tr><td colspan="6"><div class="nha-empty nha-empty-sm"><span class="nha-empty-title">No depreciation JEV has been submitted yet. Use Create JEV on a category\'s tab.</span></div></td></tr>';
     ipr_$('ipr-dep-count').textContent = ipr_depRows.length;
 }
@@ -535,14 +511,14 @@ const ipr_dpFmt = v => Number(v || 0).toLocaleString('en-PH', { minimumFractionD
 const ipr_dpNum = v => { const n = parseFloat(String(v || '').replace(/,/g, '')); return isFinite(n) && n > 0 ? Math.round(n * 100) / 100 : 0; };
 function ipr_dpRowsDraw() {
     const c = ipr_depPf.created, box = ipr_$('ipr-dp-rows');
-    const ro = v => '<input type="text" class="ipr-pf-input" value="' + ipr_esc(v) + '" readonly tabindex="-1">';   // a money box is right-aligned by .ipr-pf-money
+    const ro = v => '<input type="text" class="ipr-pf-input u-text-base u-rounded-8" value="' + ipr_esc(v) + '" readonly tabindex="-1">';   // a money box is right-aligned by .ipr-pf-money
     if (c) {
-        box.innerHTML = ipr_dpRows.map(r => '<div class="ipr-pf-row ipr-pf-row-e"><div>' + ro(r.label) + '</div><div class="ipr-pf-money"><span>' + (r.debit ? '₱' : '') + '</span>' + ro(r.debit ? ipr_dpFmt(r.debit) : '0.00') + '</div><div class="ipr-pf-money"><span>' + (r.credit ? '₱' : '') + '</span>' + ro(r.credit ? ipr_dpFmt(r.credit) : '0.00') + '</div><div></div></div>').join('');
+        box.innerHTML = ipr_dpRows.map((r, i) => '<div class="ipr-pf-row ipr-pf-row-e u-grid u-items-center' + (i ? ' u-border-t' : '') + '"><div>' + ro(r.label) + '</div><div class="ipr-pf-money u-flex u-items-center u-gap-8"><span>' + (r.debit ? '₱' : '') + '</span>' + ro(r.debit ? ipr_dpFmt(r.debit) : '0.00') + '</div><div class="ipr-pf-money u-flex u-items-center u-gap-8"><span>' + (r.credit ? '₱' : '') + '</span>' + ro(r.credit ? ipr_dpFmt(r.credit) : '0.00') + '</div><div></div></div>').join('');
     } else {
-        box.innerHTML = ipr_dpRows.map((r, i) => '<div class="ipr-pf-row ipr-pf-row-e" data-i="' + i + '"><div><input type="text" class="ipr-pf-input ipr-dp-acct" placeholder="Search the account (code or name)"></div>'
-            + '<div class="ipr-pf-money"><span>₱</span><input type="text" inputmode="decimal" class="ipr-pf-input ipr-dp-deb" placeholder="0.00" value="' + (r.debit ? ipr_dpFmt(r.debit) : '') + '"></div>'
-            + '<div class="ipr-pf-money"><span>₱</span><input type="text" inputmode="decimal" class="ipr-pf-input ipr-dp-crd" placeholder="0.00" value="' + (r.credit ? ipr_dpFmt(r.credit) : '') + '"></div>'
-            + '<div><button type="button" class="ipr-dp-del" title="Remove the row">&times;</button></div></div>').join('');
+        box.innerHTML = ipr_dpRows.map((r, i) => '<div class="ipr-pf-row ipr-pf-row-e u-grid u-items-center' + (i ? ' u-border-t' : '') + '" data-i="' + i + '"><div><input type="text" class="ipr-pf-input u-text-base u-rounded-8 ipr-dp-acct" placeholder="Search the account (code or name)"></div>'
+            + '<div class="ipr-pf-money u-flex u-items-center u-gap-8"><span>₱</span><input type="text" inputmode="decimal" class="ipr-pf-input u-text-base u-rounded-8 ipr-dp-deb" placeholder="0.00" value="' + (r.debit ? ipr_dpFmt(r.debit) : '') + '"></div>'
+            + '<div class="ipr-pf-money u-flex u-items-center u-gap-8"><span>₱</span><input type="text" inputmode="decimal" class="ipr-pf-input u-text-base u-rounded-8 ipr-dp-crd" placeholder="0.00" value="' + (r.credit ? ipr_dpFmt(r.credit) : '') + '"></div>'
+            + '<div><button type="button" class="ipr-dp-del u-rounded-6 u-text-xl u-leading-none" title="Remove the row">&times;</button></div></div>').join('');
         ipr_dpBindAcct();
     }
     ipr_dpTotals();
@@ -597,26 +573,26 @@ async function ipr_depCreateFor(account, year, quarter) {
             : !d.can_create ? 'The depreciation of ' + ipr_esc(d.period) + ' can be created from the last month of the quarter.' : '';
         ipr_dpRows = c ? (c.lines || []).map(l => ({ label: l.account_code + ' - ' + (l.account_title || ''), code: l.account_code, debit: Number(l.debit) || 0, credit: Number(l.credit) || 0 }))
             : [{ code: d.debit.account_code, debit: Number(d.amount) || 0, credit: 0 }, { code: d.credit.account_code, debit: 0, credit: Number(d.amount) || 0 }];
-        const cell = (v, sym) => `<div class="ipr-pf-money"><span>${v ? '₱' : ''}</span><input type="text" class="ipr-pf-input" value="${v ? ipr_money(v) : '0.00'}" readonly tabindex="-1"></div>`;
+        const cell = (v, sym) => `<div class="ipr-pf-money u-flex u-items-center u-gap-8"><span>${v ? '₱' : ''}</span><input type="text" class="ipr-pf-input u-text-base u-rounded-8" value="${v ? ipr_money(v) : '0.00'}" readonly tabindex="-1"></div>`;
         ipr_$('ipr-dep-create-body').innerHTML = `
-            <div class="ipr-ef-err${c ? ' ipr-pf-ok' : ''}${c || note ? ' ipr-ef-show' : ''}" id="ipr-dep-msg">${c ? ipr_depSubmittedMsg(c) : note}</div>
-            <div class="nha-split nha-split-7-5"><div class="nha-split-panel"><div class="ipr-dpg-head"><div class="ipr-pf-title">Depreciation Schedule — ${ipr_esc(d.period)}</div>${schDoc ? '<div class="nha-zoom"><button type="button" id="ipr-zoom-out" title="Zoom out">&minus;</button><button type="button" class="nha-zoom-val" id="ipr-zoom-val" title="Reset to 100%">100%</button><button type="button" id="ipr-zoom-in" title="Zoom in">+</button></div>' : ''}</div>${schDoc ? '<iframe id="ipr-dep-sch" class="ipr-dep-sch" title="Depreciation Schedule"></iframe>' : '<div class="ipr-dpg-empty">No asset of this category is depreciating in this quarter.</div>'}</div>
-            <div class="ipr-card ipr-dpg-r">
-                <div class="ipr-pf-title">Pro-forma JEV — depreciation</div>
-                <div class="ipr-pf-field"><label class="ipr-pf-lbl" for="ipr-dep-book">Book <span class="req">*</span></label>
-                    <select id="ipr-dep-book" class="ipr-pf-input"${c ? ' disabled' : ''}><option value="">Select the book</option>${(d.books || []).map(b => `<option value="${ipr_esc(b.value)}"${c ? (String(b.value) === String(c.book_id) ? ' selected' : '') : (b.label === 'Main Office' ? ' selected' : '')}>${ipr_esc(b.label)}</option>`).join('')}</select></div>
-                <div class="ipr-pf-field"><label class="ipr-pf-lbl" for="ipr-dep-part">Particulars <span class="opt">(optional)</span></label>
-                    <textarea id="ipr-dep-part" class="ipr-pf-input" rows="3"${c ? ' readonly' : ''}>${ipr_esc(c ? c.particulars : d.particulars)}</textarea></div>
-                <div class="ipr-pf-tbl">
-                    <div class="ipr-pf-row ipr-pf-head ipr-pf-row-e"><div>Account Code - Account Name</div><div>Debit (₱)</div><div>Credit (₱)</div><div></div></div>
+            <div class="ipr-ef-err u-mb-12 u-rounded-8 u-text-sm u-font-semibold${c ? ' ipr-pf-ok' : ''}${c || note ? ' ipr-ef-show' : ''}" id="ipr-dep-msg">${c ? ipr_depSubmittedMsg(c) : note}</div>
+            <div class="nha-split nha-split-7-5"><div class="nha-split-panel"><div class="u-flex u-items-center u-justify-between u-gap-8 u-mb-14"><div class="u-text-xs u-font-semibold u-uppercase u-tracking-wide u-text-muted">Depreciation Schedule — ${ipr_esc(d.period)}</div>${schDoc ? '<div class="nha-zoom"><button type="button" id="ipr-zoom-out" title="Zoom out">&minus;</button><button type="button" class="nha-zoom-val" id="ipr-zoom-val" title="Reset to 100%">100%</button><button type="button" id="ipr-zoom-in" title="Zoom in">+</button></div>' : ''}</div>${schDoc ? '<iframe id="ipr-dep-sch" class="ipr-dep-sch u-border u-rounded-8" title="Depreciation Schedule"></iframe>' : '<div class="u-p-20 u-text-center u-text-muted u-text-sm">No asset of this category is depreciating in this quarter.</div>'}</div>
+            <div class="ipr-card u-border u-rounded-10 u-py-14 u-px-16 u-mb-14">
+                <div class="u-mb-14 u-text-xs u-font-semibold u-uppercase u-tracking-wide u-text-muted">Pro-forma JEV — depreciation</div>
+                <div class="u-mb-16"><label class="ipr-pf-lbl u-block u-mb-6 u-text-sm u-font-bold u-uppercase u-tracking-wide u-text-body" for="ipr-dep-book">Book <span class="req">*</span></label>
+                    <select id="ipr-dep-book" class="ipr-pf-input u-text-base u-rounded-8"${c ? ' disabled' : ''}><option value="">Select the book</option>${(d.books || []).map(b => `<option value="${ipr_esc(b.value)}"${c ? (String(b.value) === String(c.book_id) ? ' selected' : '') : (b.label === 'Main Office' ? ' selected' : '')}>${ipr_esc(b.label)}</option>`).join('')}</select></div>
+                <div class="u-mb-16"><label class="ipr-pf-lbl u-block u-mb-6 u-text-sm u-font-bold u-uppercase u-tracking-wide u-text-body" for="ipr-dep-part">Particulars <span class="u-font-normal u-normal-case u-tracking-normal u-text-muted">(optional)</span></label>
+                    <textarea id="ipr-dep-part" class="ipr-pf-input u-text-base u-rounded-8" rows="3"${c ? ' readonly' : ''}>${ipr_esc(c ? c.particulars : d.particulars)}</textarea></div>
+                <div class="u-border u-rounded-10">
+                    <div class="ipr-pf-row ipr-pf-head ipr-pf-row-e u-grid u-items-center u-rounded-t-10 u-text-sm u-font-semibold"><div>Account Code - Account Name</div><div class="u-text-center">Debit (₱)</div><div class="u-text-center">Credit (₱)</div><div class="u-text-center"></div></div>
                     <div id="ipr-dp-rows"></div>
-                    <div class="ipr-pf-row ipr-pf-total ipr-pf-row-e"><div class="lbl">Total</div>
-                        <div class="ipr-pf-money"><span>₱</span><b id="ipr-dp-td">0.00</b></div><div class="ipr-pf-money"><span>₱</span><b id="ipr-dp-tc">0.00</b></div><div></div></div>
+                    <div class="ipr-pf-row ipr-pf-total ipr-pf-row-e u-grid u-items-center u-border-t u-rounded-b-10 u-font-bold"><div class="u-text-right u-text-sm u-uppercase u-tracking-wide">Total</div>
+                        <div class="ipr-pf-money u-flex u-items-center u-gap-8 u-justify-between"><span>₱</span><b id="ipr-dp-td">0.00</b></div><div class="ipr-pf-money u-flex u-items-center u-gap-8 u-justify-between"><span>₱</span><b id="ipr-dp-tc">0.00</b></div><div></div></div>
                 </div>
-                ${c ? '' : '<div class="ipr-dp-bar"><button type="button" class="nha-btn-act" id="ipr-dp-add">+ Add row</button><span id="ipr-dp-bal" class="ipr-dp-bal"></span></div>'}
-                <div class="ipr-pf-actions">
-                    <button type="button" class="nha-btn-act" id="ipr-dep-create-print" title="Print this pro-forma JEV (the rows as shown)">Print JEV</button>
-                    <button type="button" class="ipr-pf-btn" id="ipr-dep-create-save"${d.can_create ? '' : ' disabled'}${c ? ' hidden' : ''}>Submit</button>
+                ${c ? '' : '<div class="u-flex u-justify-between u-items-center u-mt-8"><button type="button" class="nha-btn-act" id="ipr-dp-add">+ Add row</button><span id="ipr-dp-bal" class="ipr-dp-bal u-text-sm u-font-semibold"></span></div>'}
+                <div class="u-flex u-justify-end u-mt-14">
+                    <button type="button" class="nha-btn-act u-py-0 u-px-16 u-text-base u-mr-8" id="ipr-dep-create-print" title="Print this pro-forma JEV (the rows as shown)">Print JEV</button>
+                    <button type="button" class="ipr-pf-btn u-py-0 u-px-24 u-rounded-8 u-text-base u-font-semibold" id="ipr-dep-create-save"${d.can_create ? '' : ' disabled'}${c ? ' hidden' : ''}>Submit</button>
                 </div>
             </div></div>`;
         ipr_dpRowsDraw();
@@ -662,7 +638,7 @@ async function ipr_depCreateFor(account, year, quarter) {
 }
 async function ipr_depSubmit() {
     const d = ipr_depPf, msg = ipr_$('ipr-dep-msg'), btn = ipr_$('ipr-dep-create-save'), book = ipr_$('ipr-dep-book').value;
-    const fail = t => { msg.className = 'ipr-ef-err ipr-ef-show'; msg.textContent = t; msg.scrollIntoView({ block: 'nearest' }); };
+    const fail = t => { msg.className = 'ipr-ef-err u-mb-12 u-rounded-8 u-text-sm u-font-semibold ipr-ef-show'; msg.textContent = t; msg.scrollIntoView({ block: 'nearest' }); };
     if (!book) { fail('Select the Book of Accounts.'); return; }
     const entries = ipr_dpEntries();
     if (entries.some(e => !e.account_code)) { fail('Choose the account of every row.'); return; }
@@ -746,7 +722,7 @@ async function ipr_load() {
 }
 
 /* the status of the property: Existing (set automatically, a donated asset too) / Demolished (set by its disposal JEV: Actions → Disposed Asset) */
-const ipr_statusChip = v => `<span class="ipr-stat ipr-stat-${ipr_esc(String(v || 'Existing').toLowerCase())}">${ipr_esc(v || 'Existing')}</span>`;
+const ipr_statusChip = v => `<span class="ipr-stat u-inline-block u-rounded-full u-text-xs u-font-bold u-nowrap ipr-stat-${ipr_esc(String(v || 'Existing').toLowerCase())}">${ipr_esc(v || 'Existing')}</span>`;
 function ipr_render(rows, error) {
     const tbody = ipr_$('ipr-tbody');
     ipr_rows = rows;
@@ -755,7 +731,7 @@ function ipr_render(rows, error) {
         return;
     }
     tbody.innerHTML = rows.map((r, i) => `<tr class="${r.new_acquisition ? 'ipr-new' : ''}">
-        <td>${ipr_dash(r.requesting_office)}${r.new_acquisition ? `<br><span class="ipr-newtag" title="Added to this account in ${r.acquisition_year}">NEW ASSET ACQUISITION ${r.acquisition_year}</span>` : ''}</td>
+        <td>${ipr_dash(r.requesting_office)}${r.new_acquisition ? `<br><span class="ipr-newtag u-inline-block u-mt-4 u-py-2 u-px-8 u-rounded-full u-text-2xs u-font-bold u-nowrap" title="Added to this account in ${r.acquisition_year}">NEW ASSET ACQUISITION ${r.acquisition_year}</span>` : ''}</td>
         <td>${ipr_dash(r.project_name)}</td>
         <td class="u-nowrap">${ipr_dash(r.completion_date_revised)}</td>
         <td>${ipr_dash(r.location)}</td>
@@ -829,11 +805,11 @@ window.addEventListener('scroll', ipr_closeMenus, true);
 function ipr_view(i) {
     const r = ipr_rows[i];
     if (!r) return;
-    const kv = (k, v) => `<div><div class="ipr-k">${k}</div><div class="ipr-v">${v}</div></div>`;
+    const kv = (k, v) => `<div><div class="u-text-xs u-font-semibold u-uppercase u-tracking-wide u-text-muted">${k}</div><div class="u-mt-2 u-text-base u-text-body u-break-words">${v}</div></div>`;
     ipr_$('ipr-view-title').textContent = 'Investment Property — ' + (r.project_name || r.swa_number || '');
     ipr_$('ipr-view-body').innerHTML = `
-        ${r.new_acquisition ? `<div class="ipr-newnote">New asset acquisition — this project was added to Investment Property in ${r.acquisition_year}.</div>` : ''}
-        <div class="ipr-card"><h4>Project</h4><div class="ipr-grid">
+        ${r.new_acquisition ? `<div class="ipr-newnote u-mb-14 u-py-10 u-px-14 u-rounded-8 u-text-sm u-font-semibold">New asset acquisition — this project was added to Investment Property in ${r.acquisition_year}.</div>` : ''}
+        <div class="ipr-card u-border u-rounded-10 u-py-14 u-px-16 u-mb-14"><h4 class="u-mt-0 u-mb-10 u-text-base u-font-bold">Project</h4><div class="ipr-grid u-grid">
             ${kv('RFA No.', ipr_dash(r.rfa_number))}${kv('SWA No.', ipr_dash(r.swa_number))}
             ${kv('Book of Accounts', ipr_dash(r.book_name))}${kv('Regional Office / District Office', ipr_dash(r.requesting_office))}
             ${kv('Project Code', ipr_dash(r.reference_number))}${kv('Name of Project', ipr_dash(r.project_name))}
@@ -841,13 +817,13 @@ function ipr_view(i) {
             ${kv('Contractor', ipr_dash(r.contractor))}${kv('Contract', ipr_dash(r.contract))}
             ${kv('TCT Number', ipr_dash(r.tct_number))}
         </div></div>
-        <div class="ipr-card"><h4>Investment Property</h4><div class="ipr-grid">
+        <div class="ipr-card u-border u-rounded-10 u-py-14 u-px-16 u-mb-14"><h4 class="u-mt-0 u-mb-10 u-text-base u-font-bold">Investment Property</h4><div class="ipr-grid u-grid">
             ${kv('Category', ipr_dash(r.category))}${kv('Status', ipr_statusChip(r.asset_status))}
             ${kv('Transfer JEV', ipr_dash(r.transfer_jev_no))}
             ${kv('Area in SQM / Units', (v => v === null || v === undefined || v === '' ? '—' : Number(v).toLocaleString('en-PH', { maximumFractionDigits: 2 }) + ' sq.m.')(r.total_land_area))}${kv('Total Amount (transferred)', '<strong>' + ipr_money(r.total_amount) + '</strong>')}
             ${kv('Cost Per Sqm / Unit', ipr_orDash(r.cost_per_unit))}${kv('Date Transferred', ipr_dash(r.transfer_date))}
         </div></div>
-        ${ipr_isLand(r) ? '' : `<div class="ipr-card"><h4>Depreciation</h4><div class="ipr-grid">
+        ${ipr_isLand(r) ? '' : `<div class="ipr-card u-border u-rounded-10 u-py-14 u-px-16 u-mb-14"><h4 class="u-mt-0 u-mb-10 u-text-base u-font-bold">Depreciation</h4><div class="ipr-grid u-grid">
             ${kv('Date Acquired (Completion Date)', ipr_dash(r.date_acquired))}${kv('Acquisition Cost', ipr_money(r.acquisition_cost))}
             ${kv('Total Book Balance', ipr_money(r.total_book_balance))}${kv('Estimated Useful Life (in Years)', ipr_life(r))}
             ${kv('Salvage / Residual Value', ipr_dep(r, r.salvage_value))}${kv('Monthly Depreciation (Cost × .9 ÷ ' + (r.useful_life_years * 12) + ' months)', ipr_dep(r, r.monthly_depreciation))}

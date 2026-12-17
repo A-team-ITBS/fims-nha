@@ -232,3 +232,6 @@ _assets/TREASURY/
 /system_docs/mockups/
 # resurrect.js: pg_dump backups of the live database (contain real data)
 _backups/
+
+
+system_docs/process-flow/ADMIN-FEE-PROCESS-FLOW.docx
