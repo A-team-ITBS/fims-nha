@@ -16,22 +16,24 @@ $_jr_api = preg_match('~/api$~', $_jr_api) ? $_jr_api : $_jr_api . '/api';
 <link rel="stylesheet" href="/_shared/css/nha-fims.css?v=<?= @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css') ?>" />
 
 <style>
-    #jr-root .jr-tabs { display: flex; gap: 4px; margin: 0 0 14px; border-bottom: 1px solid var(--afims-border, #E2E4ED); }
+    /* Journals — page-only styles (restyled 2026-12-17). Layout, spacing, type size / weight, cursor and the muted
+       colours are u-* classes on the elements. Kept here: the tab button reset, its padding (9px has no token) and the
+       colour / underline that change with .active; the tab panels shown by .active; widths with no utility; and the
+       2px line above each new receipt in CRDJ (a u-border-2 would also thicken the row's 1px bottom border). */
     #jr-root .jr-tab-btn {
-        appearance: none; border: none; background: none; cursor: pointer; padding: 9px 16px;
-        font-size: 13px; font-weight: 600; color: var(--afims-text-muted, #62657E);
+        appearance: none; border: none; background: none; padding: 9px 16px;
+        color: var(--afims-text-muted, #62657E);
         border-bottom: 2px solid transparent; margin-bottom: -1px;
     }
     #jr-root .jr-tab-btn.active { color: var(--afims-brand, #1B2B6B); border-bottom-color: var(--afims-brand, #1B2B6B); }
     #jr-root .jr-tab-panel { display: none; }
     #jr-root .jr-tab-panel.active { display: block; }
 
-    /* Period Covered holds two fixed-width date inputs + a dash — let its group size to that
-       content (flex:0 0 auto) instead of the default flex:1, so it can't overflow onto Search. */
-    #jr-root .nha-filter-group.jr-filter-period { flex: 0 0 auto; min-width: 0; }
-    #jr-root .jr-period { display: flex; align-items: center; gap: 6px; }
-    #jr-root .jr-period input[type="date"] { width: 140px; flex: 0 0 auto; }
-    #jr-root .jr-period-dash { color: var(--afims-text-muted, #62657E); }
+    #jr-root .jr-filter-acct { width: 160px; }
+    /* Period Covered: the group sizes to its two fixed-width date inputs (u-flex-none) so it can't overflow onto Search. */
+    #jr-root .jr-period input[type="date"] { width: 140px; }
+
+    #jr-root .nha-tbl tbody tr.jr-or-first { border-top: 2px solid var(--afims-border, #E2E4ED); }
 </style>
 
 <div id="jr-root" class="nha-root">
@@ -57,22 +59,22 @@ $_jr_api = preg_match('~/api$~', $_jr_api) ? $_jr_api : $_jr_api . '/api';
     </div>
 
     <!-- ── TABS ───────────────────────────────────────────── -->
-    <div class="jr-tabs no-print">
-        <button type="button" class="jr-tab-btn active" data-tab="gj">GJ</button>
-        <button type="button" class="jr-tab-btn" data-tab="ckdj">CKDJ</button>
-        <button type="button" class="jr-tab-btn" data-tab="adadj">ADADJ</button>
-        <button type="button" class="jr-tab-btn" data-tab="crdj">CRDJ</button>
+    <div class="jr-tabs no-print u-flex u-gap-4 u-m-0 u-mb-14 u-border-b">
+        <button type="button" class="jr-tab-btn u-cursor-pointer u-text-base u-font-semibold active" data-tab="gj">GJ</button>
+        <button type="button" class="jr-tab-btn u-cursor-pointer u-text-base u-font-semibold" data-tab="ckdj">CKDJ</button>
+        <button type="button" class="jr-tab-btn u-cursor-pointer u-text-base u-font-semibold" data-tab="adadj">ADADJ</button>
+        <button type="button" class="jr-tab-btn u-cursor-pointer u-text-base u-font-semibold" data-tab="crdj">CRDJ</button>
     </div>
 
     <!-- Error banner (shared across tabs) -->
-    <div id="jr-error" class="nha-error" style="display:none;">
+    <div id="jr-error" class="nha-error u-flex" hidden>
         <svg fill="none" viewBox="0 0 24 24" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/></svg>
         <span id="jr-error-msg">Failed to load data.</span>
     </div>
 
     <!-- ══ GJ — General Journal ══ -->
     <div id="jr-panel-gj" class="jr-tab-panel active">
-        <p class="nha-hint no-print" style="margin:0 0 14px;color:var(--afims-text-muted,#62657E);font-size:13px;">
+        <p class="nha-hint no-print u-m-0 u-mb-14 u-text-muted u-text-base">
             The book of original entry — every posted Journal Entry Voucher line, in order. Read-only;
             posting happens automatically when Accounting approves a Disbursement Voucher.
         </p>
@@ -91,14 +93,14 @@ $_jr_api = preg_match('~/api$~', $_jr_api) ? $_jr_api : $_jr_api . '/api';
                 </div>
                 <div class="nha-filter-group">
                     <label class="nha-filter-label">Account Code</label>
-                    <input type="text" id="jr-filter-account" class="nha-filter-select" placeholder="e.g. 2-01-01-010" style="width:160px;">
+                    <input type="text" id="jr-filter-account" class="nha-filter-select jr-filter-acct" placeholder="e.g. 2-01-01-010">
                 </div>
-                <div class="nha-filter-group jr-filter-period">
+                <div class="nha-filter-group jr-filter-period u-flex-none u-min-w-0">
                     <label class="nha-filter-label">Period Covered</label>
-                    <div class="jr-period">
-                        <input type="date" id="jr-filter-from" class="nha-filter-select" title="From date">
-                        <span class="jr-period-dash">–</span>
-                        <input type="date" id="jr-filter-to" class="nha-filter-select" title="To date">
+                    <div class="jr-period u-flex u-items-center u-gap-6">
+                        <input type="date" id="jr-filter-from" class="nha-filter-select u-flex-none" title="From date">
+                        <span class="jr-period-dash u-text-muted">–</span>
+                        <input type="date" id="jr-filter-to" class="nha-filter-select u-flex-none" title="To date">
                     </div>
                 </div>
                 <div class="nha-filter-group nha-filter-group-search">
@@ -110,9 +112,9 @@ $_jr_api = preg_match('~/api$~', $_jr_api) ? $_jr_api : $_jr_api . '/api';
                         <input type="text" id="jr-filter-search" class="nha-filter-input" placeholder="JEV number or DV number…">
                     </div>
                 </div>
-                <div class="nha-filter-group" style="margin-left:auto;align-self:flex-end;">
+                <div class="nha-filter-group u-ml-auto u-self-end">
                     <button type="button" class="nha-btn" id="jr-print-gj" title="Print the General Journal in the NGAS sheet format for the current filters">
-                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="margin-right:6px;vertical-align:-2px;"><path stroke-linecap="round" stroke-linejoin="round" d="M6 9V2h12v7M6 18H4a2 2 0 01-2-2v-5a2 2 0 012-2h16a2 2 0 012 2v5a2 2 0 01-2 2h-2m-12 0v4h12v-4m-12 0h12"/></svg>
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="u-mr-6"><path stroke-linecap="round" stroke-linejoin="round" d="M6 9V2h12v7M6 18H4a2 2 0 01-2-2v-5a2 2 0 012-2h16a2 2 0 012 2v5a2 2 0 01-2 2h-2m-12 0v4h12v-4m-12 0h12"/></svg>
                         Print
                     </button>
                 </div>
@@ -151,7 +153,7 @@ $_jr_api = preg_match('~/api$~', $_jr_api) ? $_jr_api : $_jr_api . '/api';
 
     <!-- ══ CKDJ — Check Disbursements Journal ══ -->
     <div id="jr-panel-ckdj" class="jr-tab-panel">
-        <p class="nha-hint no-print" style="margin:0 0 14px;color:var(--afims-text-muted,#62657E);font-size:13px;">
+        <p class="nha-hint no-print u-m-0 u-mb-14 u-text-muted u-text-base">
             Every check issued against a Disbursement Voucher, oldest first.
         </p>
         <div class="nha-filters no-print">
@@ -166,14 +168,14 @@ $_jr_api = preg_match('~/api$~', $_jr_api) ? $_jr_api : $_jr_api . '/api';
                 </div>
                 <div class="nha-filter-group">
                     <label class="nha-filter-label">Account Code</label>
-                    <input type="text" id="ckdj-filter-account" class="nha-filter-select" placeholder="e.g. 2-01-01-010" style="width:160px;">
+                    <input type="text" id="ckdj-filter-account" class="nha-filter-select jr-filter-acct" placeholder="e.g. 2-01-01-010">
                 </div>
-                <div class="nha-filter-group jr-filter-period">
+                <div class="nha-filter-group jr-filter-period u-flex-none u-min-w-0">
                     <label class="nha-filter-label">Period Covered</label>
-                    <div class="jr-period">
-                        <input type="date" id="ckdj-filter-from" class="nha-filter-select" title="From date">
-                        <span class="jr-period-dash">–</span>
-                        <input type="date" id="ckdj-filter-to" class="nha-filter-select" title="To date">
+                    <div class="jr-period u-flex u-items-center u-gap-6">
+                        <input type="date" id="ckdj-filter-from" class="nha-filter-select u-flex-none" title="From date">
+                        <span class="jr-period-dash u-text-muted">–</span>
+                        <input type="date" id="ckdj-filter-to" class="nha-filter-select u-flex-none" title="To date">
                     </div>
                 </div>
                 <div class="nha-filter-group nha-filter-group-search">
@@ -185,9 +187,9 @@ $_jr_api = preg_match('~/api$~', $_jr_api) ? $_jr_api : $_jr_api . '/api';
                         <input type="text" id="ckdj-filter-search" class="nha-filter-input" placeholder="Check number, DV number or payee…">
                     </div>
                 </div>
-                <div class="nha-filter-group" style="margin-left:auto;align-self:flex-end;">
+                <div class="nha-filter-group u-ml-auto u-self-end">
                     <button type="button" class="nha-btn" id="ckdj-print" title="Print the Check Disbursements Journal in the NGAS register format for the current filters">
-                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="margin-right:6px;vertical-align:-2px;"><path stroke-linecap="round" stroke-linejoin="round" d="M6 9V2h12v7M6 18H4a2 2 0 01-2-2v-5a2 2 0 012-2h16a2 2 0 012 2v5a2 2 0 01-2 2h-2m-12 0v4h12v-4m-12 0h12"/></svg>
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="u-mr-6"><path stroke-linecap="round" stroke-linejoin="round" d="M6 9V2h12v7M6 18H4a2 2 0 01-2-2v-5a2 2 0 012-2h16a2 2 0 012 2v5a2 2 0 01-2 2h-2m-12 0v4h12v-4m-12 0h12"/></svg>
                         Print
                     </button>
                 </div>
@@ -218,7 +220,7 @@ $_jr_api = preg_match('~/api$~', $_jr_api) ? $_jr_api : $_jr_api . '/api';
 
     <!-- ══ ADADJ — Advice to Debit Account Disbursement Journal ══ -->
     <div id="jr-panel-adadj" class="jr-tab-panel">
-        <p class="nha-hint no-print" style="margin:0 0 14px;color:var(--afims-text-muted,#62657E);font-size:13px;">
+        <p class="nha-hint no-print u-m-0 u-mb-14 u-text-muted u-text-base">
             Every payment released via Advice to Debit Account instead of a physical check, oldest first.
         </p>
         <div class="nha-filters no-print">
@@ -233,14 +235,14 @@ $_jr_api = preg_match('~/api$~', $_jr_api) ? $_jr_api : $_jr_api . '/api';
                 </div>
                 <div class="nha-filter-group">
                     <label class="nha-filter-label">Account Code</label>
-                    <input type="text" id="adadj-filter-account" class="nha-filter-select" placeholder="e.g. 2-01-01-010" style="width:160px;">
+                    <input type="text" id="adadj-filter-account" class="nha-filter-select jr-filter-acct" placeholder="e.g. 2-01-01-010">
                 </div>
-                <div class="nha-filter-group jr-filter-period">
+                <div class="nha-filter-group jr-filter-period u-flex-none u-min-w-0">
                     <label class="nha-filter-label">Period Covered</label>
-                    <div class="jr-period">
-                        <input type="date" id="adadj-filter-from" class="nha-filter-select" title="From date">
-                        <span class="jr-period-dash">–</span>
-                        <input type="date" id="adadj-filter-to" class="nha-filter-select" title="To date">
+                    <div class="jr-period u-flex u-items-center u-gap-6">
+                        <input type="date" id="adadj-filter-from" class="nha-filter-select u-flex-none" title="From date">
+                        <span class="jr-period-dash u-text-muted">–</span>
+                        <input type="date" id="adadj-filter-to" class="nha-filter-select u-flex-none" title="To date">
                     </div>
                 </div>
                 <div class="nha-filter-group nha-filter-group-search">
@@ -252,9 +254,9 @@ $_jr_api = preg_match('~/api$~', $_jr_api) ? $_jr_api : $_jr_api . '/api';
                         <input type="text" id="adadj-filter-search" class="nha-filter-input" placeholder="ADA number, DV number or payee…">
                     </div>
                 </div>
-                <div class="nha-filter-group" style="margin-left:auto;align-self:flex-end;">
+                <div class="nha-filter-group u-ml-auto u-self-end">
                     <button type="button" class="nha-btn" id="adadj-print" title="Print the Advice to Debit Account Disbursements Journal in the NGAS register format for the current filters">
-                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="margin-right:6px;vertical-align:-2px;"><path stroke-linecap="round" stroke-linejoin="round" d="M6 9V2h12v7M6 18H4a2 2 0 01-2-2v-5a2 2 0 012-2h16a2 2 0 012 2v5a2 2 0 01-2 2h-2m-12 0v4h12v-4m-12 0h12"/></svg>
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="u-mr-6"><path stroke-linecap="round" stroke-linejoin="round" d="M6 9V2h12v7M6 18H4a2 2 0 01-2-2v-5a2 2 0 012-2h16a2 2 0 012 2v5a2 2 0 01-2 2h-2m-12 0v4h12v-4m-12 0h12"/></svg>
                         Print
                     </button>
                 </div>
@@ -286,7 +288,7 @@ $_jr_api = preg_match('~/api$~', $_jr_api) ? $_jr_api : $_jr_api . '/api';
 
     <!-- ══ CRDJ — Cash Receipts Journal ══ -->
     <div id="jr-panel-crdj" class="jr-tab-panel">
-        <p class="nha-hint no-print" style="margin:0 0 14px;color:var(--afims-text-muted,#62657E);font-size:13px;">
+        <p class="nha-hint no-print u-m-0 u-mb-14 u-text-muted u-text-base">
             Every Official Receipt issued by a collecting officer, oldest first. Not yet posted to
             the General Ledger — a later Journal Entry Voucher journalizes the eventual bank deposit.
         </p>
@@ -302,14 +304,14 @@ $_jr_api = preg_match('~/api$~', $_jr_api) ? $_jr_api : $_jr_api . '/api';
                 </div>
                 <div class="nha-filter-group">
                     <label class="nha-filter-label">Account Code</label>
-                    <input type="text" id="crdj-filter-account" class="nha-filter-select" placeholder="e.g. 2-01-01-010" style="width:160px;">
+                    <input type="text" id="crdj-filter-account" class="nha-filter-select jr-filter-acct" placeholder="e.g. 2-01-01-010">
                 </div>
-                <div class="nha-filter-group jr-filter-period">
+                <div class="nha-filter-group jr-filter-period u-flex-none u-min-w-0">
                     <label class="nha-filter-label">Period Covered</label>
-                    <div class="jr-period">
-                        <input type="date" id="crdj-filter-from" class="nha-filter-select" title="From date">
-                        <span class="jr-period-dash">–</span>
-                        <input type="date" id="crdj-filter-to" class="nha-filter-select" title="To date">
+                    <div class="jr-period u-flex u-items-center u-gap-6">
+                        <input type="date" id="crdj-filter-from" class="nha-filter-select u-flex-none" title="From date">
+                        <span class="jr-period-dash u-text-muted">–</span>
+                        <input type="date" id="crdj-filter-to" class="nha-filter-select u-flex-none" title="To date">
                     </div>
                 </div>
                 <div class="nha-filter-group nha-filter-group-search">
@@ -321,9 +323,9 @@ $_jr_api = preg_match('~/api$~', $_jr_api) ? $_jr_api : $_jr_api . '/api';
                         <input type="text" id="crdj-filter-search" class="nha-filter-input" placeholder="OR number, payor or collecting officer…">
                     </div>
                 </div>
-                <div class="nha-filter-group" style="margin-left:auto;align-self:flex-end;">
+                <div class="nha-filter-group u-ml-auto u-self-end">
                     <button type="button" class="nha-btn" id="crdj-print" title="Print the Cash Receipts Register in the NGAS pivot format for the current filters">
-                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="margin-right:6px;vertical-align:-2px;"><path stroke-linecap="round" stroke-linejoin="round" d="M6 9V2h12v7M6 18H4a2 2 0 01-2-2v-5a2 2 0 012-2h16a2 2 0 012 2v5a2 2 0 01-2 2h-2m-12 0v4h12v-4m-12 0h12"/></svg>
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="u-mr-6"><path stroke-linecap="round" stroke-linejoin="round" d="M6 9V2h12v7M6 18H4a2 2 0 01-2-2v-5a2 2 0 012-2h16a2 2 0 012 2v5a2 2 0 01-2 2h-2m-12 0v4h12v-4m-12 0h12"/></svg>
                         Print
                     </button>
                 </div>
@@ -586,8 +588,8 @@ function jr_esc(text) {
     d.textContent = text;
     return d.innerHTML.replace(/"/g, '&quot;');
 }
-function jr_showError(msg) { $jr('jr-error').style.display = 'flex'; $jr('jr-error-msg').textContent = msg; }
-function jr_hideError()    { $jr('jr-error').style.display = 'none'; }
+function jr_showError(msg) { $jr('jr-error').hidden = false; $jr('jr-error-msg').textContent = msg; }
+function jr_hideError()    { $jr('jr-error').hidden = true; }
 
 /* ══════════════════════════════════════════════════════════════
    GJ — General Journal print  (NGAS "GENERAL JOURNAL" sheet)
@@ -1315,7 +1317,7 @@ function crdj_renderTable(rows) {
     tbody.innerHTML = rows.map(r => {
         const isFirstLine = r.receipt_id !== lastReceiptId;
         lastReceiptId = r.receipt_id;
-        return `<tr${isFirstLine ? ' style="border-top:2px solid var(--afims-border,#E2E4ED);"' : ''}>
+        return `<tr${isFirstLine ? ' class="jr-or-first"' : ''}>
             <td class="nha-td-date">${isFirstLine ? jr_fmtDate(r.or_date) : ''}</td>
             <td class="nha-mono">${isFirstLine ? (jr_esc(r.or_no) || '—') : ''}</td>
             <td>${isFirstLine ? (jr_esc(r.collecting_officer) || '—') : ''}</td>

@@ -52,48 +52,46 @@ $_sr_api = Config('API.FIMS_URL');
 
 <style>
     /* SARO / NCA Tracking — only what nha-fims.css has no class for. From nha-fims.css: the banner, filters, cards (plain border:
-       nha-sc-plain), error banner, modals, the Actions menu (nha-tools-menu …) and the u-* utilities (u-text-right, u-text-center,
-       u-nowrap). Font sizes use the --fs-* / --fw-* tokens. */
+       nha-sc-plain), error banner, modals, the Actions menu (nha-tools-menu …) and the u-* utilities. Since 2026-12-17 the type, spacing,
+       layout, the muted / body / heading colours, the borders and the corners are u-* classes on the elements, in the HTML the script builds
+       too (rows, tags, View Details, toast). Kept here, on purpose: sizes with no token (10.5 / 12.5 / 17px; 5 / 9 / 15 / 18 / 28 / 40px
+       spacing), widths, the colours and backgrounds with no utility, the row backgrounds and the sticky Actions column, the tree lines,
+       everything that changes on :hover / :focus / :disabled / .expanded / .sr-over / .none, the cell rules of the View tables, and what a
+       media query changes (.srv-row). Font sizes use the --fs-* / --fw-* tokens.
+       The amount cells (table and View tables) are u-text-right u-nowrap with no u-font-mono: custom.js injects
+       `td, th { font-family: "IBM Plex Sans" !important }`, so the old page mono rule never showed — a u-font-mono would beat it and
+       widen the table. */
     #sr-root [hidden] { display: none !important; }   /* the error banner is display:flex */
     #sr-root { --sr-amt-scale: .85; --sr-line: color-mix(in srgb, var(--afims-success, #11A752) 50%, transparent); }
 
-    /* ── Summary cards: grow with the amount instead of clipping it ── */
-    #sr-root .nha-summary { display: flex; flex-wrap: wrap; gap: 14px; }
+    /* ── Summary cards (u-flex u-flex-wrap u-gap-14): grow with the amount instead of clipping it ── */
     #sr-root .nha-summary > .nha-sc { flex: 1 1 210px; min-width: 210px; }
-    #sr-root .nha-sc-val { white-space: nowrap; }
     #sr-root .sr-amt-val { zoom: var(--sr-amt-scale, 1); }
 
-    #sr-root .sr-range { display: flex; align-items: center; gap: 6px; }
     #sr-root .sr-range .nha-filter-select { width: 100px; }
-    #sr-root .sr-fy-group { flex: 0 0 auto; max-width: none; }   /* two selects need more than nha-filter-group-lg's 200px */
+    #sr-root .sr-fy-group { max-width: none; }   /* two selects need more than nha-filter-group-lg's 200px */
     /* Widths come from these page classes alone (not the shared -md / -lg caps of 180 / 200px): Amount Unit's longest option,
        "Centavos (Full Amount)", is wider than 180px in IBM Plex Sans.
        PHPMaker's generated FIMS.css gives EVERY input[type=text]:not([size]) `min-width: 250px`, which a plain class selector cannot
        beat — hence the id-scoped rule below that lets the search box shrink to its group. */
-    #sr-root .nha-filter-search-wrap { min-width: 0; }
     #sr-root .nha-filter-input { min-width: 0; max-width: 100%; }
     #sr-root .sr-unit-group { flex: 0 1 240px; min-width: 200px; }
     #sr-root .sr-unit-group .nha-filter-select { min-width: 0; text-overflow: ellipsis; }
 
     /* ── Tree table: a SARO is the strong parent row, the NCAs released under it the recessed rows below it ── */
     #sr-root .sr-tbl { min-width: 1440px; }
-    #sr-root .sr-tbl .sr-num { font-family: var(--mono); text-align: right; white-space: nowrap; }
-    #sr-root .sr-amt { font-size: calc(1em * var(--sr-amt-scale, 1)); white-space: nowrap; }
+    #sr-root .sr-amt { font-size: calc(1em * var(--sr-amt-scale, 1)); }
     #sr-root .sr-amt.sr-over { color: var(--afims-danger, #DC3545); }   /* Unreleased / Balance below zero */
-    #sr-root .sr-fy { font-size: var(--fs-xs); }
-    #sr-root .sr-date-tag { margin-top: 4px; }
     #sr-root .sr-tbl th.sr-th-id { min-width: 210px; }
     #sr-root .sr-tbl th.sr-th-desc { min-width: 240px; }
     /* Description is long text: the table shows its first lines (the whole text is the tooltip and is in View Details) */
-    #sr-root .sr-desc { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; max-width: 340px;
-        font-size: var(--fs-sm); white-space: normal; overflow-wrap: anywhere; }
-    #sr-root .sr-empty { text-align: center; color: var(--afims-text-disabled, #A9AAB8); padding: 32px; font-size: var(--fs-base); }
+    #sr-root .sr-desc { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; max-width: 340px; }
+    #sr-root .sr-empty { color: var(--afims-text-disabled, #A9AAB8); }
 
     /* Each row sets --sr-row-bg; its cells paint it. The Actions cell is sticky (below), so it needs the same
        opaque colour as its row — a variable keeps that in one place for every row state. */
     #sr-root .sr-parent { --sr-row-bg: var(--afims-surface, #FFFFFF); }
     #sr-root .sr-parent > td, #sr-root .sr-child > td { background: var(--sr-row-bg); }
-    #sr-root .sr-parent.has-kids { cursor: pointer; }
     #sr-root .sr-parent:hover { --sr-row-bg: var(--afims-surface-subtle, #F4F7FA); }
 
     /* Actions stay reachable at the right edge while the wide table scrolls sideways */
@@ -110,7 +108,6 @@ $_sr_api = Config('API.FIMS_URL');
     #sr-root .sr-tbl .sr-parent > td.sr-menu-open, #sr-root .sr-tbl .sr-child > td.sr-menu-open { z-index: 30; }
 
     /* parent: the STRONG row — bolder type; opened, a deeper blue band, a blue left rail and a stem down to its NCAs */
-    #sr-root .sr-parent > td:first-child { vertical-align: top; white-space: nowrap; }
     #sr-root .sr-parent .sr-ref { font-size: var(--fs-base); font-weight: var(--fw-bold); }
     #sr-root .sr-parent.expanded { --sr-row-bg: color-mix(in srgb, var(--afims-primary-soft, #E6EBF6) 90%, var(--afims-primary, #0035A9)); }
     #sr-root .sr-parent.expanded > td { border-bottom: none; }
@@ -118,10 +115,9 @@ $_sr_api = Config('API.FIMS_URL');
     #sr-root .sr-parent.expanded > td:first-child { position: relative; box-shadow: inset 4px 0 0 var(--afims-primary, #0035A9); }
     #sr-root .sr-parent.expanded > td:first-child::after { content: ''; position: absolute; left: 26px; top: 34px; bottom: -1px; width: 2px; background: var(--sr-line); }
 
-    #sr-root .sr-ref-line { display: flex; align-items: center; }
-    #sr-root .sr-tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 5px; padding-left: 28px; }
-    #sr-root .sr-caret { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; width: 22px; height: 22px; margin-right: 6px;
-        border: 1px solid var(--afims-border, #E4ECF2); border-radius: 6px; background: var(--afims-surface, #FFFFFF); color: var(--afims-heading, #000E3E);
+    #sr-root .sr-tags { margin-top: 5px; padding-left: 28px; }
+    #sr-root .sr-caret { width: 22px; height: 22px;
+        border: 1px solid var(--afims-border, #E4ECF2); background: var(--afims-surface, #FFFFFF); color: var(--afims-heading, #000E3E);
         transition: background .15s, color .15s, border-color .15s; }
     #sr-root .sr-caret svg { width: 12px; height: 12px; transition: transform .15s; }
     #sr-root .sr-caret.none { visibility: hidden; }
@@ -135,7 +131,7 @@ $_sr_api = Config('API.FIMS_URL');
     #sr-root .sr-child > td { border-bottom: 1px dashed var(--afims-border, #E4ECF2); font-size: var(--fs-sm); }
     #sr-root .sr-child:hover { --sr-row-bg: color-mix(in srgb, var(--afims-success-soft, #DBF2E5) 34%, var(--afims-surface, #FFFFFF)); }
     #sr-root .sr-child.last > td { border-bottom: 2px solid var(--afims-border-strong, #C5CEDA); }
-    #sr-root .sr-child > td:first-child { position: relative; white-space: nowrap; box-shadow: inset 3px 0 0 var(--afims-success, #11A752); }
+    #sr-root .sr-child > td:first-child { position: relative; box-shadow: inset 3px 0 0 var(--afims-success, #11A752); }
     #sr-root .sr-child > td:first-child::before { content: ''; position: absolute; left: 26px; top: 0; bottom: -1px; width: 2px; background: var(--sr-line); }
     #sr-root .sr-child.last > td:first-child::before { bottom: 50%; }
     #sr-root .sr-child > td:first-child::after { content: ''; position: absolute; left: 26px; top: 50%; width: 16px; height: 2px; background: var(--sr-line); }
@@ -145,75 +141,61 @@ $_sr_api = Config('API.FIMS_URL');
 
     /* the "+" in the SARO ID header: a new SARO, connected to nothing. The header is navy, so it is an outlined light circle that
        fills on hover. */
-    #sr-root .sr-th-add { display: inline-flex; align-items: center; gap: 8px; }
-    #sr-root .sr-th-plus { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; width: 20px; height: 20px; padding: 0;
-        border-radius: 50%; cursor: pointer; border: 1px solid rgba(255, 255, 255, .75); background: transparent; color: var(--afims-pure-white, #FFFFFF);
+    #sr-root .sr-th-plus { width: 20px; height: 20px;
+        border: 1px solid rgba(255, 255, 255, .75); background: transparent; color: var(--afims-pure-white, #FFFFFF);
         transition: background .15s, color .15s, box-shadow .15s; }
     #sr-root .sr-th-plus svg { width: 11px; height: 11px; }
     #sr-root .sr-th-plus:hover, #sr-root .sr-th-plus:focus-visible { background: var(--afims-pure-white, #FFFFFF); color: var(--afims-heading-fill, #000E3E); outline: none;
         box-shadow: 0 0 0 3px rgba(255, 255, 255, .28); }
 
     /* the "+" beside a SARO's NCA Received amount: files a new NCA under that SARO */
-    #sr-root .sr-nca-cell { display: inline-flex; align-items: center; justify-content: flex-end; gap: 8px; }
-    #sr-root .sr-add-nca { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; width: 22px; height: 22px; padding: 0;
-        border-radius: 50%; cursor: pointer; border: 1px solid var(--afims-success, #11A752); background: var(--afims-surface, #FFFFFF);
+    #sr-root .sr-add-nca { width: 22px; height: 22px;
+        cursor: pointer; border: 1px solid var(--afims-success, #11A752); background: var(--afims-surface, #FFFFFF);
         color: var(--afims-success, #11A752); transition: background .15s, color .15s, box-shadow .15s; }
     #sr-root .sr-add-nca svg { width: 12px; height: 12px; }
     #sr-root .sr-add-nca:hover:not(:disabled), #sr-root .sr-add-nca:focus-visible:not(:disabled) {
         background: var(--afims-success, #11A752); color: var(--afims-pure-white, #FFFFFF); outline: none; box-shadow: 0 0 0 3px color-mix(in srgb, var(--afims-success, #11A752) 22%, transparent); }
     #sr-root .sr-add-nca:disabled { cursor: not-allowed; opacity: .4; border-color: var(--afims-border, #E4ECF2); color: var(--afims-text-disabled, #A9AAB8); }
 
-    #sr-root .sr-tag { display: inline-flex; align-items: center; font-size: var(--fs-xs); font-weight: var(--fw-semibold); padding: 2px 8px; border-radius: 20px; white-space: nowrap; }
+    /* the tags (sr-tag + u-inline-flex u-items-center u-text-xs u-font-semibold u-py-2 u-px-8 u-rounded-full u-nowrap): their colours */
     #sr-root .sr-tag-parent { background: var(--afims-primary-text, #0035A9); color: var(--afims-surface, #FFFFFF); letter-spacing: var(--ls-wide); }
     #sr-root .sr-tag-count { background: var(--afims-surface, #FFFFFF); color: var(--afims-success-hover, #0C7539); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--afims-success, #11A752) 45%, transparent); }
     #sr-root .sr-tag-child { background: var(--afims-success-soft, #DBF2E5); color: var(--afims-success-hover, #0C7539); }
     #sr-root .sr-tag-none { background: var(--afims-surface-subtle, #F4F7FA); color: var(--afims-text-disabled, #A9AAB8); }
 
     /* ── Modals (shared .nha-overlay / .nha-modal) ── */
-    #sr-root .sr-hint { display: block; margin-top: 4px; font-size: var(--fs-xs); color: var(--afims-text-disabled, #A9AAB8); }
-    #sr-root .sr-xm-note { margin: 0 0 14px; }
-    #sr-root .sr-fg-last { margin-bottom: 0; }
+    #sr-root .sr-hint { color: var(--afims-text-disabled, #A9AAB8); }
 
     /* ── View Details modal — the look of the Budget Preview modal (readone/budget-preview-readone.php): the SARO ID in the
        title, bordered info cards of label / value rows ── */
-    #sr-root .srv-ref { margin-left: 8px; font-family: var(--mono); font-weight: var(--fw-semibold); letter-spacing: .02em;
-        color: color-mix(in srgb, var(--afims-primary, #0035A9) 40%, #FFFFFF); }
-    #sr-root .srv-badge { margin-left: 12px; vertical-align: 1px; }
-    #sr-root .srv-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; margin-bottom: 20px; }
-    #sr-root .srv-stat { padding: 12px 16px; background: var(--afims-surface, #FFFFFF); border: 1px solid var(--bdr); border-radius: 12px; }
-    #sr-root .srv-stat-l { font-size: 10.5px; font-weight: var(--fw-bold); letter-spacing: .05em; text-transform: uppercase; color: var(--sec); }
-    #sr-root .srv-stat-v { margin-top: 5px; font: var(--fw-bold) 17px/var(--lh-tight) var(--mono); color: var(--afims-heading, #000E3E); white-space: nowrap; }
+    #sr-root .srv-ref { color: color-mix(in srgb, var(--afims-primary, #0035A9) 40%, #FFFFFF); }
+    #sr-root .srv-badge { vertical-align: 1px; }
+    #sr-root .srv-stats { grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); }
+    #sr-root .srv-stat { background: var(--afims-surface, #FFFFFF); }
+    #sr-root .srv-stat-l { font-size: 10.5px; }
+    #sr-root .srv-stat-v { margin-top: 5px; font-size: 17px; }
     #sr-root .srv-sec { margin-bottom: 20px; }
     #sr-root .srv-sec:last-child { margin-bottom: 0; }
-    #sr-root .srv-sec-hd { margin: 0 0 8px; font-size: var(--fs-xs); font-weight: var(--fw-bold); letter-spacing: .05em; text-transform: uppercase; color: var(--sec); }
-    #sr-root .srv-info { display: grid; gap: 9px; padding: 15px 18px; background: var(--surf); border: 1px solid var(--bdr); border-radius: 12px; }
-    #sr-root .srv-row { display: grid; grid-template-columns: 190px minmax(0, 1fr); gap: 12px; align-items: baseline; font-size: var(--fs-base); }
-    #sr-root .srv-k { font-weight: var(--fw-semibold); color: var(--sec); }
-    #sr-root .srv-v { color: var(--txt); overflow-wrap: anywhere; }
-    #sr-root .srv-muted { color: var(--subtle); }
-    #sr-root .srv-pre { white-space: pre-line; }
+    #sr-root .srv-info { gap: 9px; padding: 15px 18px; background: var(--surf); }
+    #sr-root .srv-row { grid-template-columns: 190px minmax(0, 1fr); gap: 12px; }
     #sr-root .srv-neg { color: var(--afims-danger, #DC3545); } #sr-root .srv-pos { color: var(--afims-success, #11A752); }
-    #sr-root .srv-doc { display: flex; align-items: center; gap: 10px; padding: 9px 12px; margin-bottom: 6px; font-size: var(--fs-base);
-        background: var(--afims-surface, #FFFFFF); border: 1px solid var(--bdr); border-radius: 10px; }
+    #sr-root .srv-doc { padding: 9px 12px; background: var(--afims-surface, #FFFFFF); }
     #sr-root .srv-doc svg { width: 16px; height: 16px; flex-shrink: 0; color: var(--afims-primary, #0035A9); }
-    #sr-root .srv-doc a, #sr-root .srv-doc span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    /* the NCA releases of a SARO, as a small table */
-    #sr-root .srv-nca-wrap { overflow-x: auto; background: var(--afims-surface, #FFFFFF); border: 1px solid var(--bdr); border-radius: 12px; }
+    /* the NCA releases of a SARO (and its JEVs / transactions), as a small table */
+    #sr-root .srv-nca-wrap { overflow-x: auto; background: var(--afims-surface, #FFFFFF); }
     #sr-root .srv-nca { width: 100%; border-collapse: collapse; font-size: 12.5px; }
     #sr-root .srv-nca th { padding: 8px 12px; text-align: left; white-space: nowrap; font-size: 10.5px; font-weight: var(--fw-bold); letter-spacing: .05em;
         text-transform: uppercase; color: var(--sec); background: var(--surf); border-bottom: 1px solid var(--bdr); }
     #sr-root .srv-nca td { padding: 9px 12px; border-bottom: 1px solid var(--bdr); }
     #sr-root .srv-nca tr:last-child td { border-bottom: none; }
-    #sr-root .srv-nca .r { text-align: right; white-space: nowrap; font-family: var(--mono); }
     @media (max-width: 640px) { #sr-root .srv-row { grid-template-columns: 1fr; gap: 2px; } }
 
-    /* ── Toast (appended to <body>, outside #sr-root) ── */
-    .sr-toast-wrap { position: fixed; top: 20px; right: 20px; z-index: 99999; display: flex; flex-direction: column; gap: 8px; pointer-events: none; }
-    .sr-toast { display: flex; align-items: flex-start; gap: 10px; padding: 12px 14px; background: #fff; border-left: 4px solid #2563eb; border-radius: 8px;
-        box-shadow: 0 4px 16px rgba(0,0,0,.14); font-size: var(--fs-base); color: #1e293b; min-width: 260px; max-width: 340px; pointer-events: auto; }
+    /* ── Toast (appended to <body>, outside #sr-root; layout and type are u-* classes set by sr_toast) ── */
+    .sr-toast-wrap { position: fixed; top: 20px; right: 20px; z-index: 99999; }
+    .sr-toast { padding: 12px 14px; background: #fff; border-left: 4px solid #2563eb;
+        box-shadow: 0 4px 16px rgba(0,0,0,.14); color: #1e293b; min-width: 260px; max-width: 340px; }
     .sr-toast-success { border-left-color: #16a34a; } .sr-toast-error { border-left-color: #dc2626; } .sr-toast-warning { border-left-color: #d97706; }
-    .sr-toast-msg { flex: 1; }
-    .sr-toast-x { border: none; background: none; cursor: pointer; color: var(--afims-text-disabled, #A9AAB8); font-size: var(--fs-xl); line-height: 1; padding: 0 2px; flex-shrink: 0; }
+    .sr-toast-x { border: none; background: none; color: var(--afims-text-disabled, #A9AAB8); }
 
 </style>
 
@@ -253,9 +235,9 @@ $_sr_api = Config('API.FIMS_URL');
     <!-- ── FILTERS ────────────────────────────────────────── -->
     <div class="nha-filters no-print">
         <div class="nha-filter-row">
-            <div class="nha-filter-group sr-fy-group">
+            <div class="nha-filter-group sr-fy-group u-flex-none">
                 <label class="nha-filter-label">Fiscal Year</label>
-                <div class="sr-range">
+                <div class="sr-range u-flex u-items-center u-gap-6">
                     <select id="sr-fy-from" class="nha-filter-select"><option value="">From</option></select>
                     <span class="nha-text-muted">–</span>
                     <select id="sr-fy-to" class="nha-filter-select"><option value="">To</option></select>
@@ -267,7 +249,7 @@ $_sr_api = Config('API.FIMS_URL');
             </div>
             <div class="nha-filter-group nha-filter-group-search">
                 <label class="nha-filter-label">SARO ID</label>
-                <div class="nha-filter-search-wrap">
+                <div class="nha-filter-search-wrap u-min-w-0">
                     <svg class="nha-filter-search-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
                     <input type="text" id="sr-search" class="nha-filter-input" placeholder="Filter by SARO ID…">
                     <button class="nha-filter-clear-btn" id="sr-search-clear" hidden type="button">×</button>
@@ -300,10 +282,10 @@ $_sr_api = Config('API.FIMS_URL');
     </div>
 
     <!-- ── SUMMARY CARDS ──────────────────────────────────── -->
-    <div class="nha-summary" id="sr-cards">
-        <div class="nha-sc nha-sc-navy nha-sc-plain"><div class="nha-sc-top"><div><div class="nha-sc-label">Total Records</div><div class="nha-sc-val">—</div></div></div><p class="nha-kpi-sub">SARO + NCA entries</p></div>
-        <div class="nha-sc nha-sc-blue nha-sc-plain"><div class="nha-sc-top"><div><div class="nha-sc-label">Total SARO</div><div class="nha-sc-val">—</div></div></div><p class="nha-kpi-sub">&nbsp;</p></div>
-        <div class="nha-sc nha-sc-green nha-sc-plain"><div class="nha-sc-top"><div><div class="nha-sc-label">Total NCA</div><div class="nha-sc-val">—</div></div></div><p class="nha-kpi-sub">&nbsp;</p></div>
+    <div class="nha-summary u-flex u-flex-wrap u-gap-14" id="sr-cards">
+        <div class="nha-sc nha-sc-navy nha-sc-plain"><div class="nha-sc-top"><div><div class="nha-sc-label">Total Records</div><div class="nha-sc-val u-nowrap">—</div></div></div><p class="nha-kpi-sub">SARO + NCA entries</p></div>
+        <div class="nha-sc nha-sc-blue nha-sc-plain"><div class="nha-sc-top"><div><div class="nha-sc-label">Total SARO</div><div class="nha-sc-val u-nowrap">—</div></div></div><p class="nha-kpi-sub">&nbsp;</p></div>
+        <div class="nha-sc nha-sc-green nha-sc-plain"><div class="nha-sc-top"><div><div class="nha-sc-label">Total NCA</div><div class="nha-sc-val u-nowrap">—</div></div></div><p class="nha-kpi-sub">&nbsp;</p></div>
     </div>
 
     <!-- ── TABLE ──────────────────────────────────────────── -->
@@ -313,9 +295,9 @@ $_sr_api = Config('API.FIMS_URL');
                 <thead>
                     <tr>
                         <th class="sr-th-id">
-                            <span class="sr-th-add">SARO ID
+                            <span class="sr-th-add u-inline-flex u-items-center u-gap-8">SARO ID
                                 <!-- icon only: a new SARO that is not connected to anything (sr_addSaro) -->
-                                <button type="button" id="sr-add-saro" class="sr-th-plus no-print" title="New SARO" aria-label="New SARO"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path stroke-linecap="round" stroke-linejoin="round" d="M12 5v14M5 12h14"/></svg></button>
+                                <button type="button" id="sr-add-saro" class="sr-th-plus no-print u-inline-flex u-items-center u-justify-center u-shrink-0 u-p-0 u-rounded-full u-cursor-pointer" title="New SARO" aria-label="New SARO"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path stroke-linecap="round" stroke-linejoin="round" d="M12 5v14M5 12h14"/></svg></button>
                             </span>
                         </th>
                         <th class="sr-th-desc">Description</th>
@@ -379,10 +361,10 @@ $_sr_api = Config('API.FIMS_URL');
                 <button type="button" class="nha-modal-close" id="sr-xm-close" aria-label="Close">&times;</button>
             </div>
             <div class="nha-modal-body">
-                <p class="sr-hint sr-xm-note">All matching records are exported, not just the current page.</p>
+                <p class="sr-hint u-block u-m-0 u-mb-14 u-text-xs">All matching records are exported, not just the current page.</p>
                 <div class="nha-fg">
                     <label>Fiscal Year</label>
-                    <div class="sr-range">
+                    <div class="sr-range u-flex u-items-center u-gap-6">
                         <select id="sr-xm-fy-from"><option value="">From</option></select>
                         <span class="nha-text-muted">–</span>
                         <select id="sr-xm-fy-to"><option value="">To</option></select>
@@ -402,7 +384,7 @@ $_sr_api = Config('API.FIMS_URL');
                         <option value="trillion">Trillions (T)</option>
                     </select>
                 </div>
-                <div class="nha-fg sr-fg-last">
+                <div class="nha-fg u-mb-0">
                     <label for="sr-xm-format">Export As</label>
                     <select id="sr-xm-format">
                         <option value="csv">Excel-compatible (.csv)</option>
@@ -482,10 +464,10 @@ function sr_toast(msg, type = 'info') {
         wrap.id = 'nha-toast-wrap';
         document.body.appendChild(wrap);
     }
-    wrap.classList.add('sr-toast-wrap');
+    wrap.classList.add('sr-toast-wrap', 'u-flex', 'u-flex-col', 'u-gap-8', 'u-pointer-events-none');
     const t = document.createElement('div');
-    t.className = 'sr-toast sr-toast-' + type;          // the edge colour: success / error / warning (info: the default blue)
-    t.innerHTML = `<div class="sr-toast-msg"><span>${sr_esc(msg)}</span></div><button type="button" class="sr-toast-x">&times;</button>`;
+    t.className = 'sr-toast u-flex u-items-start u-gap-10 u-rounded-8 u-text-base u-pointer-events-auto sr-toast-' + type;          // the edge colour: success / error / warning (info: the default blue)
+    t.innerHTML = `<div class="u-flex-1"><span>${sr_esc(msg)}</span></div><button type="button" class="sr-toast-x u-cursor-pointer u-text-xl u-leading-none u-py-0 u-px-2 u-shrink-0">&times;</button>`;
     t.querySelector('button').addEventListener('click', () => t.remove());
     wrap.appendChild(t);
     setTimeout(() => t.remove(), 4500);
@@ -559,8 +541,8 @@ function sr_renderCards(gf) {
     const nSaro = gf.saro_record_count || 0, nNca = gf.nca_record_count || 0;
     const card = (cls, label, valueHtml, sub) =>
         `<div class="nha-sc nha-sc-plain ${cls}"><div class="nha-sc-top"><div><div class="nha-sc-label">${label}</div>${valueHtml}</div></div>${sub}</div>`;
-    const cnt = n => `<div class="nha-sc-val">${Number(n || 0).toLocaleString()}</div>`;
-    const amt = v => `<div class="nha-sc-val sr-amt-val" title="${sr_esc(sr_pesoFull(v))}">${sr_esc(sr_peso(v))}</div>`;
+    const cnt = n => `<div class="nha-sc-val u-nowrap">${Number(n || 0).toLocaleString()}</div>`;
+    const amt = v => `<div class="nha-sc-val u-nowrap sr-amt-val" title="${sr_esc(sr_pesoFull(v))}">${sr_esc(sr_peso(v))}</div>`;
     const sub = text => `<p class="nha-kpi-sub">${text}</p>`;
 
     $sr('sr-cards').innerHTML =
@@ -611,8 +593,8 @@ async function sr_loadTypes() {
 /* ── Cells ───────────────────────────────────────────────────── */
 const sr_dash = '<span class="nha-text-muted">—</span>';
 
-const sr_yearCell = r => (r.fiscal_year ? `<span class="sr-fy">FY ${sr_esc(r.fiscal_year)}</span>` : sr_dash);
-const sr_nameCell = r => (r.description && String(r.description).trim() ? `<span class="sr-desc" title="${sr_esc(r.description)}">${sr_esc(r.description)}</span>` : sr_dash);
+const sr_yearCell = r => (r.fiscal_year ? `<span class="u-text-xs">FY ${sr_esc(r.fiscal_year)}</span>` : sr_dash);
+const sr_nameCell = r => (r.description && String(r.description).trim() ? `<span class="sr-desc u-text-sm u-whitespace-normal u-break-words" title="${sr_esc(r.description)}">${sr_esc(r.description)}</span>` : sr_dash);
 
 // The Date column: the date, with a tag under it saying whose date it is — "SARO date" on a SARO row, "NCA date" on an NCA row (the same
 // colours as the type tags in the SARO ID column). A row with no date shows a dash and no tag.
@@ -620,13 +602,13 @@ function sr_dateCell(r) {
     const has = r.date && sr_fmtDate(r.date) !== '—';
     const isNca = sr_typeCode(r) === 'NCA';
     return `<td class="nha-td-date u-nowrap">${sr_esc(sr_fmtDate(r.date))}`
-        + (has ? `<div class="sr-date-tag"><span class="sr-tag ${isNca ? 'sr-tag-child' : 'sr-tag-parent'}">${isNca ? 'NCA' : 'SARO'} date</span></div>` : '')
+        + (has ? `<div class="u-mt-4"><span class="sr-tag u-inline-flex u-items-center u-text-xs u-font-semibold u-py-2 u-px-8 u-rounded-full u-nowrap ${isNca ? 'sr-tag-child' : 'sr-tag-parent'}">${isNca ? 'NCA' : 'SARO'} date</span></div>` : '')
         + '</td>';
 }
 
 function sr_amountCell(v) {
     const val = parseFloat(v) || 0;
-    return val ? `<span class="sr-amt" title="${sr_esc(sr_pesoFull(val))}">${sr_esc(sr_peso(val))}</span>` : '—';
+    return val ? `<span class="sr-amt u-nowrap" title="${sr_esc(sr_pesoFull(val))}">${sr_esc(sr_peso(val))}</span>` : '—';
 }
 
 // A SARO's Unreleased amount: its amount less every NCA released under it. The stored amount is never rewritten (it stays the original
@@ -636,7 +618,7 @@ function sr_unreleasedCell(r, kids) {
     const bal = (parseFloat(r.amount) || 0) - sr_sum(kids);
     if (!bal && !kids.length) return '—';
     const over = bal < 0;
-    return `<span class="sr-amt${over ? ' sr-over' : ''}" title="${sr_esc(sr_pesoFull(bal))}${over ? ' — the NCAs released exceed the SARO amount' : ''}">${sr_esc(sr_peso(bal))}</span>`;
+    return `<span class="sr-amt u-nowrap${over ? ' sr-over' : ''}" title="${sr_esc(sr_pesoFull(bal))}${over ? ' — the NCAs released exceed the SARO amount' : ''}">${sr_esc(sr_peso(bal))}</span>`;
 }
 
 // RFA Charged and Balance of a SARO — from its ledger (fims.saro_transaction), worked out by the API: `rfa_charged` is what the RFAs that have this SARO picked have taken off it, `saro_balance`
@@ -646,7 +628,7 @@ const sr_chargedCell = r => (r.rfa_charged === undefined || r.rfa_charged === nu
 function sr_balanceCell(r) {
     if (r.saro_balance === undefined || r.saro_balance === null) return '—';
     const bal = parseFloat(r.saro_balance) || 0, over = bal < 0;
-    return `<span class="sr-amt${over ? ' sr-over' : ''}" title="${sr_esc(sr_pesoFull(bal))}${over ? ' — the RFAs charged to it exceed the SARO amount' : ''}">${sr_esc(sr_peso(bal))}</span>`;
+    return `<span class="sr-amt u-nowrap${over ? ' sr-over' : ''}" title="${sr_esc(sr_pesoFull(bal))}${over ? ' — the RFAs charged to it exceed the SARO amount' : ''}">${sr_esc(sr_peso(bal))}</span>`;
 }
 
 // The "+" beside a SARO's NCA Received amount: opens the NCA form with this SARO already picked (sr_addNca). It is switched off when the SARO has nothing
@@ -657,7 +639,7 @@ function sr_addNcaButton(r, kids) {
     const ref = r.reference_id || '#' + r.id;
     const off = (parseFloat(r.amount) || 0) - sr_sum(kids) <= 0;
     const title = off ? `SARO ${ref} has nothing left to release` : `Add an NCA released under SARO ${ref}`;
-    return `<button type="button" class="sr-add-nca" title="${sr_esc(title)}" aria-label="${sr_esc(title)}"${off ? ' disabled' : ''}
+    return `<button type="button" class="sr-add-nca u-inline-flex u-items-center u-justify-center u-shrink-0 u-p-0 u-rounded-full" title="${sr_esc(title)}" aria-label="${sr_esc(title)}"${off ? ' disabled' : ''}
         onclick="event.stopPropagation();sr_addNca(${Number(r.id)})"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path stroke-linecap="round" stroke-linejoin="round" d="M12 5v14M5 12h14"/></svg></button>`;
 }
 
@@ -673,7 +655,7 @@ const sr_refLink = r =>
      Tracking Type = NCA  → a flat list of NCA records (no tree); each shows the SARO it belongs to.
    Search (SARO ID) and Fiscal Year narrow the top-level rows only; a SARO that matches always shows all
    of its NCAs. */
-const SR_CARET = '<span class="sr-caret__CLS__" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/></svg></span>';
+const SR_CARET = '<span class="sr-caret u-inline-flex u-items-center u-justify-center u-shrink-0 u-mr-6 u-rounded-6__CLS__" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/></svg></span>';
 const SR_VIEW_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>';
 const SR_EDIT_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/></svg>';
 const SR_DELETE_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>';
@@ -739,12 +721,12 @@ function sr_parentTags(r, kids) {
     if (type === 'NCA') {
         const p = sr_parentOf(r);
         return p
-            ? `<span class="sr-tag sr-tag-child">NCA</span><span class="sr-tag sr-tag-none" title="The record this NCA belongs to">${sr_esc(sr_typeCode(p) || 'SARO')} ${sr_esc(p.reference_id || '#' + p.id)}</span>`
-            : `<span class="sr-tag sr-tag-child" title="This NCA has no parent SARO">NCA · no SARO</span>`;
+            ? `<span class="sr-tag u-inline-flex u-items-center u-text-xs u-font-semibold u-py-2 u-px-8 u-rounded-full u-nowrap sr-tag-child">NCA</span><span class="sr-tag u-inline-flex u-items-center u-text-xs u-font-semibold u-py-2 u-px-8 u-rounded-full u-nowrap sr-tag-none" title="The record this NCA belongs to">${sr_esc(sr_typeCode(p) || 'SARO')} ${sr_esc(p.reference_id || '#' + p.id)}</span>`
+            : `<span class="sr-tag u-inline-flex u-items-center u-text-xs u-font-semibold u-py-2 u-px-8 u-rounded-full u-nowrap sr-tag-child" title="This NCA has no parent SARO">NCA · no SARO</span>`;
     }
-    return `<span class="sr-tag sr-tag-parent">${sr_esc(type || 'SARO')}</span>` + (kids.length
-        ? `<span class="sr-tag sr-tag-count" title="${kids.length} NCA under this SARO">${kids.length} NCA</span>`
-        : `<span class="sr-tag sr-tag-none">No NCA yet</span>`);
+    return `<span class="sr-tag u-inline-flex u-items-center u-text-xs u-font-semibold u-py-2 u-px-8 u-rounded-full u-nowrap sr-tag-parent">${sr_esc(type || 'SARO')}</span>` + (kids.length
+        ? `<span class="sr-tag u-inline-flex u-items-center u-text-xs u-font-semibold u-py-2 u-px-8 u-rounded-full u-nowrap sr-tag-count" title="${kids.length} NCA under this SARO">${kids.length} NCA</span>`
+        : `<span class="sr-tag u-inline-flex u-items-center u-text-xs u-font-semibold u-py-2 u-px-8 u-rounded-full u-nowrap sr-tag-none">No NCA yet</span>`);
 }
 
 // Columns: SARO ID · Description · Fiscal Year · Date · Amount · NCA Received · Unreleased · RFA Charged · Balance · Actions.
@@ -755,22 +737,22 @@ function sr_parentRow(r, expanded) {
     const hasKids = kids.length > 0;
     const isSaro = sr_typeCode(r) === 'SARO';
     return `
-    <tr class="sr-parent${hasKids ? ' has-kids' : ''}${expanded ? ' expanded' : ''}"
+    <tr class="sr-parent${hasKids ? ' has-kids u-cursor-pointer' : ''}${expanded ? ' expanded' : ''}"
         ${hasKids ? `aria-expanded="${expanded ? 'true' : 'false'}" onclick="sr_toggle(${Number(r.id)})"` : ''}>
-        <td>
-            <div class="sr-ref-line">${SR_CARET.replace('__CLS__', hasKids ? '' : ' none')}${sr_refLink(r)}</div>
-            <div class="sr-tags">${sr_parentTags(r, kids)}</div>
+        <td class="u-align-top u-nowrap">
+            <div class="u-flex u-items-center">${SR_CARET.replace('__CLS__', hasKids ? '' : ' none')}${sr_refLink(r)}</div>
+            <div class="sr-tags u-flex u-flex-wrap u-gap-6">${sr_parentTags(r, kids)}</div>
         </td>
         <td>${sr_nameCell(r)}</td>
         <td>${sr_yearCell(r)}</td>
         ${sr_dateCell(r)}
-        <td class="sr-num">${isSaro ? sr_amountCell(r.amount) : '—'}</td>
-        <td class="sr-num">${isSaro
-            ? `<span class="sr-nca-cell">${hasKids ? sr_amountCell(sr_sum(kids)) : '—'}${sr_addNcaButton(r, kids)}</span>`
+        <td class="u-text-right u-nowrap">${isSaro ? sr_amountCell(r.amount) : '—'}</td>
+        <td class="u-text-right u-nowrap">${isSaro
+            ? `<span class="u-inline-flex u-items-center u-justify-end u-gap-8">${hasKids ? sr_amountCell(sr_sum(kids)) : '—'}${sr_addNcaButton(r, kids)}</span>`
             : sr_amountCell(r.amount)}</td>
-        <td class="sr-num">${isSaro ? sr_unreleasedCell(r, kids) : '—'}</td>
-        <td class="sr-num">${isSaro ? sr_chargedCell(r) : '—'}</td>
-        <td class="sr-num">${isSaro ? sr_balanceCell(r) : '—'}</td>
+        <td class="u-text-right u-nowrap">${isSaro ? sr_unreleasedCell(r, kids) : '—'}</td>
+        <td class="u-text-right u-nowrap">${isSaro ? sr_chargedCell(r) : '—'}</td>
+        <td class="u-text-right u-nowrap">${isSaro ? sr_balanceCell(r) : '—'}</td>
         ${sr_toolsCell(r)}
     </tr>`;
 }
@@ -780,20 +762,20 @@ function sr_parentRow(r, expanded) {
 function sr_childRow(c, isLast) {
     return `
     <tr class="sr-child${isLast ? ' last' : ''}">
-        <td>
+        <td class="u-nowrap">
             <div class="sr-child-ref">
-                <div class="sr-ref-line">${sr_refLink(c)}</div>
-                <div class="sr-tags"><span class="sr-tag sr-tag-child">${sr_esc(sr_typeCode(c) || 'NCA')}</span></div>
+                <div class="u-flex u-items-center">${sr_refLink(c)}</div>
+                <div class="sr-tags u-flex u-flex-wrap u-gap-6"><span class="sr-tag u-inline-flex u-items-center u-text-xs u-font-semibold u-py-2 u-px-8 u-rounded-full u-nowrap sr-tag-child">${sr_esc(sr_typeCode(c) || 'NCA')}</span></div>
             </div>
         </td>
         <td>${sr_nameCell(c)}</td>
         <td>${sr_yearCell(c)}</td>
         ${sr_dateCell(c)}
-        <td class="sr-num">—</td>
-        <td class="sr-num">${sr_amountCell(c.amount)}</td>
-        <td class="sr-num">—</td>
-        <td class="sr-num">—</td>
-        <td class="sr-num">—</td>
+        <td class="u-text-right u-nowrap">—</td>
+        <td class="u-text-right u-nowrap">${sr_amountCell(c.amount)}</td>
+        <td class="u-text-right u-nowrap">—</td>
+        <td class="u-text-right u-nowrap">—</td>
+        <td class="u-text-right u-nowrap">—</td>
         ${sr_toolsCell(c)}
     </tr>`;
 }
@@ -802,7 +784,7 @@ function sr_renderTable() {
     const body = $sr('sr-tbody');
 
     if (sr.error) {
-        body.innerHTML = `<tr><td colspan="10" class="sr-empty">Could not load records: ${sr_esc(sr.error)}</td></tr>`;
+        body.innerHTML = `<tr><td colspan="10" class="sr-empty u-text-center u-p-32 u-text-base">Could not load records: ${sr_esc(sr.error)}</td></tr>`;
     } else if (!sr.loaded) {
         body.innerHTML = `<tr><td colspan="10"><div class="nha-loader"><div class="nha-spinner-sm"></div> Loading…</div></td></tr>`;
     } else if (!sr.rows.length) {
@@ -942,9 +924,9 @@ function sr_closeOverlay(id) { $sr(id).classList.remove('open'); }
 
 const SR_DOC_ICON = '<svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>';
 
-const sr_vrow = (label, valueHtml) => `<div class="srv-row"><div class="srv-k">${label}</div><div class="srv-v">${valueHtml}</div></div>`;
-const sr_vsec = (title, innerHtml) => `<div class="srv-sec"><h4 class="srv-sec-hd">${title}</h4>${innerHtml}</div>`;
-const sr_vstat = (label, v) => `<div class="srv-stat"><div class="srv-stat-l">${label}</div><div class="srv-stat-v">${sr_esc(sr_pesoFull(v))}</div></div>`;
+const sr_vrow = (label, valueHtml) => `<div class="srv-row u-grid u-items-baseline u-text-base"><div class="u-font-semibold u-text-muted">${label}</div><div class="u-text-body u-break-words">${valueHtml}</div></div>`;
+const sr_vsec = (title, innerHtml) => `<div class="srv-sec"><h4 class="u-m-0 u-mb-8 u-text-xs u-font-bold u-tracking-5 u-uppercase u-text-muted">${title}</h4>${innerHtml}</div>`;
+const sr_vstat = (label, v) => `<div class="srv-stat u-py-12 u-px-16 u-border u-rounded-12"><div class="srv-stat-l u-font-bold u-tracking-5 u-uppercase u-text-muted">${label}</div><div class="srv-stat-v u-font-bold u-leading-tight u-font-mono u-text-heading u-nowrap">${sr_esc(sr_pesoFull(v))}</div></div>`;
 
 async function sr_view(id) {
     window.PagePreloader?.show();
@@ -961,43 +943,43 @@ async function sr_view(id) {
         const money = v => (parseFloat(v) ? sr_esc(sr_pesoFull(v)) : sr_dash);
 
         // title: "SARO ID <ref>" ("NCA ID <ref>" for an NCA) and the tracking type as a badge
-        $sr('sr-view-title').innerHTML = `${type === 'NCA' ? 'NCA ID' : 'SARO ID'} <span class="srv-ref">${sr_esc(d.reference_id || '#' + d.id)}</span>`
-            + (type ? `<span class="srv-badge nha-bdg nha-bdg-navy">${sr_esc(type)}</span>` : '');
+        $sr('sr-view-title').innerHTML = `${type === 'NCA' ? 'NCA ID' : 'SARO ID'} <span class="srv-ref u-ml-8 u-font-mono u-font-semibold u-tracking-2">${sr_esc(d.reference_id || '#' + d.id)}</span>`
+            + (type ? `<span class="srv-badge nha-bdg nha-bdg-navy u-ml-12">${sr_esc(type)}</span>` : '');
 
         // a SARO with NCAs under it: what it has left once they are deducted
-        let html = `<div class="srv-stats">${sr_vstat('Amount', d.amount)}${kids.length ? sr_vstat('NCA Received', sr_sum(kids)) : ''}`
+        let html = `<div class="srv-stats u-grid u-gap-12 u-mb-20">${sr_vstat('Amount', d.amount)}${kids.length ? sr_vstat('NCA Received', sr_sum(kids)) : ''}`
             + `${type === 'SARO' && kids.length ? sr_vstat('Unreleased', (parseFloat(d.amount) || 0) - sr_sum(kids)) : ''}`
             // what the RFAs attached to this SARO have taken off it, and what is left (the API works both out of the SARO's ledger; the Amount above is the original)
             + `${type === 'SARO' && d.saro_balance !== undefined ? sr_vstat('RFA Charged', d.rfa_charged) + sr_vstat('Balance', d.saro_balance) : ''}</div>`;
 
         const classification = [
-            sr_vrow('Tracking Type', d.tracking_type ? `${sr_esc(d.tracking_type.fund_tracking_code)} <span class="srv-muted">— ${sr_esc(d.tracking_type.fund_tracking_name || '')}</span>` : sr_dash),
+            sr_vrow('Tracking Type', d.tracking_type ? `${sr_esc(d.tracking_type.fund_tracking_code)} <span class="u-text-muted">— ${sr_esc(d.tracking_type.fund_tracking_name || '')}</span>` : sr_dash),
             sr_vrow('Fiscal Year', d.fiscal_year ? 'FY ' + sr_esc(d.fiscal_year) : sr_dash),
         ];
         if (parent) {
             classification.push(sr_vrow(type === 'NCA' ? 'SARO' : 'Parent Fund', `<a href="#" class="nha-tbl-link nha-mono" onclick="event.preventDefault();sr_view(${Number(parent.id)})">${sr_esc(parent.reference_id || '#' + parent.id)}</a> `
-                + `<span class="srv-muted">${sr_esc(parent.tracking_type?.fund_tracking_code || '')}</span>`));
+                + `<span class="u-text-muted">${sr_esc(parent.tracking_type?.fund_tracking_code || '')}</span>`));
         }
-        html += sr_vsec('Classification', `<div class="srv-info">${classification.join('')}</div>`);
+        html += sr_vsec('Classification', `<div class="srv-info u-grid u-border u-rounded-12">${classification.join('')}</div>`);
 
         const info = [sr_vrow('Date', date(d.date))];
-        if (has(d.description)) info.unshift(sr_vrow('Description', `<span class="srv-pre">${sr_esc(d.description)}</span>`));
+        if (has(d.description)) info.unshift(sr_vrow('Description', `<span class="u-pre-line">${sr_esc(d.description)}</span>`));
         if (has(d.purpose)) info.push(sr_vrow('Purpose', sr_esc(d.purpose)));
         if (has(d.bank_account_no)) info.push(sr_vrow('Bank Account No.', sr_esc(d.bank_account_no)));
         if (d.agency && has(d.agency.name)) info.push(sr_vrow('Agency', sr_esc(d.agency.name)));
         if (has(d.remarks)) info.push(sr_vrow('Remarks', sr_esc(d.remarks)));
-        html += sr_vsec('Fund Information', `<div class="srv-info">${info.join('')}</div>`);
+        html += sr_vsec('Fund Information', `<div class="srv-info u-grid u-border u-rounded-12">${info.join('')}</div>`);
 
         // the NCAs released under this SARO
         if (kids.length) {
             const rows = kids.map(c => `<tr>
                 <td><a href="#" class="nha-tbl-link nha-mono" onclick="event.preventDefault();sr_view(${Number(c.id)})">${sr_esc(c.reference_id || '#' + c.id)}</a></td>
                 <td>${c.fiscal_year ? 'FY ' + sr_esc(c.fiscal_year) : sr_dash}</td>
-                <td class="r">${sr_esc(sr_pesoFull(c.amount))}</td>
+                <td class="u-text-right u-nowrap">${sr_esc(sr_pesoFull(c.amount))}</td>
                 <td class="u-nowrap">${sr_esc(sr_fmtDate(c.date))}</td>
             </tr>`).join('');
-            html += sr_vsec(`NCA Releases (${kids.length})`, `<div class="srv-nca-wrap"><table class="srv-nca">
-                <thead><tr><th>NCA ID</th><th>Fiscal Year</th><th class="r">Amount</th><th>Date</th></tr></thead>
+            html += sr_vsec(`NCA Releases (${kids.length})`, `<div class="srv-nca-wrap u-border u-rounded-12"><table class="srv-nca">
+                <thead><tr><th>NCA ID</th><th>Fiscal Year</th><th class="u-text-right u-nowrap">Amount</th><th>Date</th></tr></thead>
                 <tbody>${rows}</tbody></table></div>`);
         }
 
@@ -1008,16 +990,16 @@ async function sr_view(id) {
                 FOR_DEPARTMENT_MANAGER: 'nha-bdg-navy', POSTED: 'nha-bdg-green', REVERSED: 'nha-bdg-red' };
             const jevStatus = s => (s ? `<span class="nha-bdg ${JEV_BDG[String(s).toUpperCase().replace(/ /g, '_')] || 'nha-bdg-gray'} nha-bdg-xs">${sr_esc(String(s).replace(/_/g, ' '))}</span>` : sr_dash);
             html += sr_vsec(`Journal Entry Vouchers (${jevs.length})`, jevs.length
-                ? `<div class="srv-nca-wrap"><table class="srv-nca">
-                    <thead><tr><th>JEV No.</th><th>Date</th><th>Status</th><th>Particulars</th><th class="r">Amount</th></tr></thead>
+                ? `<div class="srv-nca-wrap u-border u-rounded-12"><table class="srv-nca">
+                    <thead><tr><th>JEV No.</th><th>Date</th><th>Status</th><th>Particulars</th><th class="u-text-right u-nowrap">Amount</th></tr></thead>
                     <tbody>${jevs.map(j => `<tr>
                         <td><a class="nha-tbl-link nha-mono" href="JournalEntryVoucher?view_jev=${encodeURIComponent(j.jev_id)}&status=${encodeURIComponent(j.jev_status || '')}" title="Open this Journal Entry Voucher">${sr_esc(j.jev_no || 'JEV #' + j.jev_id)}</a></td>
                         <td class="u-nowrap">${sr_esc(sr_fmtDate(j.jev_date))}</td>
                         <td>${jevStatus(j.jev_status)}</td>
                         <td>${j.particulars ? sr_esc(j.particulars) : sr_dash}</td>
-                        <td class="r">${sr_esc(sr_pesoFull(j.total_debit))}</td>
+                        <td class="u-text-right u-nowrap">${sr_esc(sr_pesoFull(j.total_debit))}</td>
                     </tr>`).join('')}</tbody></table></div>`
-                : `<div class="srv-info"><span class="srv-muted">No Journal Entry Voucher is connected to this NCA yet. Enter this NCA's number (<span class="nha-mono">${sr_esc(d.reference_id || '#' + d.id)}</span>) in the <b>Reference No.</b> field of a Journal Entry Voucher.</span></div>`);
+                : `<div class="srv-info u-grid u-border u-rounded-12"><span class="u-text-muted">No Journal Entry Voucher is connected to this NCA yet. Enter this NCA's number (<span class="nha-mono">${sr_esc(d.reference_id || '#' + d.id)}</span>) in the <b>Reference No.</b> field of a Journal Entry Voucher.</span></div>`);
         }
 
         // the SARO's ledger (fims.saro_transaction): every time an RFA took something from this SARO or gave it back, oldest first, with the SARO's balance after it. The
@@ -1030,11 +1012,11 @@ async function sr_view(id) {
                 return n < 0 ? `<span class="srv-neg">−${sr_esc(sr_pesoFull(-n))}</span>` : `<span class="srv-pos">+${sr_esc(sr_pesoFull(n))}</span>`;
             };
             const rfa = t => (t.allocation_id
-                ? `<span class="nha-mono">${sr_esc(t.rfa_no || 'RFA #' + t.allocation_id)}</span>${t.rfa_deleted ? ' <span class="srv-muted">(deleted)</span>' : (t.rfa_status ? ` <span class="srv-muted">${sr_esc(t.rfa_status)}</span>` : '')}`
+                ? `<span class="nha-mono">${sr_esc(t.rfa_no || 'RFA #' + t.allocation_id)}</span>${t.rfa_deleted ? ' <span class="u-text-muted">(deleted)</span>' : (t.rfa_status ? ` <span class="u-text-muted">${sr_esc(t.rfa_status)}</span>` : '')}`
                 : sr_dash);
             html += sr_vsec(`SARO Transactions (${tx.length})`, tx.length
-                ? `<div class="srv-nca-wrap"><table class="srv-nca">
-                    <thead><tr><th>Date</th><th>Type</th><th>RFA</th><th>Remarks</th><th class="r">Amount</th><th class="r">Balance After</th></tr></thead>
+                ? `<div class="srv-nca-wrap u-border u-rounded-12"><table class="srv-nca">
+                    <thead><tr><th>Date</th><th>Type</th><th>RFA</th><th>Remarks</th><th class="u-text-right u-nowrap">Amount</th><th class="u-text-right u-nowrap">Balance After</th></tr></thead>
                     <tbody>${tx.map(t => {
                         const [label, cls] = TX_LABEL[t.type] || [t.type, 'nha-bdg-gray'];
                         return `<tr>
@@ -1042,15 +1024,15 @@ async function sr_view(id) {
                             <td><span class="nha-bdg ${cls} nha-bdg-xs">${sr_esc(label)}</span></td>
                             <td>${rfa(t)}</td>
                             <td>${t.remarks ? sr_esc(t.remarks) : sr_dash}</td>
-                            <td class="r">${signed(t.amount)}</td>
-                            <td class="r">${sr_esc(sr_pesoFull(t.balance_after))}</td>
+                            <td class="u-text-right u-nowrap">${signed(t.amount)}</td>
+                            <td class="u-text-right u-nowrap">${sr_esc(sr_pesoFull(t.balance_after))}</td>
                         </tr>`;
                     }).join('')}</tbody></table></div>`
-                : `<div class="srv-info"><span class="srv-muted">No RFA has been charged to this SARO yet. When an RFA is saved with this SARO picked on its form, what it takes is recorded here; the SARO's own amount is never changed.</span></div>`);
+                : `<div class="srv-info u-grid u-border u-rounded-12"><span class="u-text-muted">No RFA has been charged to this SARO yet. When an RFA is saved with this SARO picked on its form, what it takes is recorded here; the SARO's own amount is never changed.</span></div>`);
         }
 
         if (supp) {
-            html += sr_vsec('Supplemental Details', `<div class="srv-info">${[
+            html += sr_vsec('Supplemental Details', `<div class="srv-info u-grid u-border u-rounded-12">${[
                 sr_vrow('Region', text(supp.regional_office)),
                 sr_vrow('Budgetary Requirement', money(supp.budgetary_requirement)),
                 sr_vrow('Date Received', date(supp.date_received)),
@@ -1070,7 +1052,7 @@ async function sr_view(id) {
                 const meta = f.file_meta || {};
                 const url = meta.view_url || (/^https?:\/\//i.test(meta.link || '') ? meta.link : '');
                 const name = sr_esc(meta.document_name || 'Document');
-                return `<div class="srv-doc">${SR_DOC_ICON}${url ? `<a class="nha-tbl-link" href="${sr_esc(url)}" target="_blank" rel="noopener">${name}</a>` : `<span>${name}</span>`}</div>`;
+                return `<div class="srv-doc u-flex u-items-center u-gap-10 u-mb-6 u-text-base u-border u-rounded-10">${SR_DOC_ICON}${url ? `<a class="nha-tbl-link u-min-w-0 u-truncate" href="${sr_esc(url)}" target="_blank" rel="noopener">${name}</a>` : `<span class="u-min-w-0 u-truncate">${name}</span>`}</div>`;
             }).join(''));
         }
 

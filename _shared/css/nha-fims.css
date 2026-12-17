@@ -123,12 +123,22 @@ body { font-family: var(--font-body); }
 .u-leading-snug    { line-height: var(--lh-snug) !important; }
 .u-leading-normal  { line-height: var(--lh-normal) !important; }
 .u-leading-relaxed { line-height: var(--lh-relaxed) !important; }
+/* the values in between (2026-12-17): the number is the line height × 100 — u-leading-145 = 1.45 (1 / 1.2 / 1.35 / 1.5 / 1.7 are the named ones above) */
+.u-leading-130 { line-height: 1.3 !important; }
+.u-leading-140 { line-height: 1.4 !important; }
+.u-leading-145 { line-height: 1.45 !important; }
+.u-leading-160 { line-height: 1.6 !important; }
 
 /* letter spacing */
 .u-tracking-tight  { letter-spacing: var(--ls-tight) !important; }
 .u-tracking-normal { letter-spacing: var(--ls-normal) !important; }
 .u-tracking-wide   { letter-spacing: var(--ls-wide) !important; }
 .u-tracking-wider  { letter-spacing: var(--ls-wider) !important; }
+/* the steps in between (2026-12-17): the number is hundredths of an em — u-tracking-5 = .05em (.04em is u-tracking-wide, .08em u-tracking-wider) */
+.u-tracking-2 { letter-spacing: .02em !important; }
+.u-tracking-3 { letter-spacing: .03em !important; }
+.u-tracking-5 { letter-spacing: .05em !important; }
+.u-tracking-6 { letter-spacing: .06em !important; }
 
 /* text transform */
 .u-uppercase   { text-transform: uppercase !important; }
@@ -140,6 +150,17 @@ body { font-family: var(--font-body); }
 .u-text-left   { text-align: left !important; }
 .u-text-center { text-align: center !important; }
 .u-text-right  { text-align: right !important; }
+.u-text-justify { text-align: justify !important; }
+.u-text-start   { text-align: start !important; }   /* the start / end of the line (left / right in a left-to-right page) */
+.u-text-end     { text-align: end !important; }
+
+/* vertical align (2026-12-17) — of a table cell, or of an inline item next to text (an icon, a badge) */
+.u-align-top         { vertical-align: top !important; }
+.u-align-middle      { vertical-align: middle !important; }
+.u-align-bottom      { vertical-align: bottom !important; }
+.u-align-baseline    { vertical-align: baseline !important; }
+.u-align-text-top    { vertical-align: text-top !important; }
+.u-align-text-bottom { vertical-align: text-bottom !important; }
 
 /* wrapping / overflow */
 .u-truncate    { overflow: hidden !important; text-overflow: ellipsis !important; white-space: nowrap !important; }
@@ -163,6 +184,8 @@ body { font-family: var(--font-body); }
 .u-whitespace-normal { white-space: normal !important; }
 .u-pre-line         { white-space: pre-line !important; }       /* keep the line breaks of a typed remark / description */
 .u-pre-wrap         { white-space: pre-wrap !important; }
+.u-pre              { white-space: pre !important; }            /* keep every space and line break, never wrap (2026-12-17) */
+.u-break-spaces     { white-space: break-spaces !important; }   /* as pre-wrap, and trailing spaces wrap too (2026-12-17) */
 
 /* display — to show / hide from JS use the hidden attribute, not a display class */
 .u-block        { display: block !important; }
@@ -478,6 +501,43 @@ body { font-family: var(--font-body); }
    disabled attribute, which also blocks the keyboard. */
 .u-pointer-events-none { pointer-events: none !important; }
 .u-pointer-events-auto { pointer-events: auto !important; }
+
+/* box sizing (2026-12-17) — u-box-border: the width / height include the padding and the border (an input at width 100% that
+   must not overflow its cell) */
+.u-box-border  { box-sizing: border-box !important; }
+.u-box-content { box-sizing: content-box !important; }
+
+/* cursor (2026-12-17). A disabled button needs the disabled attribute (it also blocks the keyboard), not only u-cursor-not-allowed;
+   a cursor that changes on :hover / :disabled stays a page rule. */
+.u-cursor-pointer     { cursor: pointer !important; }
+.u-cursor-default     { cursor: default !important; }
+.u-cursor-not-allowed { cursor: not-allowed !important; }
+.u-cursor-text        { cursor: text !important; }
+.u-cursor-help        { cursor: help !important; }   /* a term with a title tooltip */
+.u-cursor-wait        { cursor: wait !important; }
+.u-cursor-progress    { cursor: progress !important; }
+.u-cursor-move        { cursor: move !important; }
+.u-cursor-grab        { cursor: grab !important; }
+.u-cursor-grabbing    { cursor: grabbing !important; }
+
+/* outline (2026-12-17). u-outline-none takes away the browser's focus ring — only on an element that shows focus another way (its
+   own :focus border / shadow in a page rule), never on a plain button or link: keyboard users must see where they are. A ring
+   that appears only on :focus / a state stays a page rule. u-outline-2: a 2px primary ring (a selected card); u-outline-offset-2
+   draws it 2px outside the edge. */
+.u-outline-none     { outline: none !important; }
+.u-outline-2        { outline: 2px solid var(--afims-primary, #0035A9) !important; }
+.u-outline-offset-2 { outline-offset: 2px !important; }
+
+/* opacity (2026-12-17) — the number is the percent. A fade that changes on :hover / :disabled stays a page rule. */
+.u-opacity-0   { opacity: 0 !important; }
+.u-opacity-25  { opacity: .25 !important; }
+.u-opacity-50  { opacity: .5 !important; }
+.u-opacity-60  { opacity: .6 !important; }
+.u-opacity-70  { opacity: .7 !important; }
+.u-opacity-75  { opacity: .75 !important; }
+.u-opacity-85  { opacity: .85 !important; }
+.u-opacity-90  { opacity: .9 !important; }
+.u-opacity-100 { opacity: 1 !important; }
 
 /* ── 5. Modal size utilities (u-modal-*) ─────────────────────────────────────
    Put the class on the modal's box — .nha-modal, .fims-modal-dialog, .modal-dialog or a hand-built card such as

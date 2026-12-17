@@ -27,111 +27,98 @@ $_fad_api = Config('API.FIMS_URL');
           from a browser's stale cache. */ ?>
 <link rel="stylesheet" href="<?php echo GetUrl('_shared/css/nha-fims.css'); ?>?v=<?php echo @filemtime(dirname(__DIR__, 2).'/_shared/css/nha-fims.css'); ?>" />
 <style>
-/* ── Fund Adjustment & Realignment ─────────────────────────────────────────── scoped to .nha-root so it picks up the nha-fims.css tokens */
-.nha-root .fad-reason { max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.nha-root .fad-acts { display: flex; flex-wrap: wrap; gap: 6px; }
+/* ── Fund Adjustment & Realignment ── only what nha-fims.css has no class for (scoped to .nha-root for its tokens). The font size /
+   weight, spacing, layout, the colours with a token, the borders and the corners are the u-* utilities on the elements, in the
+   HTML the script builds too. Left here: the font sizes between the tokens (11.5 / 12.5 / 13.5px) and the 5 / 7 / 9 / 18 / 22px
+   spacing, the 7px corner (--rs), the grid columns (they change in media queries), the borders and colours that change with a state
+   (.is-key, .is-from / .is-to, .is-neg, :hover, :focus), the backgrounds, positions, sizes, list styles and the z-index. */
+.nha-root .fad-reason { max-width: 240px; }
 
-/* the form: the <form> passes the modal's height on, so the body scrolls and the footer stays in sight */
-.nha-root #fad-overlay .nha-modal > form { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; }
+/* the form: the <form> passes the modal's height on (u-flex u-flex-col u-flex-auto), so the body scrolls and the footer stays in sight */
+.nha-root #fad-overlay .nha-modal > form { min-height: 0; }
 .nha-root #fad-overlay .nha-modal-body { min-height: 0; }
-.nha-root #fad-overlay .nha-modal-foot { flex-shrink: 0; flex-wrap: wrap; }
-.nha-root #fad-overlay .nha-modal-foot .fad-foot-note { margin-right: auto; font-size: 12px; color: var(--subtle, #62657E); }
 
-.nha-root .fad-step + .fad-step { margin-top: 24px; padding-top: 22px; border-top: 1px solid var(--bdr, #E4ECF2); }
-.nha-root .fad-step-hd { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; margin: 0 0 14px; font-size: 14px; font-weight: 700; color: var(--afims-heading, #000E3E); }
-.nha-root .fad-step-n { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; width: 22px; height: 22px; border-radius: 50%; font-size: 12px; font-weight: 700; color: var(--afims-pure-white, #FFFFFF); background: var(--afims-heading-fill, #000E3E); }
-.nha-root .fad-step-sub { font-size: 12px; font-weight: 400; color: var(--subtle, #62657E); }
-.nha-root .fad-intro { margin: 0 0 14px; font-size: 12.5px; line-height: 1.5; color: var(--sec, #62657E); }
+.nha-root .fad-step + .fad-step { padding-top: 22px; }   /* the 2nd and 3rd part also carry u-mt-24 u-border-t */
+.nha-root .fad-step-hd { gap: 4px 10px; }
+.nha-root .fad-step-n { width: 22px; height: 22px; color: var(--afims-pure-white, #FFFFFF); background: var(--afims-heading-fill, #000E3E); }
+.nha-root .fad-intro, .nha-root .fad-dir-hint { font-size: 12.5px; }
 
-.nha-root .fad-lbl { display: block; margin: 0 0 5px; font-size: 11px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: var(--sec, #62657E); }
+.nha-root .fad-lbl { margin-bottom: 5px; letter-spacing: .05em; }
 .nha-root .fad-req { color: var(--red, #DC3545); }
-.nha-root .fad-opt { font-weight: 600; letter-spacing: 0; text-transform: none; color: var(--subtle, #62657E); }
-.nha-root .fad-in { display: block; box-sizing: border-box; width: 100%; padding: 8px 12px; font: inherit; font-size: 13px; color: var(--txt, #1A1B21); background: var(--afims-surface, #FFFFFF); border: 1px solid var(--bdr, #E4ECF2); border-radius: 8px; transition: border-color .15s, box-shadow .15s; }
+/* the inputs keep their border here: the :focus colour must win over a utility */
+.nha-root .fad-in { box-sizing: border-box; width: 100%; font: inherit; color: var(--txt, #1A1B21); background: var(--afims-surface, #FFFFFF); border: 1px solid var(--bdr, #E4ECF2); transition: border-color .15s, box-shadow .15s; }
 .nha-root .fad-in[type="text"], .nha-root .fad-in[type="date"] { min-width: 0 !important; }
 .nha-root .fad-in::placeholder { color: var(--afims-text-disabled, #A9AAB8); }
 .nha-root .fad-in:focus { outline: none; border-color: var(--afims-heading-fill, #000E3E); box-shadow: 0 0 0 3px rgba(15, 32, 69, .1); }
 .nha-root .fad-in[readonly], .nha-root .fad-in:disabled { color: var(--sec, #62657E); background: var(--surf, #F4F7FA); cursor: default; }
 .nha-root textarea.fad-in { min-height: 84px; resize: vertical; line-height: 1.45; }
-.nha-root .fad-in.num { text-align: right; font-variant-numeric: tabular-nums; }
-.nha-root .fad-hint { margin-top: 4px; font-size: 11.5px; color: var(--subtle, #62657E); }
+.nha-root .fad-hint { font-size: 11.5px; }
 
-.nha-root .fad-grid { display: grid; gap: 12px 14px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.nha-root .fad-grid { gap: 12px 14px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .nha-root .fad-grid.c3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .nha-root .fad-grid.c4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-.nha-root .fad-grid .full { grid-column: 1 / -1; }
 @media (max-width: 767px) { .nha-root .fad-grid, .nha-root .fad-grid.c3, .nha-root .fad-grid.c4 { grid-template-columns: 1fr; } }
 
-/* type tabs (Fund Realignment | Increase / Reduction in Funding Authority) and, inside the second kind, the line under Part 3's heading that says which way the typed amount goes */
-.nha-root .fad-type-tabs { margin-bottom: 14px; flex-wrap: wrap; }
+/* the line under Part 3's heading that says which way the typed amount goes (Increase / Reduction form) */
 .nha-root .fad-dir-hint[hidden] { display: none; }
-.nha-root .fad-dir-hint { margin: 0 0 14px; font-size: 12.5px; color: var(--sec, #62657E); }
 
 /* the searchable select */
-.nha-root .fad-combo { position: relative; min-width: 0; }
-.nha-root .fad-combo-list { position: absolute; z-index: 30; left: 0; right: 0; top: calc(100% + 4px); max-height: 260px; overflow-y: auto; margin: 0; padding: 4px 0; list-style: none; background: var(--afims-surface, #FFFFFF); border: 1px solid var(--bdr, #E4ECF2); border-radius: 8px; box-shadow: 0 8px 24px rgba(0, 0, 0, .12); }
+.nha-root .fad-combo { position: relative; }
+.nha-root .fad-combo-list { position: absolute; z-index: 30; left: 0; right: 0; top: calc(100% + 4px); max-height: 260px; overflow-y: auto; list-style: none; background: var(--afims-surface, #FFFFFF); box-shadow: 0 8px 24px rgba(0, 0, 0, .12); }
 .nha-root .fad-combo-list[hidden] { display: none; }
-.nha-root .fad-combo-list li { padding: 7px 12px; font-size: 13px; cursor: pointer; line-height: 1.35; }
+.nha-root .fad-combo-list li { padding: 7px 12px; cursor: pointer; }
 .nha-root .fad-combo-list li:hover, .nha-root .fad-combo-list li.is-hot { background: var(--surf, #F4F7FA); }
-.nha-root .fad-combo-list li small { display: block; color: var(--subtle, #62657E); font-size: 11.5px; }
-.nha-root .fad-combo-list li.fad-combo-empty { color: var(--subtle, #62657E); cursor: default; font-style: italic; }
+.nha-root .fad-combo-list li small { font-size: 11.5px; }
+.nha-root .fad-combo-list li.fad-combo-empty { cursor: default; }
 .nha-root .fad-combo-list li.fad-combo-empty:hover { background: none; }
 
 /* what the picked funding is: fund source / agency / fiscal year / amount */
-.nha-root .fad-detail { margin-top: 10px; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.nha-root .fad-detail { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 @media (max-width: 767px) { .nha-root .fad-detail { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-.nha-root .fad-cell { padding: 8px 10px; background: var(--surf, #F4F7FA); border: 1px solid var(--bdr, #E4ECF2); border-radius: var(--rs, 7px); min-width: 0; }
-.nha-root .fad-cell-k { font-size: 11px; color: var(--subtle, #62657E); }
-.nha-root .fad-cell-v { margin-top: 2px; font-size: 13.5px; font-weight: 600; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.nha-root .fad-cell { background: var(--surf, #F4F7FA); border: 1px solid var(--bdr, #E4ECF2); border-radius: var(--rs, 7px); }
+.nha-root .fad-cell-v { font-size: 13.5px; font-weight: 600; }
 .nha-root .fad-cell-v.is-empty { color: var(--subtle, #62657E); font-weight: 400; }
 .nha-root .fad-cell.is-key { background: var(--blue-bg, #E6EBF6); border-color: var(--navy-bdr, #E6EBF6); }
 .nha-root .fad-cell.is-neg .fad-cell-v { color: var(--red-txt, #8F222D); }
 
 /* Part 2 */
-.nha-root .fad-stat { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.nha-root .fad-stat { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 @media (max-width: 900px) { .nha-root .fad-stat { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-.nha-root .fad-stat-note { margin-top: 8px; font-size: 12px; color: var(--subtle, #62657E); line-height: 1.5; }
-.nha-root .fad-stat-asof { margin-left: 8px; font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 999px; background: var(--surf, #F4F7FA); color: var(--sec, #62657E); }
+.nha-root .fad-stat-asof { background: var(--surf, #F4F7FA); }
 
 /* Part 3: cards. A realignment reads as a transfer: red accent on the From card, green on the To card. */
-.nha-root .fad-flowrow { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; align-items: start; }
+.nha-root .fad-flowrow { grid-template-columns: minmax(0, 1fr); gap: 14px; }
 @media (min-width: 768px) { .nha-root .fad-flowrow.is-two { grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); column-gap: 12px; } }
 .nha-root .fad-flowrow > [hidden] { display: none; }
-.nha-root .fad-flow { display: flex; align-items: center; justify-content: center; width: 30px; height: 30px; border-radius: 50%; align-self: center; justify-self: center; color: var(--sec, #62657E); background: var(--surf, #F4F7FA); border: 1px solid var(--bdr, #E4ECF2); }
+.nha-root .fad-flow { width: 30px; height: 30px; justify-self: center; background: var(--surf, #F4F7FA); }
 @media (max-width: 767px) { .nha-root .fad-flow svg { transform: rotate(90deg); } }
-.nha-root .fad-card { padding: 12px 14px; background: var(--afims-surface, #FFFFFF); border: 1px solid var(--bdr, #E4ECF2); border-radius: 10px; min-width: 0; }
+.nha-root .fad-card { background: var(--afims-surface, #FFFFFF); border: 1px solid var(--bdr, #E4ECF2); }
 .nha-root .fad-card.is-from { border-left: 3px solid var(--red-txt, #8F222D); }
 .nha-root .fad-card.is-to { border-left: 3px solid var(--green-txt, #0C7539); }
-.nha-root .fad-card-hd { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
-.nha-root .fad-card-hd strong { font-size: 13px; color: var(--afims-heading, #000E3E); }
-.nha-root .fad-card-hd span { font-size: 11.5px; color: var(--subtle, #62657E); text-align: right; }
-.nha-root .fad-card .fad-grid { margin-top: 10px; }
+.nha-root .fad-card-hd span { font-size: 11.5px; }
 .nha-root .fad-card .fad-rev.is-neg { color: var(--red-txt, #8F222D); border-color: var(--red-txt, #8F222D); }
 .nha-root .fad-card .fad-rev.is-up { color: var(--green-txt, #0C7539); }
-.nha-root .fad-warn { margin-top: 8px; font-size: 12px; color: var(--red-txt, #8F222D); }
 .nha-root .fad-warn[hidden] { display: none; }
 
 /* supporting documents */
-.nha-root .fad-docs { display: flex; flex-direction: column; gap: 8px; }
-.nha-root .fad-doc { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr) auto; gap: 8px; align-items: center; padding: 8px 10px; background: var(--surf, #F4F7FA); border: 1px solid var(--bdr, #E4ECF2); border-radius: 8px; }
+.nha-root .fad-doc { grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr) auto; background: var(--surf, #F4F7FA); }
 @media (max-width: 767px) { .nha-root .fad-doc { grid-template-columns: 1fr; } }
 .nha-root .fad-doc .fad-in { height: 32px; padding: 4px 10px; font-size: 12.5px; }
-.nha-root .fad-doc .fad-doc-src { display: flex; gap: 6px; align-items: center; min-width: 0; }
-.nha-root .fad-doc .fad-doc-src input[type="file"] { font-size: 12px; max-width: 100%; }
-.nha-root .fad-doc a { font-weight: 600; font-size: 12.5px; overflow-wrap: anywhere; color: var(--afims-heading-fill, #000E3E); }
-.nha-root .fad-doc-x { border: 0; background: transparent; cursor: pointer; font-size: 18px; line-height: 1; padding: 2px 8px; color: var(--sec, #62657E); }
+.nha-root .fad-doc .fad-doc-src input[type="file"] { max-width: 100%; }
+.nha-root .fad-doc a { font-size: 12.5px; color: var(--afims-heading-fill, #000E3E); }
+.nha-root .fad-doc-x { background: transparent; cursor: pointer; color: var(--sec, #62657E); }
 .nha-root .fad-doc-x:hover { color: var(--red-txt, #8F222D); }
 
 /* messages */
-.nha-root .fad-banner { margin: 0 0 14px; padding: 9px 12px; font-size: 12.5px; line-height: 1.45; border-radius: var(--rs, 7px); border-left: 3px solid currentColor; background: var(--red-bg, #FAE1E3); color: var(--red-txt, #8F222D); }
+.nha-root .fad-banner { padding: 9px 12px; font-size: 12.5px; line-height: 1.45; border-radius: var(--rs, 7px); border-left: 3px solid currentColor; background: var(--red-bg, #FAE1E3); color: var(--red-txt, #8F222D); }
 .nha-root .fad-banner[hidden] { display: none; }
 .nha-root .fad-banner.is-info { background: var(--blue-bg, #E6EBF6); color: var(--afims-primary-text, #0035A9); }
 
 /* details / review modal */
-.nha-root .fad-v-hd { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 14px; }
-.nha-root .fad-v-sec { margin: 18px 0 8px; font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--sec, #62657E); }
-.nha-root .fad-v-sec:first-child { margin-top: 0; }
-.nha-root .fad-v-box { padding: 8px 10px; font-size: 13px; white-space: pre-wrap; overflow-wrap: anywhere; background: var(--surf, #F4F7FA); border: 1px solid var(--bdr, #E4ECF2); border-radius: var(--rs, 7px); }
-.nha-root .fad-v-tbl-wrap { overflow-x: auto; border: 1px solid var(--bdr, #E4ECF2); border-radius: var(--rs, 7px); }
+.nha-root .fad-v-sec { margin-top: 18px; letter-spacing: .06em; }
+.nha-root .fad-v-box { background: var(--surf, #F4F7FA); border-radius: var(--rs, 7px); }
+.nha-root .fad-v-docs { padding-left: 18px; }
+.nha-root .fad-v-tbl-wrap { overflow-x: auto; border-radius: var(--rs, 7px); }
 .nha-root .fad-v-tbl { width: 100%; border-collapse: collapse; font-size: 12.5px; }
 .nha-root .fad-v-tbl th { padding: 7px 10px; text-align: left; font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--sec, #62657E); background: var(--surf, #F4F7FA); border-bottom: 1px solid var(--bdr, #E4ECF2); white-space: nowrap; }
 .nha-root .fad-v-tbl td { padding: 7px 10px; vertical-align: top; border-bottom: 1px solid var(--bdr, #E4ECF2); overflow-wrap: anywhere; }
@@ -139,16 +126,21 @@ $_fad_api = Config('API.FIMS_URL');
 .nha-root .fad-v-tbl .r { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .nha-root .fad-v-tbl .neg { color: var(--red-txt, #8F222D); }
 .nha-root .fad-v-tbl .up { color: var(--green-txt, #0C7539); }
-.nha-root .fad-trail { margin: 0; padding: 0; list-style: none; font-size: 12.5px; }
+.nha-root .fad-trail { list-style: none; font-size: 12.5px; }
 .nha-root .fad-trail li { padding: 5px 0; border-bottom: 1px dashed var(--bdr, #E4ECF2); }
 .nha-root .fad-trail li:last-child { border-bottom: 0; }
-.nha-root .fad-trail .when { color: var(--subtle, #62657E); }
-.nha-root #fad-view-overlay .nha-modal-foot { flex-wrap: wrap; }
 .nha-root #fad-view-overlay .nha-modal-foot .nha-btn[hidden] { display: none; }   /* .nha-btn sets display:inline-flex, which would win over the hidden attribute */
-.nha-root #fad-view-overlay .nha-modal-foot #fad-view-close2 { margin-right: auto; }
-.nha-root .fad-ret { margin-top: 14px; padding: 12px; background: var(--red-bg, #FAE1E3); border-radius: var(--rs, 7px); }
+.nha-root .fad-ret { background: var(--red-bg, #FAE1E3); border-radius: var(--rs, 7px); }
 .nha-root .fad-ret[hidden] { display: none; }
 .nha-root .fad-ret textarea { min-height: 64px; }
+
+/* the toast (appended to the body, outside #fad-root): the edge and icon colour of its type (info: the default blue) */
+.fad-toast-wrap { position: fixed; top: 20px; right: 20px; z-index: 99999; }
+.fad-toast { background: #fff; border-left: 4px solid #2563eb; box-shadow: 0 4px 16px rgba(0,0,0,.14); color: #1e293b; min-width: 260px; max-width: 340px; }
+.fad-toast-success { border-left-color: #16a34a; } .fad-toast-error { border-left-color: #dc2626; } .fad-toast-warning { border-left-color: #d97706; }
+.fad-toast-ico { color: #2563eb; margin-top: 1px; }
+.fad-toast-success .fad-toast-ico { color: #16a34a; } .fad-toast-error .fad-toast-ico { color: #dc2626; } .fad-toast-warning .fad-toast-ico { color: #d97706; }
+.fad-toast-x { background: none; cursor: pointer; color: var(--afims-text-disabled, #A9AAB8); }
 </style>
 
 <div id="fad-root" class="nha-root">
@@ -170,7 +162,7 @@ $_fad_api = Config('API.FIMS_URL');
                 <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
                 Refresh
             </button>
-            <button id="fad-add" type="button" class="nha-btn-hdr" style="background:var(--afims-success, #11A752);" title="File a fund adjustment or realignment">
+            <button id="fad-add" type="button" class="nha-btn-hdr nha-btn-hdr-green" title="File a fund adjustment or realignment">
                 <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/></svg>
                 <span>New Fund Adjustment</span>
             </button>
@@ -214,7 +206,7 @@ $_fad_api = Config('API.FIMS_URL');
             </div>
             <div class="nha-filter-group">
                 <label class="nha-filter-label" for="fad-f-search">Search</label>
-                <input type="text" id="fad-f-search" class="nha-filter-select" style="min-width:0;" placeholder="Ref. No., funding, reason…" autocomplete="off">
+                <input type="text" id="fad-f-search" class="nha-filter-select u-min-w-0" placeholder="Ref. No., funding, reason…" autocomplete="off">
             </div>
         </div>
     </div>
@@ -247,22 +239,22 @@ $_fad_api = Config('API.FIMS_URL');
 <?php
 // one Part 3 card: $k = its id prefix (from / to / tg)
 $_fad_card = function (string $k, string $cls) { ?>
-    <div class="fad-card <?php echo $cls; ?>" id="fad-card-<?php echo $k; ?>">
-        <div class="fad-card-hd"><strong id="fad-<?php echo $k; ?>-title"></strong><span id="fad-<?php echo $k; ?>-role"></span></div>
-        <label class="fad-lbl" for="fad-<?php echo $k; ?>-project">Project <span class="fad-req">*</span></label>
-        <div class="fad-combo">
-            <input type="text" class="fad-in" id="fad-<?php echo $k; ?>-project" placeholder="Select a project…" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="fad-<?php echo $k; ?>-list" aria-autocomplete="list">
-            <ul class="fad-combo-list" id="fad-<?php echo $k; ?>-list" role="listbox" hidden></ul>
+    <div class="fad-card u-py-12 u-px-14 u-rounded-10 u-min-w-0 <?php echo $cls; ?>" id="fad-card-<?php echo $k; ?>">
+        <div class="fad-card-hd u-flex u-items-baseline u-justify-between u-gap-8 u-mb-10"><strong class="u-text-base u-text-heading" id="fad-<?php echo $k; ?>-title"></strong><span class="u-text-muted u-text-right" id="fad-<?php echo $k; ?>-role"></span></div>
+        <label class="fad-lbl u-block u-text-xs u-font-bold u-uppercase u-text-muted" for="fad-<?php echo $k; ?>-project">Project <span class="fad-req">*</span></label>
+        <div class="fad-combo u-min-w-0">
+            <input type="text" class="fad-in u-block u-py-8 u-px-12 u-text-base u-rounded-8" id="fad-<?php echo $k; ?>-project" placeholder="Select a project…" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="fad-<?php echo $k; ?>-list" aria-autocomplete="list">
+            <ul class="fad-combo-list u-m-0 u-py-4 u-px-0 u-border u-rounded-8" id="fad-<?php echo $k; ?>-list" role="listbox" hidden></ul>
         </div>
-        <div class="fad-grid">
-            <div><label class="fad-lbl" for="fad-<?php echo $k; ?>-program">Program</label><input type="text" class="fad-in" id="fad-<?php echo $k; ?>-program" readonly tabindex="-1" placeholder="Fills in with the project"></div>
-            <div><label class="fad-lbl" for="fad-<?php echo $k; ?>-sub">Sub-Program</label><input type="text" class="fad-in" id="fad-<?php echo $k; ?>-sub" readonly tabindex="-1" placeholder="Fills in with the project"></div>
-            <div><label class="fad-lbl" for="fad-<?php echo $k; ?>-current">Current Fund Assignment</label><input type="text" class="fad-in num" id="fad-<?php echo $k; ?>-current" readonly tabindex="-1" placeholder="₱ 0.00"></div>
+        <div class="fad-grid u-grid u-mt-10">
+            <div><label class="fad-lbl u-block u-text-xs u-font-bold u-uppercase u-text-muted" for="fad-<?php echo $k; ?>-program">Program</label><input type="text" class="fad-in u-block u-py-8 u-px-12 u-text-base u-rounded-8" id="fad-<?php echo $k; ?>-program" readonly tabindex="-1" placeholder="Fills in with the project"></div>
+            <div><label class="fad-lbl u-block u-text-xs u-font-bold u-uppercase u-text-muted" for="fad-<?php echo $k; ?>-sub">Sub-Program</label><input type="text" class="fad-in u-block u-py-8 u-px-12 u-text-base u-rounded-8" id="fad-<?php echo $k; ?>-sub" readonly tabindex="-1" placeholder="Fills in with the project"></div>
+            <div><label class="fad-lbl u-block u-text-xs u-font-bold u-uppercase u-text-muted" for="fad-<?php echo $k; ?>-current">Current Fund Assignment</label><input type="text" class="fad-in u-block u-py-8 u-px-12 u-text-base u-rounded-8 u-text-right u-tabular-nums" id="fad-<?php echo $k; ?>-current" readonly tabindex="-1" placeholder="₱ 0.00"></div>
             <?php /* the Increase / Reduction card's amount takes a minus sign (−50,000 = a reduction): a "decimal" keypad has no minus key, so it gets the plain text one */ ?>
-            <div><label class="fad-lbl" for="fad-<?php echo $k; ?>-amount" id="fad-<?php echo $k; ?>-amount-lbl">Amount to be Realigned</label><input type="text" class="fad-in num" id="fad-<?php echo $k; ?>-amount" inputmode="<?php echo $k === 'tg' ? 'text' : 'decimal'; ?>" placeholder="<?php echo $k === 'tg' ? '50,000.00 or -50,000.00' : '0.00'; ?>" autocomplete="off"></div>
-            <div class="full"><label class="fad-lbl" for="fad-<?php echo $k; ?>-revised" id="fad-<?php echo $k; ?>-revised-lbl">Revised Fund Assignment</label><input type="text" class="fad-in num fad-rev" id="fad-<?php echo $k; ?>-revised" readonly tabindex="-1" placeholder="₱ 0.00"></div>
+            <div><label class="fad-lbl u-block u-text-xs u-font-bold u-uppercase u-text-muted" for="fad-<?php echo $k; ?>-amount" id="fad-<?php echo $k; ?>-amount-lbl">Amount to be Realigned</label><input type="text" class="fad-in u-block u-py-8 u-px-12 u-text-base u-rounded-8 u-text-right u-tabular-nums" id="fad-<?php echo $k; ?>-amount" inputmode="<?php echo $k === 'tg' ? 'text' : 'decimal'; ?>" placeholder="<?php echo $k === 'tg' ? '50,000.00 or -50,000.00' : '0.00'; ?>" autocomplete="off"></div>
+            <div class="u-col-span-full"><label class="fad-lbl u-block u-text-xs u-font-bold u-uppercase u-text-muted" for="fad-<?php echo $k; ?>-revised" id="fad-<?php echo $k; ?>-revised-lbl">Revised Fund Assignment</label><input type="text" class="fad-in u-block u-py-8 u-px-12 u-text-base u-rounded-8 u-text-right u-tabular-nums fad-rev" id="fad-<?php echo $k; ?>-revised" readonly tabindex="-1" placeholder="₱ 0.00"></div>
         </div>
-        <div class="fad-warn" id="fad-<?php echo $k; ?>-warn" hidden></div>
+        <div class="fad-warn u-mt-8 u-text-sm u-text-danger" id="fad-<?php echo $k; ?>-warn" hidden></div>
     </div>
 <?php };
 ?>
@@ -274,84 +266,84 @@ $_fad_card = function (string $k, string $cls) { ?>
             <h3 class="nha-modal-title" id="fad-modal-title">New Fund Adjustment</h3>
             <button type="button" class="nha-modal-close" id="fad-modal-close" aria-label="Close">&times;</button>
         </div>
-        <form id="fad-form" novalidate autocomplete="off">
+        <form class="u-flex u-flex-col u-flex-auto" id="fad-form" novalidate autocomplete="off">
             <div class="nha-modal-body">
-                <div class="fad-banner" id="fad-form-error" role="alert" hidden></div>
+                <div class="fad-banner u-mb-14" id="fad-form-error" role="alert" hidden></div>
 
                 <!-- ── 1 · General Information ── -->
                 <section class="fad-step">
-                    <h4 class="fad-step-hd"><span class="fad-step-n">1</span> General Information</h4>
+                    <h4 class="fad-step-hd u-flex u-items-center u-flex-wrap u-mt-0 u-mb-14 u-text-md u-font-bold u-text-heading"><span class="fad-step-n u-inline-flex u-items-center u-justify-center u-shrink-0 u-rounded-full u-text-sm u-font-bold">1</span> General Information</h4>
 
-                    <div class="nha-tabs fad-type-tabs" id="fad-type-tabs" role="tablist" aria-label="Adjustment Type">
+                    <div class="nha-tabs u-mb-14 u-flex-wrap" id="fad-type-tabs" role="tablist" aria-label="Adjustment Type">
                         <button type="button" class="nha-tab active" role="tab" aria-selected="true" data-kind="REALIGNMENT">Fund Realignment</button>
                         <button type="button" class="nha-tab" role="tab" aria-selected="false" data-kind="AUTHORITY">Increase / Reduction in Funding Authority</button>
                     </div>
-                    <p class="fad-intro" id="fad-intro"></p>
+                    <p class="fad-intro u-mt-0 u-mb-14 u-leading-normal u-text-muted" id="fad-intro"></p>
 
-                    <div class="fad-grid c3">
+                    <div class="fad-grid c3 u-grid">
                         <div>
-                            <label class="fad-lbl" for="fad-no">Adjustment Ref. No.</label>
-                            <input type="text" class="fad-in" id="fad-no" readonly tabindex="-1" placeholder="Generated when saved">
+                            <label class="fad-lbl u-block u-text-xs u-font-bold u-uppercase u-text-muted" for="fad-no">Adjustment Ref. No.</label>
+                            <input type="text" class="fad-in u-block u-py-8 u-px-12 u-text-base u-rounded-8" id="fad-no" readonly tabindex="-1" placeholder="Generated when saved">
                         </div>
                         <div>
-                            <label class="fad-lbl" for="fad-date">Adjustment Date <span class="fad-req">*</span></label>
-                            <input type="date" class="fad-in" id="fad-date">
+                            <label class="fad-lbl u-block u-text-xs u-font-bold u-uppercase u-text-muted" for="fad-date">Adjustment Date <span class="fad-req">*</span></label>
+                            <input type="date" class="fad-in u-block u-py-8 u-px-12 u-text-base u-rounded-8" id="fad-date">
                         </div>
                         <div>
-                            <label class="fad-lbl" for="fad-docref">Document Reference No. <span class="fad-opt">(optional)</span></label>
-                            <input type="text" class="fad-in" id="fad-docref" maxlength="100" placeholder="e.g. memo / letter no.">
+                            <label class="fad-lbl u-block u-text-xs u-font-bold u-uppercase u-text-muted" for="fad-docref">Document Reference No. <span class="u-font-semibold u-tracking-normal u-normal-case u-text-muted">(optional)</span></label>
+                            <input type="text" class="fad-in u-block u-py-8 u-px-12 u-text-base u-rounded-8" id="fad-docref" maxlength="100" placeholder="e.g. memo / letter no.">
                         </div>
-                        <div class="full">
-                            <label class="fad-lbl" for="fad-fund">Funding to Amend <span class="fad-req">*</span></label>
-                            <div class="fad-combo">
-                                <input type="text" class="fad-in" id="fad-fund" placeholder="Select a SARO, Trust Fund or NDRRMC record…" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="fad-fund-list" aria-autocomplete="list">
-                                <ul class="fad-combo-list" id="fad-fund-list" role="listbox" hidden></ul>
+                        <div class="u-col-span-full">
+                            <label class="fad-lbl u-block u-text-xs u-font-bold u-uppercase u-text-muted" for="fad-fund">Funding to Amend <span class="fad-req">*</span></label>
+                            <div class="fad-combo u-min-w-0">
+                                <input type="text" class="fad-in u-block u-py-8 u-px-12 u-text-base u-rounded-8" id="fad-fund" placeholder="Select a SARO, Trust Fund or NDRRMC record…" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="fad-fund-list" aria-autocomplete="list">
+                                <ul class="fad-combo-list u-m-0 u-py-4 u-px-0 u-border u-rounded-8" id="fad-fund-list" role="listbox" hidden></ul>
                             </div>
-                            <div class="fad-hint">The funding authority that was released earlier — a SARO, Trust Fund or NDRRMC record.</div>
+                            <div class="fad-hint u-mt-4 u-text-muted">The funding authority that was released earlier — a SARO, Trust Fund or NDRRMC record.</div>
                         </div>
                     </div>
-                    <div class="fad-detail" id="fad-fund-detail">
-                        <div class="fad-cell"><div class="fad-cell-k">Fund Source</div><div class="fad-cell-v is-empty" id="fad-d-source">—</div></div>
-                        <div class="fad-cell"><div class="fad-cell-k">Funding Agency</div><div class="fad-cell-v is-empty" id="fad-d-agency">—</div></div>
-                        <div class="fad-cell"><div class="fad-cell-k">Fiscal Year</div><div class="fad-cell-v is-empty" id="fad-d-fy">—</div></div>
-                        <div class="fad-cell is-key"><div class="fad-cell-k">Funding Authority</div><div class="fad-cell-v is-empty" id="fad-d-amount">—</div></div>
+                    <div class="fad-detail u-mt-10 u-grid u-gap-8" id="fad-fund-detail">
+                        <div class="fad-cell u-py-8 u-px-10 u-min-w-0"><div class="u-text-xs u-text-muted">Fund Source</div><div class="fad-cell-v u-mt-2 u-break-words u-tabular-nums is-empty" id="fad-d-source">—</div></div>
+                        <div class="fad-cell u-py-8 u-px-10 u-min-w-0"><div class="u-text-xs u-text-muted">Funding Agency</div><div class="fad-cell-v u-mt-2 u-break-words u-tabular-nums is-empty" id="fad-d-agency">—</div></div>
+                        <div class="fad-cell u-py-8 u-px-10 u-min-w-0"><div class="u-text-xs u-text-muted">Fiscal Year</div><div class="fad-cell-v u-mt-2 u-break-words u-tabular-nums is-empty" id="fad-d-fy">—</div></div>
+                        <div class="fad-cell u-py-8 u-px-10 u-min-w-0 is-key"><div class="u-text-xs u-text-muted">Funding Authority</div><div class="fad-cell-v u-mt-2 u-break-words u-tabular-nums is-empty" id="fad-d-amount">—</div></div>
                     </div>
 
-                    <div class="fad-grid" style="margin-top:14px;">
-                        <div class="full">
-                            <label class="fad-lbl" for="fad-reason">Reason / Justification <span class="fad-req">*</span></label>
-                            <textarea class="fad-in" id="fad-reason" rows="3" placeholder="Why is this adjustment needed?"></textarea>
+                    <div class="fad-grid u-grid u-mt-14">
+                        <div class="u-col-span-full">
+                            <label class="fad-lbl u-block u-text-xs u-font-bold u-uppercase u-text-muted" for="fad-reason">Reason / Justification <span class="fad-req">*</span></label>
+                            <textarea class="fad-in u-block u-py-8 u-px-12 u-text-base u-rounded-8" id="fad-reason" rows="3" placeholder="Why is this adjustment needed?"></textarea>
                         </div>
-                        <div class="full">
-                            <label class="fad-lbl">Supporting Documents <span class="fad-opt">(a file, or a link)</span></label>
-                            <div class="fad-docs" id="fad-docs"></div>
-                            <button type="button" class="nha-btn nha-btn-outline nha-btn-sm" id="fad-doc-add" style="margin-top:8px;">+ Add Document</button>
-                            <div class="fad-hint">pdf, doc, docx, xls, xlsx, jpg, png or gif — up to 20 MB each.</div>
+                        <div class="u-col-span-full">
+                            <label class="fad-lbl u-block u-text-xs u-font-bold u-uppercase u-text-muted">Supporting Documents <span class="u-font-semibold u-tracking-normal u-normal-case u-text-muted">(a file, or a link)</span></label>
+                            <div class="u-flex u-flex-col u-gap-8" id="fad-docs"></div>
+                            <button type="button" class="nha-btn nha-btn-outline nha-btn-sm u-mt-8" id="fad-doc-add">+ Add Document</button>
+                            <div class="fad-hint u-mt-4 u-text-muted">pdf, doc, docx, xls, xlsx, jpg, png or gif — up to 20 MB each.</div>
                         </div>
                     </div>
                 </section>
 
                 <!-- ── 2 · Current Funding Status ── -->
-                <section class="fad-step">
-                    <h4 class="fad-step-hd"><span class="fad-step-n">2</span> Current Funding Status <span class="fad-step-sub">as it stands now — read-only</span></h4>
-                    <div class="fad-stat" id="fad-stat"></div>
-                    <div class="fad-stat-note" id="fad-stat-note"></div>
+                <section class="fad-step u-mt-24 u-border-t">
+                    <h4 class="fad-step-hd u-flex u-items-center u-flex-wrap u-mt-0 u-mb-14 u-text-md u-font-bold u-text-heading"><span class="fad-step-n u-inline-flex u-items-center u-justify-center u-shrink-0 u-rounded-full u-text-sm u-font-bold">2</span> Current Funding Status <span class="u-text-sm u-font-normal u-text-muted">as it stands now — read-only</span></h4>
+                    <div class="fad-stat u-grid u-gap-8" id="fad-stat"></div>
+                    <div class="u-mt-8 u-text-sm u-text-muted u-leading-normal" id="fad-stat-note"></div>
                 </section>
 
                 <!-- ── 3 · Proposed Adjustment ── -->
-                <section class="fad-step">
-                    <h4 class="fad-step-hd"><span class="fad-step-n">3</span> Proposed Adjustment <span class="fad-step-sub" id="fad-step3-sub"></span></h4>
-                    <p class="fad-dir-hint" id="fad-dir-hint" aria-live="polite" hidden></p>
-                    <div class="fad-flowrow is-two" id="fad-flowrow">
+                <section class="fad-step u-mt-24 u-border-t">
+                    <h4 class="fad-step-hd u-flex u-items-center u-flex-wrap u-mt-0 u-mb-14 u-text-md u-font-bold u-text-heading"><span class="fad-step-n u-inline-flex u-items-center u-justify-center u-shrink-0 u-rounded-full u-text-sm u-font-bold">3</span> Proposed Adjustment <span class="u-text-sm u-font-normal u-text-muted" id="fad-step3-sub"></span></h4>
+                    <p class="fad-dir-hint u-mt-0 u-mb-14 u-text-muted" id="fad-dir-hint" aria-live="polite" hidden></p>
+                    <div class="fad-flowrow is-two u-grid u-items-start" id="fad-flowrow">
                         <?php $_fad_card('from', 'is-from'); ?>
-                        <div class="fad-flow" id="fad-flow" aria-hidden="true"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg></div>
+                        <div class="fad-flow u-flex u-items-center u-justify-center u-self-center u-rounded-full u-border u-text-muted" id="fad-flow" aria-hidden="true"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg></div>
                         <?php $_fad_card('to', 'is-to'); ?>
                         <?php $_fad_card('tg', ''); ?>
                     </div>
                 </section>
             </div>
-            <div class="nha-modal-foot">
-                <span class="fad-foot-note" id="fad-foot-note"></span>
+            <div class="nha-modal-foot u-shrink-0 u-flex-wrap">
+                <span class="u-mr-auto u-text-sm u-text-muted" id="fad-foot-note"></span>
                 <button type="button" class="nha-btn nha-btn-ghost" id="fad-cancel">Cancel</button>
                 <button type="button" class="nha-btn nha-btn-outline" id="fad-save-draft">Save as Draft</button>
                 <button type="button" class="nha-btn nha-btn-primary" id="fad-save-submit">Submit for Approval</button>
@@ -368,8 +360,8 @@ $_fad_card = function (string $k, string $cls) { ?>
             <button type="button" class="nha-modal-close" id="fad-view-close" aria-label="Close">&times;</button>
         </div>
         <div class="nha-modal-body" id="fad-view-body"></div>
-        <div class="nha-modal-foot">
-            <button type="button" class="nha-btn nha-btn-ghost" id="fad-view-close2">Close</button>
+        <div class="nha-modal-foot u-flex-wrap">
+            <button type="button" class="nha-btn nha-btn-ghost u-mr-auto" id="fad-view-close2">Close</button>
             <button type="button" class="nha-btn nha-btn-outline" id="fad-v-edit" hidden>Edit</button>
             <button type="button" class="nha-btn nha-btn-primary" id="fad-v-submit" hidden>Submit for Approval</button>
             <button type="button" class="nha-btn nha-btn-danger" id="fad-v-delete" hidden>Delete</button>
@@ -497,13 +489,12 @@ function fad_toast(msg, type = 'info') {
     if (!wrap) {
         wrap = document.createElement('div');
         wrap.id = 'nha-toast-wrap';
-        wrap.style.cssText = 'position:fixed;top:20px;right:20px;z-index:99999;display:flex;flex-direction:column;gap:8px;pointer-events:none;';
         document.body.appendChild(wrap);
     }
-    const color = colors[type] || colors.info;
+    wrap.classList.add('fad-toast-wrap', 'u-flex', 'u-flex-col', 'u-gap-8', 'u-pointer-events-none');
     const t = document.createElement('div');
-    t.style.cssText = `display:flex;align-items:flex-start;gap:10px;padding:12px 14px;background:#fff;border-left:4px solid ${color};border-radius:8px;box-shadow:0 4px 16px rgba(0,0,0,.14);font-size:13px;color:#1e293b;min-width:260px;max-width:340px;pointer-events:auto;`;
-    t.innerHTML = `<span style="color:${color};flex-shrink:0;margin-top:1px">${icons[type] || icons.info}</span><div style="flex:1"><span>${fad_esc(msg)}</span></div><button onclick="this.parentElement.remove()" style="border:none;background:none;cursor:pointer;color:var(--afims-text-disabled, #A9AAB8);font-size:18px;line-height:1;padding:0 2px;flex-shrink:0">&times;</button>`;
+    t.className = 'fad-toast u-flex u-items-start u-gap-10 u-py-12 u-px-14 u-rounded-8 u-text-base u-pointer-events-auto' + (colors[type] && type !== 'info' ? ' fad-toast-' + type : '');   // the edge / icon colour of the type
+    t.innerHTML = `<span class="fad-toast-ico u-shrink-0">${icons[type] || icons.info}</span><div class="u-flex-1"><span>${fad_esc(msg)}</span></div><button type="button" class="fad-toast-x u-border-0 u-text-xl u-leading-none u-py-0 u-px-2 u-shrink-0" onclick="this.parentElement.remove()">&times;</button>`;
     wrap.appendChild(t);
     setTimeout(() => t.remove(), 4000);
 }
@@ -525,8 +516,8 @@ function fad_combo(cfg) {
         const typing = picked ? q !== cfg.label(picked).toLowerCase() : q !== '';
         view = all.filter(it => !typing || cfg.match(it).toLowerCase().includes(q)).slice(0, 100);
         list.innerHTML = view.length
-            ? view.map((it, i) => `<li role="option" data-i="${i}">${fad_esc(cfg.label(it))}${cfg.sub ? `<small>${fad_esc(cfg.sub(it))}</small>` : ''}</li>`).join('')
-            : `<li class="fad-combo-empty">${fad_esc((typeof cfg.empty === 'function' ? cfg.empty() : cfg.empty) || 'Nothing to select')}</li>`;
+            ? view.map((it, i) => `<li class="u-text-base u-leading-snug" role="option" data-i="${i}">${fad_esc(cfg.label(it))}${cfg.sub ? `<small class="u-block u-text-muted">${fad_esc(cfg.sub(it))}</small>` : ''}</li>`).join('')
+            : `<li class="fad-combo-empty u-text-base u-leading-snug u-text-muted u-italic">${fad_esc((typeof cfg.empty === 'function' ? cfg.empty() : cfg.empty) || 'Nothing to select')}</li>`;
         list.hidden = false;
         input.setAttribute('aria-expanded', 'true');
         hot = -1;
@@ -605,7 +596,7 @@ function fad_rowActions(r) {
     else out.push(b('view', 'View', 'view'));
     if (r.can_edit) out.push(b('edit', 'Edit'));
     if (r.can_submit) out.push(b('submit', 'Submit'));
-    return `<div class="fad-acts">${out.join('')}</div>`;
+    return `<div class="u-flex u-flex-wrap u-gap-6">${out.join('')}</div>`;
 }
 function fad_renderTable(rows) {
     const tbody = $fad('fad-tbody');
@@ -617,8 +608,8 @@ function fad_renderTable(rows) {
         <td><code class="nha-code">${fad_esc(r.adjustment_no)}</code><div class="nha-td-sub">${fad_esc(fad_fmtDate(r.adjustment_date))}</div></td>
         <td>${fad_typeBadge(r.adjustment_type)}</td>
         <td><div class="nha-td-bold">${fad_esc(r.fund_reference || '—')}</div><div class="nha-td-sub">${fad_esc(r.fund_type_label)}${r.fiscal_year ? ' · FY ' + fad_esc(r.fiscal_year) : ''}</div></td>
-        <td class="text-end" style="font-weight:600;">${fad_money(r.amount)}</td>
-        <td><div class="fad-reason" title="${fad_esc(r.reason || '')}">${r.reason ? fad_esc(r.reason) : '<span class="nha-td-sub">—</span>'}</div></td>
+        <td class="text-end u-font-semibold">${fad_money(r.amount)}</td>
+        <td><div class="fad-reason u-truncate" title="${fad_esc(r.reason || '')}">${r.reason ? fad_esc(r.reason) : '<span class="nha-td-sub">—</span>'}</div></td>
         <td>${fad_statusBadge(r.status)}${r.status === 'RETURNED' && r.remarks ? `<div class="nha-td-sub" title="${fad_esc(r.remarks)}">Returned: ${fad_esc(String(r.remarks).slice(0, 40))}${String(r.remarks).length > 40 ? '…' : ''}</div>` : ''}</td>
         <td><span class="nha-td-date">${fad_esc(fad_fmtDate(r.created_at))}</span><div class="nha-td-sub">${fad_esc(r.filed_by_name || '')}</div></td>
         <td>${fad_rowActions(r)}</td>
@@ -766,7 +757,7 @@ function fad_renderFund() {
 function fad_renderStat(box, s, noteBox) {
     box.innerHTML = FAD_STAT_CELLS.map(([label, key, tip]) => {
         const v = s ? Number(s[key] || 0) : null;
-        return `<div class="fad-cell${key === 'funding_balance' ? ' is-key' : ''}${v !== null && v < 0 ? ' is-neg' : ''}" title="${fad_esc(tip)}"><div class="fad-cell-k">${fad_esc(label)}</div><div class="fad-cell-v${v === null ? ' is-empty' : ''}">${v === null ? '—' : fad_money(v)}</div></div>`;
+        return `<div class="fad-cell u-py-8 u-px-10 u-min-w-0${key === 'funding_balance' ? ' is-key' : ''}${v !== null && v < 0 ? ' is-neg' : ''}" title="${fad_esc(tip)}"><div class="u-text-xs u-text-muted">${fad_esc(label)}</div><div class="fad-cell-v u-mt-2 u-break-words u-tabular-nums${v === null ? ' is-empty' : ''}">${v === null ? '—' : fad_money(v)}</div></div>`;
     }).join('');
     if (noteBox) noteBox.textContent = s ? (s.notes || []).join(' ') : 'Select the funding above to see its current status.';
 }
@@ -810,13 +801,13 @@ function fad_calc() {
 /* supporting documents: a saved one ({ attachment_id, name, view_url }) or a new one ({ name, link, file }) */
 function fad_renderDocs() {
     const box = $fad('fad-docs');
-    if (!FAD.docs.length) { box.innerHTML = '<div class="fad-hint" style="margin:0;">No document attached.</div>'; return; }
+    if (!FAD.docs.length) { box.innerHTML = '<div class="fad-hint u-text-muted">No document attached.</div>'; return; }
     box.innerHTML = FAD.docs.map((d, i) => d.attachment_id
-        ? `<div class="fad-doc"><div>${fad_esc(d.name)}</div><div>${d.view_url ? `<a href="${fad_esc(d.view_url)}" target="_blank" rel="noopener">View</a>` : '<span class="fad-hint">saved</span>'}</div><button type="button" class="fad-doc-x" data-i="${i}" aria-label="Remove document">&times;</button></div>`
-        : `<div class="fad-doc">
-            <input type="text" class="fad-in" data-f="name" data-i="${i}" value="${fad_esc(d.name)}" placeholder="Document name" maxlength="255">
-            <div class="fad-doc-src"><input type="file" data-f="file" data-i="${i}" accept=".pdf,.doc,.docx,.xls,.xlsx,.jpg,.jpeg,.png,.gif"><input type="text" class="fad-in" data-f="link" data-i="${i}" value="${fad_esc(d.link)}" placeholder="…or paste a link (https://…)" ${d.file ? 'disabled' : ''}></div>
-            <button type="button" class="fad-doc-x" data-i="${i}" aria-label="Remove document">&times;</button>
+        ? `<div class="fad-doc u-grid u-gap-8 u-items-center u-py-8 u-px-10 u-border u-rounded-8"><div>${fad_esc(d.name)}</div><div>${d.view_url ? `<a class="u-font-semibold u-break-words" href="${fad_esc(d.view_url)}" target="_blank" rel="noopener">View</a>` : '<span class="fad-hint u-text-muted">saved</span>'}</div><button type="button" class="fad-doc-x u-border-0 u-text-xl u-leading-none u-py-2 u-px-8" data-i="${i}" aria-label="Remove document">&times;</button></div>`
+        : `<div class="fad-doc u-grid u-gap-8 u-items-center u-py-8 u-px-10 u-border u-rounded-8">
+            <input type="text" class="fad-in u-block u-rounded-8" data-f="name" data-i="${i}" value="${fad_esc(d.name)}" placeholder="Document name" maxlength="255">
+            <div class="fad-doc-src u-flex u-gap-6 u-items-center u-min-w-0"><input type="file" data-f="file" data-i="${i}" accept=".pdf,.doc,.docx,.xls,.xlsx,.jpg,.jpeg,.png,.gif"><input type="text" class="fad-in u-block u-rounded-8" data-f="link" data-i="${i}" value="${fad_esc(d.link)}" placeholder="…or paste a link (https://…)" ${d.file ? 'disabled' : ''}></div>
+            <button type="button" class="fad-doc-x u-border-0 u-text-xl u-leading-none u-py-2 u-px-8" data-i="${i}" aria-label="Remove document">&times;</button>
         </div>`).join('');
 }
 
@@ -958,41 +949,41 @@ async function fad_save(saveAs) {
 }
 
 /* ══ details / review ═══════════════════════════════════════════════════════ */
-const fad_cell = (k, v, cls = '') => `<div class="fad-cell ${cls}"><div class="fad-cell-k">${fad_esc(k)}</div><div class="fad-cell-v${v ? '' : ' is-empty'}">${v ? v : '—'}</div></div>`;
+const fad_cell = (k, v, cls = '') => `<div class="fad-cell u-py-8 u-px-10 u-min-w-0 ${cls}"><div class="u-text-xs u-text-muted">${fad_esc(k)}</div><div class="fad-cell-v u-mt-2 u-break-words u-tabular-nums${v ? '' : ' is-empty'}">${v ? v : '—'}</div></div>`;
 function fad_viewHtml(r) {
     const f = r.fund || {};
     const lines = (r.lines || []).map(l => `<tr>
         <td>${fad_esc({ FROM: 'From', TO: 'To', TARGET: 'Project' }[l.line_role] || l.line_role)}</td>
-        <td><div style="font-weight:600;">${fad_esc(l.project_name || l.project_code)}</div><div class="nha-td-sub nha-mono">${fad_esc(l.project_code)}</div></td>
+        <td><div class="u-font-semibold">${fad_esc(l.project_name || l.project_code)}</div><div class="nha-td-sub nha-mono">${fad_esc(l.project_code)}</div></td>
         <td>${fad_esc(fad_codeName(l.program_code, l.program_name)) || '—'}<div class="nha-td-sub">${fad_esc(fad_codeName(l.sub_program_code, l.sub_program_name))}</div></td>
         <td class="r">${fad_money(l.current_assignment)}</td>
         <td class="r ${l.delta < 0 ? 'neg' : 'up'}">${fad_signed(l.delta)}</td>
-        <td class="r ${l.revised_assignment < 0 ? 'neg' : ''}" style="font-weight:600;">${fad_money(l.revised_assignment)}</td></tr>`).join('');
+        <td class="r u-font-semibold ${l.revised_assignment < 0 ? 'neg' : ''}">${fad_money(l.revised_assignment)}</td></tr>`).join('');
     const docs = (r.documents || []).length
-        ? `<ul style="margin:0;padding-left:18px;">${r.documents.map(d => `<li>${d.view_url ? `<a href="${fad_esc(d.view_url)}" target="_blank" rel="noopener">${fad_esc(d.document_name)}</a>` : fad_esc(d.document_name)}</li>`).join('')}</ul>`
+        ? `<ul class="fad-v-docs u-m-0">${r.documents.map(d => `<li>${d.view_url ? `<a href="${fad_esc(d.view_url)}" target="_blank" rel="noopener">${fad_esc(d.document_name)}</a>` : fad_esc(d.document_name)}</li>`).join('')}</ul>`
         : '<span class="nha-td-sub">No document attached.</span>';
     const st = r.funding_status || null;
-    const trail = (r.history || []).map(h => `<li>${fad_statusBadge(h.status)} <span class="when">${fad_esc(fad_fmtDate(h.changed_at))}${h.changed_by_name ? ' · ' + fad_esc(h.changed_by_name) : ''}</span>${h.remarks ? `<div class="nha-td-sub">${fad_esc(h.remarks)}</div>` : ''}</li>`).join('');
+    const trail = (r.history || []).map(h => `<li>${fad_statusBadge(h.status)} <span class="u-text-muted">${fad_esc(fad_fmtDate(h.changed_at))}${h.changed_by_name ? ' · ' + fad_esc(h.changed_by_name) : ''}</span>${h.remarks ? `<div class="nha-td-sub">${fad_esc(h.remarks)}</div>` : ''}</li>`).join('');
     return `
-        <div class="fad-v-hd">${fad_statusBadge(r.status)} ${fad_typeBadge(r.adjustment_type)} <code class="nha-code">${fad_esc(r.adjustment_no)}</code></div>
-        ${r.status === 'RETURNED' && r.remarks ? `<div class="fad-banner"><b>Returned:</b> ${fad_esc(r.remarks)}</div>` : ''}
-        <div class="fad-v-sec">1 · General Information</div>
-        <div class="fad-grid c3">
+        <div class="u-flex u-flex-wrap u-items-center u-gap-8 u-mb-14">${fad_statusBadge(r.status)} ${fad_typeBadge(r.adjustment_type)} <code class="nha-code">${fad_esc(r.adjustment_no)}</code></div>
+        ${r.status === 'RETURNED' && r.remarks ? `<div class="fad-banner u-mb-14"><b>Returned:</b> ${fad_esc(r.remarks)}</div>` : ''}
+        <div class="fad-v-sec u-mb-8 u-text-xs u-font-bold u-uppercase u-text-muted">1 · General Information</div>
+        <div class="fad-grid c3 u-grid">
             ${fad_cell('Adjustment Ref. No.', fad_esc(r.adjustment_no))}${fad_cell('Adjustment Date', fad_esc(fad_fmtDate(r.adjustment_date)))}${fad_cell('Adjustment Type', fad_esc(r.type_label))}
             ${fad_cell('Funding', f.reference_id ? fad_esc(f.reference_id) + ` <span class="nha-td-sub">${fad_esc(f.type_label || '')}</span>` : '')}
             ${fad_cell('Fund Source', fad_esc(f.type_label || ''))}${fad_cell('Funding Agency', fad_esc(f.agency_name))}
             ${fad_cell('Fiscal Year', fad_esc(f.fiscal_year ?? ''))}${fad_cell('Funding Authority', f.authority !== undefined ? fad_money(f.authority) : '', 'is-key')}${fad_cell('Document Reference No.', fad_esc(r.document_ref_no))}
         </div>
-        <div class="fad-v-sec">Reason / Justification</div><div class="fad-v-box">${fad_esc(r.reason) || '<span class="nha-td-sub">—</span>'}</div>
-        <div class="fad-v-sec">Supporting Documents</div><div class="fad-v-box" style="white-space:normal;">${docs}</div>
-        <div class="fad-v-sec">2 · Current Funding Status${st ? `<span class="fad-stat-asof">${st.as_of === 'approval' ? 'as at approval' : 'as of now'}</span>` : ''}</div>
-        <div class="fad-stat" id="fad-v-stat"></div><div class="fad-stat-note" id="fad-v-stat-note"></div>
-        <div class="fad-v-sec">3 · Proposed Adjustment</div>
-        <div class="fad-v-tbl-wrap"><table class="fad-v-tbl"><thead><tr><th></th><th>Project</th><th>Program › Sub-Program</th><th class="r">Current Fund Assignment</th><th class="r">Change</th><th class="r">Revised Fund Assignment</th></tr></thead>
+        <div class="fad-v-sec u-mb-8 u-text-xs u-font-bold u-uppercase u-text-muted">Reason / Justification</div><div class="fad-v-box u-py-8 u-px-10 u-text-base u-pre-wrap u-break-words u-border">${fad_esc(r.reason) || '<span class="nha-td-sub">—</span>'}</div>
+        <div class="fad-v-sec u-mb-8 u-text-xs u-font-bold u-uppercase u-text-muted">Supporting Documents</div><div class="fad-v-box u-py-8 u-px-10 u-text-base u-whitespace-normal u-break-words u-border">${docs}</div>
+        <div class="fad-v-sec u-mb-8 u-text-xs u-font-bold u-uppercase u-text-muted">2 · Current Funding Status${st ? `<span class="fad-stat-asof u-ml-8 u-py-2 u-px-8 u-rounded-full u-text-xs u-font-semibold u-text-muted">${st.as_of === 'approval' ? 'as at approval' : 'as of now'}</span>` : ''}</div>
+        <div class="fad-stat u-grid u-gap-8" id="fad-v-stat"></div><div class="u-mt-8 u-text-sm u-text-muted u-leading-normal" id="fad-v-stat-note"></div>
+        <div class="fad-v-sec u-mb-8 u-text-xs u-font-bold u-uppercase u-text-muted">3 · Proposed Adjustment</div>
+        <div class="fad-v-tbl-wrap u-border"><table class="fad-v-tbl"><thead><tr><th></th><th>Project</th><th>Program › Sub-Program</th><th class="r">Current Fund Assignment</th><th class="r">Change</th><th class="r">Revised Fund Assignment</th></tr></thead>
             <tbody>${lines || '<tr><td colspan="6"><span class="nha-td-sub">No project chosen yet.</span></td></tr>'}</tbody></table></div>
-        <div class="fad-v-sec">Filed</div><div class="nha-td-sub">${fad_esc(r.filed_by_name || '—')} · ${fad_esc(fad_fmtDate(r.created_at))}${r.submitted_at ? ' · submitted ' + fad_esc(fad_fmtDate(r.submitted_at)) : ''}${r.decided_at ? ` · ${r.status === 'APPROVED' ? 'approved' : 'returned'} ${fad_esc(fad_fmtDate(r.decided_at))}${r.decided_by_name ? ' by ' + fad_esc(r.decided_by_name) : ''}` : ''}</div>
-        ${trail ? `<div class="fad-v-sec">Status History</div><ul class="fad-trail">${trail}</ul>` : ''}
-        <div class="fad-ret" id="fad-ret" hidden><label class="fad-lbl" for="fad-ret-text">Reason for returning <span class="fad-req">*</span></label><textarea class="fad-in" id="fad-ret-text" rows="2" placeholder="What does the filer need to fix?"></textarea></div>`;
+        <div class="fad-v-sec u-mb-8 u-text-xs u-font-bold u-uppercase u-text-muted">Filed</div><div class="nha-td-sub">${fad_esc(r.filed_by_name || '—')} · ${fad_esc(fad_fmtDate(r.created_at))}${r.submitted_at ? ' · submitted ' + fad_esc(fad_fmtDate(r.submitted_at)) : ''}${r.decided_at ? ` · ${r.status === 'APPROVED' ? 'approved' : 'returned'} ${fad_esc(fad_fmtDate(r.decided_at))}${r.decided_by_name ? ' by ' + fad_esc(r.decided_by_name) : ''}` : ''}</div>
+        ${trail ? `<div class="fad-v-sec u-mb-8 u-text-xs u-font-bold u-uppercase u-text-muted">Status History</div><ul class="fad-trail u-m-0 u-p-0">${trail}</ul>` : ''}
+        <div class="fad-ret u-mt-14 u-p-12" id="fad-ret" hidden><label class="fad-lbl u-block u-text-xs u-font-bold u-uppercase u-text-muted" for="fad-ret-text">Reason for returning <span class="fad-req">*</span></label><textarea class="fad-in u-block u-py-8 u-px-12 u-text-base u-rounded-8" id="fad-ret-text" rows="2" placeholder="What does the filer need to fix?"></textarea></div>`;
 }
 async function fad_openView(id) {
     window.PagePreloader?.show();
