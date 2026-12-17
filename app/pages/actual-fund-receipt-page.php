@@ -9,7 +9,10 @@
  * PART 1 — GENERAL INFORMATION (the entry form; further parts to come)
  *   Treasury chooses NCA or Funding Agreement, then the record. FMD's registration of it is shown read-only (reference, date, amount,
  *   SARO / agency, bank, agreement fields …) — it is read from the fund record, never retyped. Treasury types only:
- *     Receipt Date · Actual Amount Received · Bank Credit Reference No. · Supporting Document
+ *     Receipt Date · Actual Amount Received · Bank Credit Reference No. · GL / SL account (optional) · Supporting Document
+ *   The GL → SL is the Funding Agency page's idea: the GL is a 4-segment account of the chart of accounts, the SL a child of it with the 5th segment; the pickers
+ *   read /api/agency/gl-options and /sl-options/{gl}, "+ Create Sub-Ledger Account" uses POST /api/accounting/sl/create. Stored on the receipt (`coa_account_id`,
+ *   `sl_code` — "02 - alter_table/108"), shown under the Bank Credit Reference No. in the register and in View Details.
  *   STATUS — what has been received TO DATE against the fund's amount: less → "Partially Received", all of it → "Full Amount Received".
  *   A fund can be received in instalments (one receipt each), so a later receipt is added to the earlier ones before the status is read; the form
  *   shows the status live as the amount is typed, and each row of the register shows the status AFTER that receipt.
@@ -98,7 +101,7 @@ $arCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css');
                         <th class="text-right">Fund Amount</th><th class="text-right">Actual Amount Received</th>
                         <th class="text-right" title="Everything received for this fund up to and including this receipt">Received to Date</th>
                         <th class="text-right">Balance</th><th>Bank Credit Reference No.</th>
-                        <th class="text-center">Status</th><th class="text-center">Document</th><th class="text-center" style="width:96px">Actions</th>
+                        <th class="text-center">Status</th><th class="text-center">Document</th><th class="text-center" style="width:120px">Actions</th>
                     </tr>
                 </thead>
                 <tbody><tr class="fims-empty"><td colspan="10">Loading…</td></tr></tbody>
@@ -166,6 +169,40 @@ $arCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css');
                     </div>
 
                     <div id="ar-status" class="ar-status" style="display:none;"></div>
+
+                    <div class="ar-sub">Chart of Accounts <span class="ar-sub-note">— optional · the GL / SL account this receipt is booked to</span></div>
+                    <p class="ar-step" style="margin-top:0;">1. Select GL Account</p>
+                    <div>
+                        <label class="fims-label" for="ar-gl">Search GL Account</label>
+                        <div class="ar-combo">
+                            <input type="text" class="fims-input" id="ar-gl" placeholder="Search the chart of accounts — code or title…" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="ar-gl-list" aria-autocomplete="list">
+                            <div class="ar-combo-list" id="ar-gl-list" role="listbox" style="display:none;"></div>
+                        </div>
+                        <div class="ar-lhint">The GL account is the 4-segment code, e.g. 1-06-03-010 — search the chart of accounts by code or title.</div>
+                        <div class="ar-lsel" id="ar-gl-box"></div>
+                    </div>
+
+                    <div class="ar-sl-sect is-off" id="ar-sl-sect">
+                        <p class="ar-step" style="margin-top:0;">2. Select or Create Sub-Ledger (Child Account)</p>
+                        <div>
+                            <label class="fims-label" for="ar-sl">Search Sub-Ledger</label>
+                            <div class="ar-combo">
+                                <input type="text" class="fims-input" id="ar-sl" placeholder="Select a GL account first…" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="ar-sl-list" aria-autocomplete="list" disabled>
+                                <div class="ar-combo-list" id="ar-sl-list" role="listbox" style="display:none;"></div>
+                            </div>
+                            <div class="ar-lhint">Pick an existing child account under this GL, or create a new one below. A sub-ledger is the 5th segment under the GL account, e.g. 1-06-03-010-01.</div>
+                            <div class="ar-lnote" id="ar-sl-empty" hidden>No child accounts exist under this GL account yet. Create one below.</div>
+                            <div class="ar-lsel" id="ar-sl-box"></div>
+                        </div>
+                        <div class="ar-new-sl">
+                            <label class="fims-label" for="ar-sl-new">New Sub-Ledger Title</label>
+                            <div class="ar-linline">
+                                <input type="text" class="fims-input" id="ar-sl-new" maxlength="255" placeholder="e.g., DEPARTMENT OF PUBLIC WORKS AND HIGHWAYS" autocomplete="off" disabled>
+                                <button type="button" class="fims-btn fims-btn-primary fims-btn-sm" id="ar-sl-create" disabled>+ Create Sub-Ledger Account</button>
+                            </div>
+                            <div class="ar-lhint">Not in the list above? Type a title and click Create — it is added to the Chart of Accounts under the GL account and picked here.</div>
+                        </div>
+                    </div>
 
                     <div class="ar-sub">Supporting Documents <span class="ar-sub-note">— optional</span></div>
                     <div class="u-text-xs" style="color:var(--fims-text-subtle);margin:0 0 10px;">Drag a file onto a row or click it to upload. The document name is taken from the file.</div>
@@ -262,12 +299,12 @@ $arCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css');
 
     #arModule .ar-act { display: inline-block; padding: 2px 6px; font-size: 13px; color: var(--fims-text-secondary, #4b5563); text-decoration: none; }
     #arModule .ar-act:hover { color: var(--fims-primary, #000E3E); }
-    #arModule .ar-act-del:hover { color: var(--fims-danger, #DC3545); }
     #arModule .ar-hist { width: 100%; border-collapse: collapse; font-size: 12.5px; }
     #arModule .ar-hist th, #arModule .ar-hist td { padding: 6px 8px; border-bottom: 1px solid var(--fims-border-light, #EEF2F6); text-align: left; }
     #arModule .ar-hist th { font-size: 10.5px; letter-spacing: .05em; text-transform: uppercase; color: var(--fims-text-subtle, #6b7280); }
     #arModule .ar-hist .r { text-align: right; font-variant-numeric: tabular-nums; }
     #arModule .ar-hist tr.ar-hist-on td { background: var(--fims-primary-light, #EEF4FF); }
+    #arModule .ar-hist .ar-lcode-tag { font-size: 10.5px; font-weight: 600; letter-spacing: .04em; color: var(--fims-text-subtle, #6b7280); }
     /* Supporting Documents — the same drop zone / chip / remove button as the Funding Registry's SARO form */
     #arModule .ar-doc-row { display: grid; grid-template-columns: 1fr auto; gap: 10px; align-items: flex-start; margin-bottom: 12px; }
     #arModule .ar-doc-label { display: block; margin-bottom: 4px; font-size: 12px; font-weight: 600; color: var(--fims-text, #1A1B21); }
@@ -290,6 +327,21 @@ $arCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css');
     #arModule .ar-chip-x { margin-left: auto; background: none; border: none; color: var(--fims-danger, #DC3545); cursor: pointer; font-size: 12px; }
     #arModule .ar-doc-note { display: none; margin: 6px 0 0; font-size: 11.5px; color: #7E6908; }
     #arModule .ar-doc-note.error { color: var(--fims-danger, #DC3545); }
+    /* Chart of Accounts — the GL → SL block of the Funding Agency page (its fag-* classes), here as ar-l* */
+    #arModule .ar-step { margin: 14px 0 8px; font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--fims-text, #1A1B21); }
+    #arModule .ar-lhint { margin-top: 4px; font-size: 11.5px; color: var(--fims-text-subtle, #62657E); }
+    #arModule .ar-lnote { margin-top: 4px; font-size: 11.5px; color: var(--fims-danger, #DC3545); }
+    #arModule .ar-lnote[hidden] { display: none; }
+    #arModule .ar-lsel { display: none; margin-top: 8px; padding: 10px; font-size: 13px; line-height: 1.4; border-radius: 6px; background: var(--fims-bg-subtle, #F4F7FA); }
+    #arModule .ar-lsel.is-on { display: block; }
+    #arModule .ar-lcode { font-family: var(--fims-font-mono, monospace); font-weight: 700; font-size: 12.5px; }
+    #arModule .ar-sl-sect { margin-top: 16px; }
+    #arModule .ar-sl-sect.is-off { opacity: .5; pointer-events: none; }
+    #arModule .ar-new-sl { margin-top: 14px; padding-top: 14px; border-top: 1px dashed var(--fims-border, #E4ECF2); }
+    #arModule .ar-linline { display: flex; align-items: stretch; gap: 8px; }
+    #arModule .ar-linline .fims-input { flex: 1 1 auto; min-width: 0; }
+    #arModule .ar-linline .fims-btn { flex: 0 0 auto; white-space: nowrap; }
+    html.afims-dark[data-bs-theme="dark"] #arModule .ar-lsel { background: #0F2456; color: #E4ECF2; border: 1px solid #2E3656; }
     html.afims-dark[data-bs-theme="dark"] #arModule .ar-dz { background: transparent; border-color: var(--afims-border-strong, #4A5270); }
     html.afims-dark[data-bs-theme="dark"] #arModule .ar-chip { background: transparent; }
     html.afims-dark[data-bs-theme="dark"] #arModule .ar-combo-list { background: var(--afims-surface, #1A1F38); border-color: var(--afims-border-strong, #4A5270); }
@@ -384,6 +436,44 @@ $arCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css');
         $('arKpiPartial').textContent = st.filter(s => s === 'PARTIAL').length.toLocaleString();
         $('arKpiFull').textContent = st.filter(s => s === 'FULL').length.toLocaleString();
     }
+    // The row's Actions menu — the one of the Funding Agency / Vendor pages (nha-tools-menu in _shared/css/nha-fims.css): View Details for everyone, Edit and Delete for who may
+    // record. The items are <a>, not <button> (custom.css turns any button in a table cell into a tinted pill). The list opens at fixed coordinates (toggleMenu) so the table's own
+    // overflow never clips it.
+    function actionMenu(r) {
+        const id = r.receipt_id;
+        const item = function (act, icon, label, extra, title) {
+            return '<a class="nha-menu-item' + (extra || '') + '" href="javascript:void(0);" data-act="' + act + '" data-id="' + id + '"' + (title ? ' title="' + esc(title) + '"' : '') + '><i class="fas ' + icon + '"></i> ' + label + '</a>';
+        };
+        return '<div class="nha-tools-menu">' +
+            '<button type="button" class="nha-menu-trigger" data-act="menu" aria-haspopup="true" aria-expanded="false">' +
+                '<svg fill="currentColor" viewBox="0 0 24 24"><circle cx="12" cy="5" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="12" cy="19" r="2"/></svg> Actions</button>' +
+            '<div class="nha-tools-dropdown">' +
+                item('view', 'fa-eye', 'View Details') +
+                (canRecord ? item('edit', 'fa-pen', 'Edit', '', 'Correct this receipt') + '<div class="nha-menu-divider"></div>' + item('del', 'fa-trash', 'Delete', ' nha-menu-danger', 'Delete this receipt') : '') +
+            '</div></div>';
+    }
+    function closeMenus() {
+        document.querySelectorAll('#arModule .nha-tools-dropdown.open').forEach(function (d) { d.classList.remove('open'); });
+        document.querySelectorAll('#arModule .nha-menu-trigger[aria-expanded="true"]').forEach(function (b) { b.setAttribute('aria-expanded', 'false'); });
+    }
+    function toggleMenu(btn) {
+        const drop = btn.closest('.nha-tools-menu').querySelector('.nha-tools-dropdown');
+        const wasOpen = drop.classList.contains('open');
+        closeMenus();
+        if (wasOpen) return;
+        const b = btn.getBoundingClientRect();
+        drop.classList.add('open');
+        const h = drop.offsetHeight;
+        // under the button; above it when the last rows leave no room below
+        const top = (b.bottom + 4 + h > window.innerHeight - 8 && b.top - 4 - h > 8) ? b.top - 4 - h : b.bottom + 4;
+        drop.style.top = top + 'px';
+        drop.style.right = (window.innerWidth - b.right) + 'px';
+        btn.setAttribute('aria-expanded', 'true');
+    }
+    document.addEventListener('click', function (e) { if (!e.target.closest('#arModule .nha-tools-menu')) closeMenus(); });
+    document.addEventListener('keydown', function (e) { if (e.key === 'Escape') closeMenus(); });
+    document.addEventListener('scroll', closeMenus, true);
+
     function renderTable() {
         const tbody = document.querySelector('#arTable tbody');
         if (!rows.length) { tbody.innerHTML = '<tr class="fims-empty"><td colspan="10">No receipts recorded.</td></tr>'; return; }
@@ -396,9 +486,7 @@ $arCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css');
                 ? '<a href="#" class="ar-act" data-act="view" data-id="' + r.receipt_id + '" title="' + nDocs + ' supporting document' + (nDocs > 1 ? 's' : '') + ' — open the details"><i class="fas fa-paperclip"></i> ' + nDocs + '</a>'
                 : '<span style="color:var(--fims-text-subtle);">—</span>';
             const over = r.balance < 0;
-            const acts = '<a href="#" class="ar-act" data-act="view" data-id="' + r.receipt_id + '" title="View details"><i class="fas fa-eye"></i></a>'
-                + (canRecord ? '<a href="#" class="ar-act" data-act="edit" data-id="' + r.receipt_id + '" title="Correct this receipt"><i class="fas fa-pen"></i></a>'
-                    + '<a href="#" class="ar-act ar-act-del" data-act="del" data-id="' + r.receipt_id + '" title="Delete this receipt"><i class="fas fa-trash"></i></a>' : '');
+            const acts = actionMenu(r);
             return '<tr>' +
                 '<td style="white-space:nowrap;">' + fmtDate(r.receipt_date) + '</td>' +
                 '<td>' + typeBadge(r) + ' <strong>' + esc(r.fund_reference_id || '#' + r.fund_tracking_id) + '</strong>' +
@@ -408,7 +496,9 @@ $arCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css');
                 '<td class="text-right"><strong>' + peso(r.amount_received) + '</strong></td>' +
                 '<td class="text-right">' + peso(r.received_to_date) + '</td>' +
                 '<td class="text-right"' + (over ? ' style="color:var(--fims-danger,#DC3545);" title="Received more than the fund amount"' : '') + '>' + peso(r.balance) + '</td>' +
-                '<td><span class="ar-mono">' + esc(r.bank_credit_reference_no) + '</span></td>' +
+                '<td><span class="ar-mono">' + esc(r.bank_credit_reference_no) + '</span>' +
+                    (r.gl_account_code ? '<div class="u-text-xs" style="color:var(--fims-text-subtle);white-space:nowrap;" title="' + esc(r.gl_account_title || '') + '">GL ' + esc(r.gl_account_code) + '</div>' : '') +
+                    (r.sl_account_code ? '<div class="u-text-xs" style="color:var(--fims-text-subtle);white-space:nowrap;" title="' + esc(r.sl_account_title || '') + '">SL ' + esc(r.sl_account_code) + '</div>' : '') + '</td>' +
                 '<td class="text-center">' + statusBadge(r.status) + '</td>' +
                 '<td class="text-center">' + doc + '</td>' +
                 '<td class="text-center" style="white-space:nowrap;">' + acts + '</td>' +
@@ -449,6 +539,8 @@ $arCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css');
         const a = e.target.closest('[data-act]');
         if (!a) return;
         e.preventDefault();
+        if (a.dataset.act === 'menu') { toggleMenu(a); return; }
+        closeMenus();
         const id = parseInt(a.dataset.id, 10);
         if (a.dataset.act === 'view') openView(id);
         else if (a.dataset.act === 'edit') openEdit(id);
@@ -501,7 +593,7 @@ $arCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css');
     }
 
     // ── the entry form (Part 1) ──
-    function showErr(msg) { showBox('arError', msg); }
+    function showErr(msg) { showBox('arError', msg); $('arError').scrollIntoView({ block: 'nearest' }); }   // the form is long: bring the message into view
     function prevReceived() {                           // what the fund had received before this receipt
         if (!fund) return 0;
         return round2(Number(fund.received_total || 0) - (editRow ? Number(editRow.amount_received || 0) : 0));
@@ -818,7 +910,185 @@ $arCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css');
     });
     $('ar-doc-add').addEventListener('click', function () { addDocRow(); docsDirty = true; });
 
+    // ── Chart of Accounts: the GL → SL the receipt is booked to (the Funding Agency page's block). Both optional.
+    //    GL = a 4-segment account of the chart of accounts (1-06-03-010), SL = a child of it with the 5th segment (1-06-03-010-01).
+    //    GET /api/agency/gl-options and /sl-options/{gl account_id} feed the two pickers (Active accounts only); "+ Create Sub-Ledger Account" adds the next
+    //    GL-NN under the GL (POST /api/accounting/sl/create). The receipt keeps the two account_ids (`coa_account_id`, `sl_code`) — the service checks them again. ──
+    const AGENCY_API = '/api/agency';
+    const SL_CREATE_URL = '/api/accounting/sl/create';
+    async function ledgerReq(url, init) {
+        init = init || {};
+        const res = await fetch(url, Object.assign({ credentials: 'same-origin' }, init, { headers: authHeaders(init.headers) }));
+        const json = await res.json().catch(function () { return null; });
+        if (!res.ok || !json || json.success === false) throw new Error((json && json.message) || ('HTTP ' + res.status));
+        return json;
+    }
+
+    // the searchable pick list: cfg { input, list, fetch(q) -> Promise<items>, label(it), sub(it)?, empty, onPick(it|null) } — a typed value that is not picked is dropped
+    function ledgerPicker(cfg) {
+        const input = $(cfg.input), list = $(cfg.list);
+        let picked = null, items = [], hot = -1, seq = 0, timer = null;
+        const close = function () { list.style.display = 'none'; input.setAttribute('aria-expanded', 'false'); hot = -1; };
+        // fixed, under the field — or over it when the dialog's bottom edge leaves no room (the dialog's scrolling body would clip an absolute list)
+        const place = function () {
+            const r = input.getBoundingClientRect(), room = window.innerHeight - r.bottom - 12, h = Math.min(220, list.scrollHeight || 220);
+            list.style.position = 'fixed'; list.style.left = r.left + 'px'; list.style.right = 'auto'; list.style.width = r.width + 'px';
+            if (room < h && r.top > room) { list.style.top = 'auto'; list.style.bottom = (window.innerHeight - r.top + 4) + 'px'; list.style.maxHeight = Math.min(220, r.top - 12) + 'px'; }
+            else { list.style.bottom = 'auto'; list.style.top = (r.bottom + 4) + 'px'; list.style.maxHeight = Math.min(220, Math.max(90, room)) + 'px'; }
+        };
+        const replace = function () { if (list.style.display !== 'none') place(); };
+        window.addEventListener('resize', replace);
+        document.addEventListener('scroll', replace, true);       // the dialog body scrolls under the list
+        const render = function () {
+            list.innerHTML = items.length
+                ? items.map(function (it, i) {
+                    return '<div class="ar-opt" role="option" data-i="' + i + '">' + esc(cfg.label(it)) + (cfg.sub && cfg.sub(it) ? '<div class="ar-opt-sub">' + esc(cfg.sub(it)) + '</div>' : '') + '</div>';
+                }).join('')
+                : '<div class="ar-opt-empty">' + esc(cfg.empty || 'Nothing to pick') + '</div>';
+            list.style.display = 'block'; input.setAttribute('aria-expanded', 'true'); hot = -1;
+            place();
+        };
+        // a field that already holds a pick lists everything again (its own label would filter the list down to that one entry)
+        const run = async function () {
+            const mine = ++seq;
+            let r = [];
+            try { r = await cfg.fetch(picked ? '' : input.value.trim()); } catch (e) { r = []; }
+            if (mine !== seq) return;
+            items = r || [];
+            render();
+        };
+        const pick = function (it) { picked = it; input.value = cfg.label(it); close(); cfg.onPick(it); };
+        input.addEventListener('focus', function () { if (!input.disabled && !input.readOnly) run(); });
+        input.addEventListener('input', function () {
+            if (picked) { picked = null; cfg.onPick(null); }
+            clearTimeout(timer); timer = setTimeout(run, 250);
+        });
+        input.addEventListener('keydown', function (e) {
+            const opts = Array.prototype.slice.call(list.querySelectorAll('.ar-opt'));
+            const open = list.style.display !== 'none';
+            if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+                e.preventDefault();
+                if (!open) { run(); return; }
+                hot = e.key === 'ArrowDown' ? Math.min(opts.length - 1, hot + 1) : Math.max(0, hot - 1);
+                opts.forEach(function (o, i) { o.classList.toggle('ar-opt-on', i === hot); });
+                if (opts[hot]) opts[hot].scrollIntoView({ block: 'nearest' });
+            } else if (e.key === 'Enter' && open) {
+                e.preventDefault();
+                const it = items[hot >= 0 ? hot : 0];
+                if (it) pick(it);
+            } else if (e.key === 'Escape' && open) { e.stopPropagation(); close(); }
+        });
+        list.addEventListener('mousedown', function (e) {          // mousedown: it fires before the input loses focus
+            const o = e.target.closest('.ar-opt');
+            if (!o) return;
+            e.preventDefault();
+            pick(items[Number(o.dataset.i)]);
+        });
+        input.addEventListener('blur', function () { setTimeout(function () { close(); if (!picked) input.value = ''; }, 120); });
+        return {
+            set: function (it) { picked = it; input.value = it ? cfg.label(it) : ''; },
+            get: function () { return picked; },
+            disable: function (on) { input.disabled = !!on; },
+        };
+    }
+
+    const ledger = { gl: null, seq: 0, busy: false };
+    const paintBox = function (id, html) { const b = $(id); b.innerHTML = html; b.classList.toggle('is-on', !!html); };
+    const acctHtml = function (label, it) {
+        return it ? '<strong>' + label + '</strong> <span class="ar-lcode">' + esc(it.account_code) + '</span>' + (it.account_title ? ' — ' + esc(it.account_title) : '') : '';
+    };
+    const showGl = function (it) { paintBox('ar-gl-box', acctHtml('GL:', it)); };
+    const showSl = function (it) { paintBox('ar-sl-box', acctHtml('Selected:', it)); };
+
+    // the SL part belongs to the picked GL account: greyed out and off until one is picked
+    function ledgerState() {
+        const on = !!ledger.gl;
+        ledger.slPick.disable(!on);
+        $('ar-sl-sect').classList.toggle('is-off', !on);
+        $('ar-sl-new').disabled = !on || ledger.busy;
+        $('ar-sl-create').disabled = !on || ledger.busy;
+        $('ar-sl').placeholder = on ? 'Search the sub-ledgers of ' + ledger.gl.account_code + '…' : 'Select a GL account first…';
+    }
+    // set from code (a receipt being corrected, a sub-ledger just created) — the pickers' own onPick() only fires on a click
+    function ledgerSetGl(it) {
+        ledger.seq++;
+        ledger.gl = it || null;
+        ledger.glPick.set(ledger.gl); showGl(ledger.gl);
+        ledger.slPick.set(null); showSl(null);
+        $('ar-sl-empty').hidden = true;
+        ledgerState();
+    }
+    function ledgerSetSl(it) { ledger.slPick.set(it || null); showSl(it); }
+    function ledgerReset() {
+        ledgerSetGl(null);
+        $('ar-sl-new').value = '';
+        ledgerState();
+    }
+    // a receipt's stored GL / SL into the block (editing)
+    function ledgerFromRow(r) {
+        if (!r || !r.coa_account_id) return;
+        ledgerSetGl({ account_id: r.coa_account_id, account_code: r.gl_account_code || '', account_title: r.gl_account_title || '' });
+        if (r.sl_code) ledgerSetSl({ account_id: r.sl_code, account_code: r.sl_account_code || '', account_title: r.sl_account_title || '' });
+        else ledgerProbe();
+    }
+    // does the picked GL have any sub-ledger? none → the "no child accounts yet" note, and the title of a new one is suggested from the fund's agency
+    async function ledgerProbe() {
+        const gl = ledger.gl, mine = ++ledger.seq;
+        if (!gl) return;
+        let rows = [];
+        try { rows = (await ledgerReq(AGENCY_API + '/sl-options/' + encodeURIComponent(gl.account_id) + '?search=')).data || []; } catch (e) { return; }
+        if (mine !== ledger.seq || ledger.gl !== gl || ledger.slPick.get()) return;
+        $('ar-sl-empty').hidden = rows.length > 0;
+        if (!rows.length && !$('ar-sl-new').value.trim() && fund && fund.agency_name) $('ar-sl-new').value = fund.agency_name;
+    }
+    // "+ Create Sub-Ledger Account": the next GL-NN sub-ledger is added to the chart of accounts under the picked GL account, then picked here
+    async function ledgerCreate() {
+        if (ledger.busy) return;
+        hideBox('arError');
+        const title = $('ar-sl-new').value.trim();
+        if (!ledger.gl) { showErr('Select a GL account first.'); return; }
+        if (!title) { showErr('Enter a title for the new sub-ledger.'); $('ar-sl-new').focus(); return; }
+        ledger.busy = true; ledgerState();
+        try {
+            const json = await ledgerReq(SL_CREATE_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ parent_account_id: ledger.gl.account_id, account_title: title }) });
+            const c = json.data || {};
+            ledgerSetSl({ account_id: c.account_id, account_code: c.account_code, account_title: c.account_title });
+            $('ar-sl-new').value = '';
+            $('ar-sl-empty').hidden = true;
+            toast(json.message || 'Sub-ledger account created.');
+        } catch (e) { showErr(e.message); }
+        finally { ledger.busy = false; ledgerState(); }
+    }
+
+    // the GL account (4-segment code), then its SL account (the 5th segment under it) — both from the chart of accounts
+    ledger.glPick = ledgerPicker({
+        input: 'ar-gl', list: 'ar-gl-list', empty: 'No Active GL account matches (a 4-segment code, e.g. 1-06-03-010)',
+        fetch: async function (q) { return (await ledgerReq(AGENCY_API + '/gl-options?search=' + encodeURIComponent(q))).data || []; },
+        label: function (it) { return it.account_code + ' — ' + it.account_title; }, sub: function (it) { return it.account_type || ''; },
+        onPick: function (it) {
+            ledger.seq++;
+            ledger.gl = it;
+            ledger.slPick.set(null); showGl(it); showSl(null);
+            $('ar-sl-empty').hidden = true;
+            ledgerState();
+            hideBox('arError');
+            if (it) ledgerProbe();
+        },
+    });
+    ledger.slPick = ledgerPicker({
+        input: 'ar-sl', list: 'ar-sl-list', empty: 'No Active sub-ledger under this GL account — create one below',
+        fetch: async function (q) {
+            return ledger.gl ? ((await ledgerReq(AGENCY_API + '/sl-options/' + encodeURIComponent(ledger.gl.account_id) + '?search=' + encodeURIComponent(q))).data || []) : [];
+        },
+        label: function (it) { return it.account_code + ' — ' + it.account_title; },
+        onPick: function (it) { showSl(it); if (it) $('ar-sl-empty').hidden = true; hideBox('arError'); },
+    });
+    $('ar-sl-create').addEventListener('click', ledgerCreate);
+    // Enter in the title box creates the sub-ledger
+    $('ar-sl-new').addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); ledgerCreate(); } });
+
     function resetForm() {
+        ledgerReset();
         editRow = null; fund = null; fundSeq++;
         amtAuto = false; setAmtHint();
         $('ar-id').value = '';
@@ -858,6 +1128,7 @@ $arCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css');
         $('ar-date').value = String(r.receipt_date).slice(0, 10);
         $('ar-amount').value = Number(r.amount_received).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
         $('ar-ref').value = r.bank_credit_reference_no || '';
+        ledgerFromRow(r);
         setDocs(r.documents || []);
         openModal('m-ar');
         loadFund(r.fund_tracking_id);
@@ -876,7 +1147,10 @@ $arCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css');
         const docs = getDocs();
         const noFile = docs.find(d => d.document_name && !d.link);
         if (noFile) { showErr('Supporting Document "' + noFile.document_name + '" has no file or link — upload it again, give a link, or remove the row.'); return; }
-        const payload = { receipt_id: editRow ? editRow.receipt_id : '', fund_tracking_id: fundId, receipt_date: $('ar-date').value, amount_received: amt, bank_credit_reference_no: ref };
+        // GL / SL are always sent, so that emptying a picker clears the account; the service checks an account only when it is new or changed
+        const gl = ledger.glPick.get(), sl = ledger.slPick.get();
+        const payload = { receipt_id: editRow ? editRow.receipt_id : '', fund_tracking_id: fundId, receipt_date: $('ar-date').value, amount_received: amt, bank_credit_reference_no: ref,
+            coa_account_id: gl ? gl.account_id : '', sl_code: gl && sl ? sl.account_id : '' };
         if (docsDirty) payload.documents = docs;     // only when they changed — otherwise the receipt keeps the documents it has
         const btn = this;
         btn.disabled = true;
@@ -895,6 +1169,12 @@ $arCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css');
     });
 
     // ── View details ──
+    const acctText = function (code, title) { return code ? '<span class="ar-mono">' + esc(code) + '</span>' + (title ? ' — ' + esc(title) : '') : '—'; };
+    // a receipt's GL account over its sub-ledger, codes only (the title on hover) — for the receipt history table
+    const ledgerCompact = function (h) {
+        const one = function (tag, code, title) { return code ? '<div title="' + esc(title || '') + '"><span class="ar-lcode-tag">' + tag + '</span> <span class="ar-mono">' + esc(code) + '</span></div>' : ''; };
+        return one('GL', h.gl_account_code, h.gl_account_title) + one('SL', h.sl_account_code, h.sl_account_title) || '—';
+    };
     function openView(id) {
         const r = rows.find(x => x.receipt_id === id);
         if (!r) return;
@@ -908,6 +1188,7 @@ $arCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css');
         body.innerHTML = '<div class="ar-sub" style="margin-top:0;">This receipt</div><div class="ar-info">' +
             cell('Receipt Date', fmtDate(r.receipt_date)) + cell('Actual Amount Received', peso(r.amount_received)) +
             cell('Bank Credit Reference No.', '<span class="ar-mono">' + esc(r.bank_credit_reference_no) + '</span>') +
+            cell('GL Account', acctText(r.gl_account_code, r.gl_account_title)) + cell('Sub-Ledger', acctText(r.sl_account_code, r.sl_account_title)) +
             cell('Status after this receipt', statusBadge(r.status)) + cell('Supporting Documents', doc) + '</div>' +
             '<div id="arViewFund"><div class="ar-opt-empty">Loading the fund record…</div></div>';
         openModal('m-ar-view');
@@ -919,14 +1200,15 @@ $arCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css');
                 const f = json.data;
                 const hist = (f.receipts || []).map(function (h) {
                     return '<tr' + (h.receipt_id === r.receipt_id ? ' class="ar-hist-on"' : '') + '><td>' + fmtDate(h.receipt_date) + '</td><td class="r">' + peso(h.amount_received) +
-                        '</td><td><span class="ar-mono">' + esc(h.bank_credit_reference_no) + '</span></td><td class="r">' + peso(h.received_to_date) + '</td><td>' + statusBadge(h.status) + '</td></tr>';
+                        '</td><td><span class="ar-mono">' + esc(h.bank_credit_reference_no) + '</span></td><td>' + ledgerCompact(h) + '</td><td class="r">' + peso(h.received_to_date) +
+                        '</td><td>' + statusBadge(h.status) + '</td></tr>';
                 }).join('');
                 box.innerHTML =
                     '<div class="ar-sub">As registered by FMD <span class="ar-sub-note">— ' + esc(f.type_label) + '</span></div><div class="ar-info">' + infoHtml(f) + '</div>' +
                     '<div class="ar-totals"><div><span>' + (f.kind === 'NCA' ? 'NCA Amount' : 'Approved Funding Amount') + '</span><b>' + peso(f.amount) + '</b></div>' +
                     '<div><span>Received in all</span><b>' + peso(f.received_total) + '</b></div><div><span>Remaining</span><b>' + peso(f.balance) + '</b></div></div>' +
                     '<div class="ar-sub">All receipts of this fund (' + (f.receipts || []).length + ') <span class="ar-sub-note">— now ' + esc(f.status_label) + '</span></div>' +
-                    '<table class="ar-hist"><thead><tr><th>Date</th><th class="r">Amount</th><th>Bank Credit Ref No.</th><th class="r">Received to Date</th><th>Status</th></tr></thead><tbody>' + hist + '</tbody></table>';
+                    '<table class="ar-hist"><thead><tr><th>Date</th><th class="r">Amount</th><th>Bank Credit Ref No.</th><th>GL / Sub-Ledger</th><th class="r">Received to Date</th><th>Status</th></tr></thead><tbody>' + hist + '</tbody></table>';
             })
             .catch(function () { $('arViewFund').innerHTML = '<div class="ar-opt-empty">Could not reach the server.</div>'; });
     }
