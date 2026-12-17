@@ -181,7 +181,6 @@ $cbaAllowedTypes = array_values(array_intersect(['CBA', 'RFA', 'LAA', 'CFA'], ar
 	/* Modal mode - the form lives inside .nha-modal-body. The base layer below was written
 	   for a full page, so drop its page-level width/padding. */
 	.nha-root .cba-modal { position: relative; }
-	.nha-root .cba-modal .nha-modal-body { padding: 18px 22px; }
 	.nha-root .cba-modal .cba-form-container { max-width: none; margin: 0; padding: 0; }
 
 	/* Wider than the shared .u-modal-xl's 70vw (nha-fims.css, --modal-desktop — every other XL modal in
@@ -200,6 +199,50 @@ $cbaAllowedTypes = array_values(array_intersect(['CBA', 'RFA', 'LAA', 'CFA'], ar
 			max-width: 92vw !important;
 		}
 	}
+
+	/* Laid out like the Process modal (readone/memo-process-readone.php): the body no longer scrolls as a whole — the form column
+	   scrolls on its own (#cba-split-form), the live preview (cbaPv*()) is a full-height pane beside it, and the form's button
+	   bar (Cancel / Print Preview / Submit, moved into #cba-modal-foot by cbaModal.open()) is a footer across the modal.
+	   The pane only shows (.cba-pv-on, set by JS for a type the user may print) from 1200 CSS px up — NOT a bigger number: a
+	   laptop at Windows' 125% scaling is only ~1500 CSS px wide at 100% browser zoom, and a pane that vanishes there (or
+	   when the user zooms in) is no use. The Funding Allocations fields wrap, so the narrower form column copes. Below
+	   1200px: no pane, the Print Preview button is the way, as before. */
+	.nha-root .cba-modal .nha-modal-body { padding: 0; overflow: hidden; display: flex; flex-direction: column; min-height: 0; }
+	.cba-split { display: flex; align-items: stretch; flex: 1 1 auto; min-height: 0; }
+	.cba-split-form { flex: 1 1 0; min-width: 0; overflow-y: auto; padding: 18px 22px; }
+	.cba-pv-pane { display: none; }
+	@media (min-width: 1200px) {
+		.cba-split.cba-pv-on .cba-pv-pane {
+			display: flex; flex-direction: column; flex: 0 0 clamp(380px, 38%, 680px); min-width: 0;
+			border-left: 1px solid var(--afims-border, #E4ECF2); background: var(--afims-surface, #FFFFFF);
+		}
+	}
+	.nha-root .cba-modal .cba-modal-foot {
+		flex-shrink: 0; padding: 14px 20px; background: var(--afims-surface, #FFFFFF);
+		border-top: 1px solid var(--afims-border, #E4ECF2);
+	}
+	.nha-root .cba-modal .cba-modal-foot:empty { display: none; }
+	.nha-root .cba-modal .cba-modal-foot .form-actions {
+		margin: 0; padding: 0; background: transparent; border: 0; border-radius: 0; box-shadow: none;
+	}
+	.cba-pv-hdr {
+		flex-shrink: 0; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 16px;
+		font-size: 11px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase;
+		color: var(--afims-text-secondary, #475569); border-bottom: 1px solid var(--afims-border, #E4ECF2);
+	}
+	.cba-pv-zoom { display: flex; align-items: center; gap: 6px; text-transform: none; letter-spacing: normal; }
+	.cba-pv-zbtn {
+		width: 22px; height: 22px; display: inline-flex; align-items: center; justify-content: center; padding: 0;
+		border: 1px solid var(--afims-border, #E4ECF2); border-radius: 5px; background: var(--afims-surface, #FFFFFF);
+		color: var(--afims-text-secondary, #475569); font-size: 14px; line-height: 1; cursor: pointer;
+	}
+	.cba-pv-zbtn:hover:not(:disabled) { background: var(--afims-surface-subtle, #F4F7FA); color: var(--afims-heading, #000E3E); }
+	.cba-pv-zbtn:disabled { opacity: .4; cursor: default; }
+	.cba-pv-zpct { min-width: 34px; text-align: center; font-weight: 600; font-variant-numeric: tabular-nums; }
+	.cba-pv-frame { flex: 1 1 auto; width: 100%; border: none; background: #fff; }
+	.cba-pv-frame[hidden] { display: none; }
+	.cba-pv-msg { padding: 14px 18px; text-align: center; font-size: 12.5px; color: #8A94A6; }
+	.cba-pv-msg[hidden] { display: none; }
 </style>
 
 <!-- The wrapper makes the .nha-overlay / .nha-modal rules apply wherever this form is included
@@ -212,6 +255,8 @@ $cbaAllowedTypes = array_values(array_intersect(['CBA', 'RFA', 'LAA', 'CFA'], ar
 			<button type="button" class="nha-modal-close" id="cba-modal-close" onclick="cbaCancel()" aria-label="Close">&times;</button>
 		</div>
 		<div class="nha-modal-body" id="cba-modal-body">
+		<div class="cba-split">
+		<div class="cba-split-form" id="cba-split-form">
 <?php } ?>
 <div class="cba-form-container">
 
@@ -413,6 +458,35 @@ $cbaAllowedTypes = array_values(array_intersect(['CBA', 'RFA', 'LAA', 'CFA'], ar
 			grid-column: span 3;
 		}
 
+		/* Payee Details, compact like the funding lines: smaller type and fields, and the columns weighted to what they hold — Payee and
+		   the PO / reference number get the room, Vendor Code and Type (short read-only values) the least. (!important on the type size:
+		   the app stylesheet sets a larger one at a higher specificity.) Only above 960px — below it the 2- / 1-column rules take over. */
+		.cba-form-container #vendor_section .form-input,
+		.cba-form-container #vendor_section .form-textarea {
+			font-size: 13px !important;
+			min-height: 36px;
+			padding: 7px 10px;
+		}
+		.cba-form-container #vendor_section .form-textarea.vendor-address { min-height: 54px; }
+		body.afims-ui .content-wrapper .cba-form-container #vendor_section .form-label,
+		.cba-form-container #vendor_section .form-label {
+			font-size: 11px !important;
+			letter-spacing: .03em !important;
+		}
+		.cba-form-container #vendor_section .input-hint { font-size: 11px; line-height: 1.4; }
+		/* One-line labels, so every input of the row starts at the same height (a label that wraps pushes ITS input down, as the long PO one did) */
+		.cba-form-container #vendor_section .cols-vendor > .form-group > .form-label {
+			white-space: nowrap;
+			overflow: hidden;
+			text-overflow: ellipsis;
+		}
+		@media (min-width: 961px) {
+			.cba-form-container .form-row.cols-vendor {
+				grid-template-columns: minmax(0, 1.3fr) minmax(0, 1.4fr) minmax(0, .8fr) minmax(0, .8fr);
+				gap: 12px 16px;
+			}
+		}
+
 		@media (max-width: 960px) {
 			.cba-form-container .form-row.cols-vendor {
 				grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -527,6 +601,63 @@ $cbaAllowedTypes = array_values(array_intersect(['CBA', 'RFA', 'LAA', 'CFA'], ar
 			.cba-form-container .form-row.cols-baa.baa-no-cash.baa-no-account {
 				grid-template-columns: minmax(0, 1fr);
 			}
+		}
+
+		/* Funding Allocations, inside a project block (CBA / RFA / LAA): the picked COB's details used to be squeezed into ONE row of
+		   up to 7 fixed-fraction columns, so on any form narrower than a full-width page (e.g. beside the live preview) Component,
+		   Sub-Component, Source of Fund, Program Source and the amounts were cut off ("PROJECT DEV", "New Fu", "1,00"). Now the
+		   fields flow into as many columns of at least 220px as the card has room for and wrap onto further rows, so every value
+		   is shown whole. The CBA picker (a long "CBA 2026-43-86-01 — RESETTLEMENT · FY2026") also gets more room than Project.
+		   Phone widths keep the single column of the rule below; a Direct COE line keeps its own 5-column template above. */
+		@media (min-width: 761px) {
+			.cba-form-container .project-block .baa-line.form-row.cols-baa:not(.baa-direct-line) {
+				/* at most 3 columns (each at least a third of the card, and 190px) -> the 6 fields make 2 rows, fewer only when narrow */
+				grid-template-columns: repeat(auto-fit, minmax(max(190px, calc((100% - 32px) / 3)), 1fr));
+				gap: 10px 14px;
+			}
+
+			.cba-form-container .project-block > .form-row:not(.full-width) {
+				grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+			}
+		}
+		@media (min-width: 1100px) {
+			.cba-form-container .project-block .baa-line.form-row.cols-baa:not(.baa-direct-line) {
+				grid-template-columns: minmax(0, 1fr) minmax(0, 1.7fr) minmax(0, 1fr);
+			}
+		}
+
+		/* The empty strip at the right of a project block: the block's own "×" and each line's "×" each had a 44-48px strip reserved
+		   on the right for every row, though the buttons sit in a corner. Now only the header row (CBA / Project) keeps room for
+		   the block's "×", and a line keeps its strip only while ITS "×" shows (it is hidden on a block's last line — see
+		   updateBaaRemoveButtons()), so the fields get that width. */
+		.cba-form-container .project-block { padding-right: 16px; }
+		.cba-form-container .project-block > .form-row { padding-right: 32px; }
+		/* the CBA / Project pickers of the header row: smaller type too, so a long "CBA 2026-43-86-01 — RESETTLEMENT · FY2026" isn't cut at higher zoom */
+		.cba-form-container .project-block > .form-row .form-input,
+		.cba-form-container .project-block > .form-row .form-select { font-size: 13px !important; min-height: 36px; }
+		.cba-form-container .project-block .baa-line { padding: 12px 16px; }
+		.cba-form-container .project-block .baa-line:has(> .baa-remove-line:not([style*="hidden"])) { padding-right: 44px; }
+
+		/* Smaller type inside a funding line's card so long values (a Sub-Component like "PROJECT DEVELOPMENT - NEW WORKS")
+		   fit their box whole; whatever still doesn't gets the full text as a tooltip (cbaTitleClippedValues() in the script). */
+		.cba-form-container .baa-line .form-input {
+			font-size: 11.5px !important;   /* !important: the app stylesheet sets a larger .form-input size at a higher specificity */
+		}
+
+		/* Compact funding line: every field and label is smaller than the form's usual 40px / 14px. Each value stays on ONE line (a
+		   value wider than its box is cut with an ellipsis and shows in full as a tooltip — cbaTitleClippedValues()); the middle
+		   column is the widest so the long Sub-Component ("PROJECT DEVELOPMENT - NEW WORKS") fits. */
+		.cba-form-container .baa-line .form-input {
+			min-height: 34px;
+			padding-left: 10px;
+			padding-right: 10px;
+		}
+		.cba-form-container .baa-line .form-group.has-prefix .form-input { padding-left: 26px; }
+		.cba-form-container .baa-line .input-prefix { height: 34px; font-size: 12px; }
+		body.afims-ui .content-wrapper .cba-form-container .baa-line .form-label,
+		.cba-form-container .baa-line .form-label {
+			font-size: 11px !important;
+			letter-spacing: .03em !important;
 		}
 
 		/* a field that takes the whole row of a multi-column .form-row (the vendor's Address) */
@@ -1483,7 +1614,7 @@ $cbaAllowedTypes = array_values(array_intersect(['CBA', 'RFA', 'LAA', 'CFA'], ar
 					</label>
 					<div class="select-loading-wrapper is-loading" id="vendor_wrapper" style="overflow:visible;">
 						<div style="position:relative;overflow:visible;">
-							<input type="text" id="vendor_search" class="form-input" placeholder="Search and Type the name of the Payee"
+							<input type="text" id="vendor_search" class="form-input" placeholder="Search the Payee name"
 								maxlength="500" autocomplete="off" disabled required>
 							<div id="vendor_dropdown" class="pc-dropdown"></div>
 						</div>
@@ -1501,12 +1632,12 @@ $cbaAllowedTypes = array_values(array_intersect(['CBA', 'RFA', 'LAA', 'CFA'], ar
 				<div class="form-group" id="pr_number_group">
 					<label for="pr_number" class="form-label">Purchase Request Number <span class="input-hint" style="display:inline;">(Optional)</span></label>
 					<input type="text" id="pr_number" class="form-input" maxlength="50" autocomplete="off"
-						placeholder="Enter the purchase request number">
+						placeholder="Purchase request number">
 				</div>
 				<div class="form-group" id="po_number_group" style="display:none;">
-					<label for="po_number" class="form-label">Purchase Order Number / Contract or Reference Number <span class="input-hint" style="display:inline;">(Optional)</span></label>
+					<label for="po_number" class="form-label" title="Purchase Order Number / Contract or Reference Number">PO / Contract / Reference No. <span class="input-hint" style="display:inline;">(Optional)</span></label>
 					<input type="text" id="po_number" class="form-input" maxlength="50" autocomplete="off"
-						placeholder="Enter the purchase order number, or the contract / other reference number">
+						placeholder="PO / contract / reference number" title="The purchase order number, or the contract / other reference number">
 					<span class="input-hint" style="display:block;">A number that is not a PO (a contract or other reference number) makes the RFA an Infrastructure record in the IAR module.</span>
 				</div>
 
@@ -2266,7 +2397,7 @@ $cbaAllowedTypes = array_values(array_intersect(['CBA', 'RFA', 'LAA', 'CFA'], ar
 					Print Preview
 				</button>
 
-				<button type="submit" class="btn btn-primary" id="submit_cba_btn">
+				<button type="submit" form="cba_form" class="btn btn-primary" id="submit_cba_btn">
 					<svg class="btn-icon" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24"
 						stroke="currentColor">
 						<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7" />
@@ -2278,7 +2409,27 @@ $cbaAllowedTypes = array_values(array_intersect(['CBA', 'RFA', 'LAA', 'CFA'], ar
 	</form>
 </div>
 <?php if ($cbaAsModal) { ?>
+		</div><!-- /.cba-split-form -->
+		<!-- Live preview of the printed form (cbaPv* below): the document as the form stands right now, beside the form — the same
+		     thing the Print Preview button opens, without the click. Shown by JS (.cba-pv-on) on a wide screen only. -->
+		<aside class="cba-pv-pane" id="cba-pv-pane" aria-label="Live preview">
+			<div class="cba-pv-hdr">
+				<span>Live Preview</span>
+				<div class="cba-pv-zoom">
+					<button type="button" class="cba-pv-zbtn" id="cba-pv-zout" onclick="cbaPvZoom(-1)" title="Zoom out" aria-label="Zoom out">&minus;</button>
+					<span class="cba-pv-zpct" id="cba-pv-zpct">&nbsp;</span>
+					<button type="button" class="cba-pv-zbtn" id="cba-pv-zin" onclick="cbaPvZoom(1)" title="Zoom in" aria-label="Zoom in">+</button>
+				</div>
+			</div>
+			<div class="cba-pv-msg" id="cba-pv-msg">Loading preview…</div>
+			<iframe class="cba-pv-frame" id="cba-pv-frame" title="Live preview" sandbox="allow-same-origin" hidden></iframe>
+		</aside>
+		</div><!-- /.cba-split -->
 		</div><!-- /.nha-modal-body -->
+		<!-- The form's own button bar (Cancel / Print Preview / Submit), moved here by cbaModal.open() so it is a footer across the
+		     whole modal — not part of the scrolling form — like the Process modal's. class cba-form-container: its button
+		     styles are scoped to it. Submit stays tied to the form through its form="cba_form" attribute. -->
+		<div class="cba-form-container cba-modal-foot" id="cba-modal-foot"></div>
 	</div><!-- /.nha-modal -->
 </div><!-- /#cba-overlay -->
 </div><!-- /.nha-root (modal wrapper) -->
@@ -4113,7 +4264,7 @@ include_once __DIR__.'/../readone/print-preview-readone.php';
 
 			VEND_ALL_DATA = json.data;
 			searchEl.disabled = false;
-			searchEl.placeholder = 'Search and Type the name of the Payee';
+			searchEl.placeholder = 'Search the Payee name';
 			vendSetupSearch();
 		} catch (err) {
 			console.error('[loadVendors]', err);
@@ -7403,7 +7554,7 @@ include_once __DIR__.'/../readone/print-preview-readone.php';
 
 		requestAnimationFrame(function() {
 			requestAnimationFrame(function() {
-				var container = document.getElementById('cba-modal-body');
+				var container = document.getElementById('cba-split-form') || document.getElementById('cba-modal-body');
 				if (!container || !el) return;
 
 				var containerRect = container.getBoundingClientRect();
@@ -7872,22 +8023,11 @@ include_once __DIR__.'/../readone/print-preview-readone.php';
 		pb.title = paused ? 'Printing the ' + t + ' is paused for now' : '';
 	}
 
-	async function printCBA() {
-		var btn = document.querySelector('.btn-print');
-		if (!btn) return;
-		// The CBA and LAA forms are for FMD users and administrators to print, the RFA also for any user with an office (the button
-		// is hidden for anyone else; this and the API are the real checks).
-		var printGateType = (document.getElementById('allocation_type') || {}).value || 'CBA';
-		if (!cbaMayPrintType(printGateType)) {
-			cbaNotify('Not allowed', printGateType === 'RFA'
-				? 'Only the Financial Management Department, an administrator or the office that raised the RFA (or its Region) can print it.'
-				: 'Only the Financial Management Department or an administrator can print the ' + printGateType + '.', 'error');
-			return;
-		}
-		btn.disabled = true;
-		btn.innerHTML = '<span>Generating&hellip;</span>';
-
-		try {
+	// The print payload of the form AS IT IS NOW -> { payload, printType }. Shared by the Print Preview button (printCBA() below)
+	// and the live preview pane beside the form (cbaPv*), so both always show exactly the same document. Reads the DOM only —
+	// no side effects, so the pane can call it every second or so.
+	function cbaBuildPrintPayload() {
+		{
 			var g = function(id) {
 				return document.getElementById(id);
 			};
@@ -8090,6 +8230,30 @@ include_once __DIR__.'/../readone/print-preview-readone.php';
 				payload.office_name = CBA_REQ_RC.rc_name || '';
 			}
 
+			return { payload: payload, printType: printType };
+		}
+	}
+
+	async function printCBA() {
+		var btn = document.querySelector('.btn-print');
+		if (!btn) return;
+		// The CBA and LAA forms are for FMD users and administrators to print, the RFA also for any user with an office (the button
+		// is hidden for anyone else; this and the API are the real checks).
+		var printGateType = (document.getElementById('allocation_type') || {}).value || 'CBA';
+		if (!cbaMayPrintType(printGateType)) {
+			cbaNotify('Not allowed', printGateType === 'RFA'
+				? 'Only the Financial Management Department, an administrator or the office that raised the RFA (or its Region) can print it.'
+				: 'Only the Financial Management Department or an administrator can print the ' + printGateType + '.', 'error');
+			return;
+		}
+		btn.disabled = true;
+		btn.innerHTML = '<span>Generating&hellip;</span>';
+
+		try {
+			var built = cbaBuildPrintPayload();
+			var payload = built.payload;
+			var printType = built.printType;
+
 			// ── The shared print preview: HTML preview, Download PDF / DOCX, letterhead.
 			// The signatory (FMD Department Manager) is filled in server-side when blank.
 			// An RFA, for an FMD user / superadmin (CBA_CAN_PRINT_FORM): the preview offers Full RFA | Part II only (FMD's part, to print onto the
@@ -8113,6 +8277,116 @@ include_once __DIR__.'/../readone/print-preview-readone.php';
 		}
 	}
 
+	// A read-only value of a funding line that is wider than its box (cut with an ellipsis) gets its full text as a tooltip. Done on
+	// the pane's 1-second poll rather than on mouseover: these inputs are `disabled`, and browsers don't send them mouse events.
+	function cbaTitleClippedValues() {
+		document.querySelectorAll('.baa-line input[readonly]').forEach(function(el) {
+			var t = el.scrollWidth > el.clientWidth ? el.value : '';
+			if (el.title !== t) el.title = t;
+		});
+	}
+
+	// ── Live preview pane (modal mode, wide screens) ─────────────────────────────
+	// The printed document as the form stands right now, beside the form — what the Print Preview button opens, without the
+	// click (like the Process modal's pane for the reviewer, readone/memo-process-readone.php mpr_loadPreview()). The form's
+	// values are not all <input>s (COB picks, project blocks, SARO, lookups finishing late...), so instead of listening for
+	// every kind of change the pane polls: once a second it rebuilds the print payload (cbaBuildPrintPayload(), DOM-only) and
+	// re-renders only when that payload has been the same, but different from the last render, on two polls in a row — i.e. the
+	// user stopped changing it. Same eligibility as the Print Preview button (cbaMayPrintType()); the API checks it again.
+	var CBA_PV = { timer: null, lastSig: '', pendingSig: '', seq: 0, hasDoc: false, zoom: null };
+	var CBA_PV_ZOOM_MIN = .3, CBA_PV_ZOOM_MAX = 1.2, CBA_PV_ZOOM_STEP = .05;
+
+	function cbaPvEl(id) { return document.getElementById('cba-pv-' + id); }
+
+	function cbaPvReset() {
+		CBA_PV.seq++; CBA_PV.lastSig = ''; CBA_PV.pendingSig = ''; CBA_PV.hasDoc = false; CBA_PV.zoom = null;
+		var frame = cbaPvEl('frame'), msg = cbaPvEl('msg');
+		if (frame) { frame.hidden = true; frame.removeAttribute('srcdoc'); }
+		if (msg) { msg.hidden = false; msg.textContent = 'Loading preview…'; }
+		var split = document.querySelector('.cba-split');
+		if (split) split.classList.remove('cba-pv-on');
+	}
+
+	// Reflects CBA_PV.zoom onto the loaded page and the header's readout / buttons. The page is the real A4 document, far wider than
+	// the pane, so `zoom` (not transform — that keeps the unscaled layout box) shrinks its layout to fit.
+	function cbaPvApplyZoom() {
+		var z = CBA_PV.zoom;
+		if (z === null) return;
+		var pct = cbaPvEl('zpct'); if (pct) pct.textContent = Math.round(z * 100) + '%';
+		var zout = cbaPvEl('zout'); if (zout) zout.disabled = z <= CBA_PV_ZOOM_MIN + 1e-9;
+		var zin = cbaPvEl('zin'); if (zin) zin.disabled = z >= CBA_PV_ZOOM_MAX - 1e-9;
+		try {
+			var doc = cbaPvEl('frame').contentDocument;
+			if (doc && doc.documentElement) doc.documentElement.style.zoom = z;
+		} catch (e) { /* nothing loaded yet — the zoom baked into the first srcdoc covers it */ }
+	}
+
+	function cbaPvZoom(dir) {
+		if (CBA_PV.zoom === null) return;
+		CBA_PV.zoom = Math.min(CBA_PV_ZOOM_MAX, Math.max(CBA_PV_ZOOM_MIN, Math.round((CBA_PV.zoom + dir * CBA_PV_ZOOM_STEP) * 100) / 100));
+		cbaPvApplyZoom();
+	}
+
+	async function cbaPvRender(printType, payload) {
+		var pane = cbaPvEl('pane'), frame = cbaPvEl('frame'), msg = cbaPvEl('msg');
+		if (!pane || !frame || !msg) return;
+		var seq = ++CBA_PV.seq;
+		if (!CBA_PV.hasDoc) { msg.hidden = false; msg.textContent = 'Loading preview…'; }
+		try {
+			var res = await fetch(PRP_API + '/' + PRP_TYPES[printType].print, {
+				method: 'POST',
+				credentials: 'same-origin',
+				headers: prp_headers(true),
+				body: JSON.stringify(Object.assign({}, payload, { format: 'html' })),
+			});
+			var json = await res.json().catch(function() { return {}; });
+			if (!res.ok || !json.success) throw new Error(json.message || 'Request failed (' + res.status + ').');
+			if (seq !== CBA_PV.seq) return;   // a newer render (or a re-opened form) has overtaken this one
+			if (CBA_PV.zoom === null) {   // first page: fit it to the pane's width (an A4 page is ~800px at 100%, plus its margins and the scrollbar)
+				CBA_PV.zoom = Math.max(CBA_PV_ZOOM_MIN, Math.min(1, Math.floor(((pane.clientWidth - 24) / 880) * 20) / 20));
+			}
+			if (CBA_PV.hasDoc && frame.contentDocument && frame.contentDocument.body) {
+				// Same document, new content: nothing flashes and the scroll position stays.
+				var doc = frame.contentDocument;
+				var fresh = new DOMParser().parseFromString(json.html, 'text/html');
+				doc.head.replaceWith(doc.importNode(fresh.head, true));
+				doc.body.replaceWith(doc.importNode(fresh.body, true));
+			} else {
+				var style = '<style>html{zoom:' + CBA_PV.zoom + '}</style>';
+				frame.srcdoc = json.html.indexOf('</head>') >= 0 ? json.html.replace('</head>', style + '</head>') : style + json.html;
+				frame.hidden = false;
+				CBA_PV.hasDoc = true;
+			}
+			msg.hidden = true;
+			cbaPvApplyZoom();
+		} catch (e) {
+			if (seq !== CBA_PV.seq) return;
+			// Fresh, half-filled forms are often refused by the print API — say so, and keep whatever page was showing.
+			msg.hidden = false;
+			msg.textContent = 'Preview not available yet' + (e && e.message ? ' — ' + e.message : '.');
+		}
+	}
+
+	function cbaPvTick() {
+		var overlay = document.getElementById('cba-overlay');
+		var split = document.querySelector('.cba-split');
+		if (!split || !overlay || !overlay.classList.contains('open')) return;
+		cbaTitleClippedValues();
+		var type = ((document.getElementById('allocation_type') || {}).value || '');
+		var on = !!type && cbaMayPrintType(type) && !(typeof prp_isPaused === 'function' && prp_isPaused(type))
+			&& typeof PRP_TYPES !== 'undefined' && !!PRP_TYPES[type];
+		split.classList.toggle('cba-pv-on', on);
+		var pane = cbaPvEl('pane');
+		if (!on || !pane || pane.getClientRects().length === 0) return;   // not printable by this user, or a screen too narrow for the pane
+		var built;
+		try { built = cbaBuildPrintPayload(); } catch (e) { return; }   // mid-edit state the builder can't read yet: try again next poll
+		var sig = built.printType + '|' + JSON.stringify(built.payload);
+		if (sig === CBA_PV.lastSig) return;
+		if (sig !== CBA_PV.pendingSig) { CBA_PV.pendingSig = sig; return; }   // changed since the last poll: still typing, wait one more
+		CBA_PV.lastSig = sig;
+		cbaPvRender(built.printType, built.payload);
+	}
+
 	// ==============================================================================
 	// BOOT + MODAL CONTROLLER
 	//
@@ -8128,11 +8402,14 @@ include_once __DIR__.'/../readone/print-preview-readone.php';
 
 	function cbaStartTimers() {
 		if (!CBA_COUNT_TIMER) CBA_COUNT_TIMER = setInterval(refreshAllocationCount, 2 * 60 * 1000);
+		if (!CBA_PV.timer) CBA_PV.timer = setInterval(cbaPvTick, 1000);   // the live preview pane (modal mode only: no-op without it)
 	}
 
 	function cbaStopTimers() {
 		clearInterval(CBA_COUNT_TIMER);
 		CBA_COUNT_TIMER = null;
+		clearInterval(CBA_PV.timer);
+		CBA_PV.timer = null;
 	}
 
 	// Everything the form remembers between loads. Besides the data caches this includes
@@ -8150,6 +8427,7 @@ include_once __DIR__.'/../readone/print-preview-readone.php';
 	var CBA_OPEN_DESCRIPTION = '';   // cbaModal.open(null, { description }) — prefilled Description (e.g. the petty cash replenishment RFA)
 
 	function cbaResetState() {
+		cbaPvReset();   // the live preview pane starts empty too
 		CBA_CREATED_AT = null;
 		CBA_REQUEST_DATE = null;
 		CBA_IS_PAYROLL_RFA = false;
@@ -8258,8 +8536,11 @@ include_once __DIR__.'/../readone/print-preview-readone.php';
 				if (numberCard) numberCard.style.display = editId ? '' : 'none';
 				var idField = document.getElementById('allocation_id');
 				if (idField) idField.value = editId ? String(editId) : '';
+				// The button bar becomes the modal's footer (see #cba-modal-foot) — after the reset above, which re-creates it inside the form.
+				var foot = document.getElementById('cba-modal-foot'), actions = container.querySelector('.form-actions');
+				if (foot) { foot.innerHTML = ''; if (actions) foot.appendChild(actions); }
 				document.getElementById('cba-overlay').classList.add('open');
-				document.getElementById('cba-modal-body').scrollTop = 0;
+				(document.getElementById('cba-split-form') || document.getElementById('cba-modal-body')).scrollTop = 0;
 				cbaBoot();
 				cbaStartTimers();
 			},
