@@ -31,31 +31,27 @@ try {
 /* Asset Disposal — only what nha-fims.css has no class for. From nha-fims.css: the status cards (nha-sc) and category cards
    (nha-cat-*), both with the plain border (nha-sc-plain); the section title (nha-sec-title), the JEV status pill (nha-jev-st),
    the report / pro-forma split and its zoom buttons (nha-split, nha-zoom). The font size / weight, spacing and layout are the
-   u-* utilities on the elements. Left here: the colours with no token (the red / green notes, the toast, the #fff report
-   paper), borders, backgrounds, widths, the grid columns and the z-index. */
+   u-* utilities on the elements, the borders / corners / pointer-events too (u-border*, u-rounded-*, u-pointer-events-*).
+   Left here: the colours with no token (the red / green notes, the toast, the #fff report paper), the borders in such a
+   colour or wider than 2px, the input's border (its :focus colour must win), backgrounds, widths, the grid columns and the z-index. */
 #adp-root [hidden] { display:none !important; }   /* the script shows and hides with the hidden attribute */
 
 /* notes and messages */
-.adp-note { border-radius:8px;background:#FEE2E2;color:#991B1B; }
-.adp-ok { border-radius:8px;background:#ECF8F0;border:1px solid #B6DEC2;color:#166534; }
+.adp-note { background:#FEE2E2;color:#991B1B; }
+.adp-ok { background:#ECF8F0;border:1px solid #B6DEC2;color:#166534; }
 .adp-msg { min-height:16px; }
 #adp-root .adp-err-text { color:#B91C1C; }
 #adp-root .adp-ok-text { color:#166534; }
 #adp-root .adp-msg-err { color:#DC2626; }
 /* the toast (outside #adp-root: appended to the body) */
-.adp-toast-wrap { position:fixed;top:20px;right:20px;z-index:99999;pointer-events:none; }
-.adp-toast { background:#fff;border-left:4px solid #2563eb;border-radius:8px;box-shadow:0 4px 16px rgba(0,0,0,.14);color:#1e293b;max-width:380px;pointer-events:auto; }
+.adp-toast-wrap { position:fixed;top:20px;right:20px;z-index:99999; }
+.adp-toast { background:#fff;border-left:4px solid #2563eb;box-shadow:0 4px 16px rgba(0,0,0,.14);color:#1e293b;max-width:380px; }
 .adp-toast-success { border-left-color:#16a34a; } .adp-toast-error { border-left-color:#dc2626; } .adp-toast-warning { border-left-color:#d97706; }
 
-/* Pending Entries: the status cards (4 across at every width) and the searchable lists without codes */
-#adp-root #adp-add-overlay { align-items:flex-start;padding-top:24px; }   /* the Add window opens at the top, not centered */
+/* the Add window (opens at the top: u-items-start u-pt-24 on the overlay), its clickable rows, the filter widths */
 #adp-root #adp-add-overlay .nha-modal { max-height:calc(100vh - 48px); }
 #adp-root #adp-tbody tr.adp-row { cursor:pointer; }
-#adp-kpis { grid-template-columns:repeat(4,minmax(0,1fr)); }
-.adp-sc { cursor:pointer; }
-.adp-sc.on { outline:2px solid var(--afims-primary, #0035A9); }
-.adp-ss-nocode .nha-ss-opt-code { display:none; }
-#adp-f-status, #adp-d-type { min-width:210px; }
+#adp-d-type { min-width:210px; }
 #adp-f-cat { min-width:260px; }
 #adp-d-year { min-width:150px; }
 
@@ -84,20 +80,20 @@ try {
 textarea.adp-in { resize:vertical; }
 .adp-grid { display:grid;grid-template-columns:repeat(2, minmax(0, 1fr));gap:12px 18px; }
 #adp-root .adp-grid-3 { grid-template-columns:repeat(3, minmax(0, 1fr)); }   /* stays 3 across on small screens */
-.adp-tr-box { background:var(--afims-surface-subtle, #F4F7FA);border:1px solid var(--afims-border, #E4ECF2);border-radius:10px; }
+.adp-tr-box { background:var(--afims-surface-subtle, #F4F7FA); }
 .adp-tr-prompt-g { max-width:520px; }
 
 /* Create JEV / View: the pro-forma on the right of the report */
-#adp-root .adp-modal-full { width:100vw !important;max-width:100vw !important;height:100vh !important;max-height:100vh !important;border-radius:0 !important; }
-.adp-sch { width:100%;height:calc(100vh - 230px);min-height:420px;border:1px solid var(--afims-border, #E4ECF2);border-radius:8px;background:#fff; }   /* the report is paper: white in dark mode too */
+#adp-root .adp-modal-full { width:100vw !important;max-width:100vw !important;height:100vh !important;max-height:100vh !important; }
+.adp-sch { width:100%;height:calc(100vh - 230px);min-height:420px;background:#fff; }   /* the report is paper: white in dark mode too */
 #adp-root .adp-full { width:100%; }
 #adp-root .adp-ta { width:100%;height:auto; }
-.adp-rows { border:1px solid var(--afims-border, #E4ECF2);border-radius:12px;background:var(--afims-surface-subtle, #F4F7FA); }
-.adp-r { grid-template-columns:minmax(0,4fr) minmax(0,1.3fr) minmax(0,1.3fr) 34px;border-bottom:1px solid var(--afims-border, #E4ECF2);background:var(--afims-surface, #FFFFFF); }
+.adp-rows { background:var(--afims-surface-subtle, #F4F7FA); }
+.adp-r { grid-template-columns:minmax(0,4fr) minmax(0,1.3fr) minmax(0,1.3fr) 34px;background:var(--afims-surface, #FFFFFF); }
 .adp-r.h { background:var(--afims-surface-subtle, #F4F7FA);color:var(--afims-text, #1A1B21); }
-.adp-r.t { background:var(--afims-surface-subtle, #F4F7FA);border-bottom:0;border-radius:0 0 12px 12px; }
+.adp-r.t { background:var(--afims-surface-subtle, #F4F7FA); }
 .adp-r .adp-in { height:36px; }
-.adp-x { border:0;background:none;color:var(--afims-danger, #DC3545);cursor:pointer; }
+.adp-x { background:none;color:var(--afims-danger, #DC3545);cursor:pointer; }
 
 /* Signatories window */
 #adp-root .adp-sig-box { max-width:460px; }
@@ -107,7 +103,7 @@ textarea.adp-in { resize:vertical; }
 #adp-pv-overlay { z-index:100001; }
 #adp-root .adp-pv-box { height:92vh; }
 #adp-root .adp-pv-body { min-height:0; }
-.adp-pv-frame { width:100%;height:100%;border:0; }
+.adp-pv-frame { width:100%;height:100%; }
 
 @media (max-width:760px) { .adp-grid { grid-template-columns:minmax(0, 1fr); } }
 </style>
@@ -129,11 +125,11 @@ textarea.adp-in { resize:vertical; }
                 <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
                 Refresh
             </button>
-            <button id="adp-m-add" type="button" class="nha-btn-hdr" style="display:none;background:var(--afims-success, #11A752);" title="Add items from the Property Records to the Pending Entries">
+            <button id="adp-m-add" type="button" class="nha-btn-hdr nha-btn-hdr-green" hidden title="Add items from the Property Records to the Pending Entries">
                 <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/></svg>
                 Add
             </button>
-            <button id="adp-m-prev" type="button" class="nha-btn-hdr" style="display:none;" title="Preview the report of the entries listed in Manual JEV (the prompt chosen), print for signature">
+            <button id="adp-m-prev" type="button" class="nha-btn-hdr" hidden title="Preview the report of the entries listed in Manual JEV (the prompt chosen), print for signature">
                 <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z"/></svg>
                 Preview
             </button>
@@ -154,10 +150,10 @@ textarea.adp-in { resize:vertical; }
         <button type="button" class="nha-tab" data-tab="his" onclick="adp_tab('his')">Disposal Entries</button>
     </div>
 
-    <div id="adp-error" class="adp-note u-mb-12 u-py-10 u-px-14 u-text-base u-font-semibold" hidden></div>
+    <div id="adp-error" class="adp-note u-rounded-8 u-mb-12 u-py-10 u-px-14 u-text-base u-font-semibold" hidden></div>
 
     <!-- ═════════ ADD: the Property Records items that can be added to the Pending Entries ═════════ -->
-    <div class="nha-overlay" id="adp-add-overlay">
+    <div class="nha-overlay u-items-start u-pt-24" id="adp-add-overlay">
     <div class="nha-modal u-modal-2xl">
         <div class="nha-modal-hdr"><h3>Add to Pending Entries — Property Records</h3><button type="button" class="nha-modal-close" id="adp-add-x" aria-label="Close">&times;</button></div>
         <div class="nha-modal-body" id="adp-sec-pis">
@@ -208,7 +204,7 @@ textarea.adp-in { resize:vertical; }
 
     <!-- ═════════ PENDING ENTRIES (the entries with no JEV yet) ═════════ -->
     <div id="adp-sec-man">
-        <div class="adp-bar">
+        <div class="u-flex u-items-end u-justify-between u-gap-12 u-mb-12 u-flex-wrap">
             <div class="nha-filter-group">
                 <label class="nha-filter-label">Prompt</label>
                 <select id="adp-m-prompt" class="nha-filter-select">
@@ -297,7 +293,7 @@ textarea.adp-in { resize:vertical; }
         <div class="nha-modal-hdr"><h3 id="adp-tr-title">Transfer — New Disposal Entry</h3><button type="button" class="nha-modal-close" id="adp-tr-x" aria-label="Close">&times;</button></div>
         <div class="nha-modal-body">
             <div class="u-text-xs u-text-muted u-mb-6" id="adp-tr-cat"></div>
-            <div class="adp-tr-box u-mb-12 u-py-12 u-px-14">
+            <div class="adp-tr-box u-border u-rounded-10 u-mb-12 u-py-12 u-px-14">
                 <div class="u-mb-12"><label class="u-block u-mb-4 u-text-xs u-font-bold u-uppercase u-tracking-wide u-text-muted">Description</label><textarea id="adp-tr-desc" class="adp-in u-text-base" rows="2" maxlength="2000"></textarea></div>
                 <div class="adp-grid">
                     <div><label class="u-block u-mb-4 u-text-xs u-font-bold u-uppercase u-tracking-wide u-text-muted">End-User</label><input type="text" id="adp-tr-user" class="adp-in u-text-base" maxlength="50"></div>
@@ -333,7 +329,7 @@ textarea.adp-in { resize:vertical; }
 
 <!-- Create JEV window -->
 <div class="nha-overlay" id="adp-jv-overlay">
-    <div class="nha-modal u-modal-2xl adp-modal-full">
+    <div class="nha-modal u-modal-2xl adp-modal-full u-rounded-0">
         <div class="nha-modal-hdr"><h3>Pro-forma JEV — Asset Disposal</h3><button type="button" class="nha-modal-close" id="adp-jv-x" aria-label="Close">&times;</button></div>
         <div class="nha-modal-body" id="adp-jv-body"></div>
         <div class="nha-modal-foot">
@@ -367,7 +363,7 @@ textarea.adp-in { resize:vertical; }
         <div class="nha-modal-hdr"><h3 class="nha-modal-title">Journal Entry Voucher — Print Preview</h3><button type="button" class="nha-modal-close" id="adp-pv-x" aria-label="Close">&times;</button></div>
         <div class="nha-modal-body adp-pv-body u-flex-1 u-p-0">
             <div class="u-p-16 u-text-base" id="adp-pv-msg">Loading preview…</div>
-            <iframe class="adp-pv-frame" id="adp-pv-frame" title="JEV preview" hidden sandbox="allow-same-origin"></iframe>
+            <iframe class="adp-pv-frame u-border-0" id="adp-pv-frame" title="JEV preview" hidden sandbox="allow-same-origin"></iframe>
         </div>
         <div class="nha-modal-foot">
             <button type="button" class="nha-btn nha-btn-secondary u-text-sm" id="adp-pv-done">Close</button>
@@ -417,9 +413,9 @@ async function adp_post(path, body) {
 function adp_toast(msg, type = 'info') {
     let wrap = document.getElementById('nha-toast-wrap');
     if (!wrap) { wrap = document.createElement('div'); wrap.id = 'nha-toast-wrap'; document.body.appendChild(wrap); }
-    wrap.classList.add('adp-toast-wrap', 'u-flex', 'u-flex-col', 'u-gap-8');
+    wrap.classList.add('adp-toast-wrap', 'u-flex', 'u-flex-col', 'u-gap-8', 'u-pointer-events-none');
     const t = document.createElement('div');
-    t.className = 'adp-toast adp-toast-' + type + ' u-py-12 u-px-14 u-text-base';   // the edge colour: success / error / warning (info: the default blue)
+    t.className = 'adp-toast adp-toast-' + type + ' u-rounded-8 u-pointer-events-auto u-py-12 u-px-14 u-text-base';   // the edge colour: success / error / warning (info: the default blue)
     t.textContent = msg; wrap.appendChild(t); setTimeout(() => t.remove(), 5000);
 }
 function adp_badge(s, label) {
@@ -432,9 +428,9 @@ function adp_err(m) { const e = adp_$('adp-error'); e.textContent = m || ''; e.h
 function adp_tab(t) {
     adp_cur = t;
     document.querySelectorAll('#adp-root .nha-tab').forEach(b => b.classList.toggle('active', b.dataset.tab === t));
-    ['man', 'dsp', 'his'].forEach(x => { adp_$('adp-sec-' + x).style.display = x === t ? '' : 'none'; });
-    ['adp-m-add', 'adp-m-prev', 'adp-m-create'].forEach(id => { adp_$(id).style.display = t === 'man' ? '' : 'none'; });   // beside Refresh
-    adp_$('adp-d-prev').style.display = t === 'dsp' ? '' : 'none';
+    ['man', 'dsp', 'his'].forEach(x => { adp_$('adp-sec-' + x).hidden = x !== t; });
+    ['adp-m-add', 'adp-m-prev', 'adp-m-create'].forEach(id => { adp_$(id).hidden = t !== 'man'; });   // beside Refresh
+    adp_$('adp-d-prev').hidden = t !== 'dsp';
     if (t === 'man') adp_loadMan(); else if (t === 'dsp') adp_loadDsp(); else if (t === 'his') adp_loadHis();
 }
 function adp_badgeNum(id, n) { adp_$(id).innerHTML = n ? `<span class="nha-bdg u-ml-6">${Number(n).toLocaleString('en-PH')}</span>` : ''; }
@@ -472,14 +468,14 @@ function adp_filter() {
 function adp_draw() {
     const from = (adp_page - 1) * ADP_PAGE_SIZE, page = adp_view.slice(from, from + ADP_PAGE_SIZE);
     adp_$('adp-tbody').innerHTML = page.length ? page.map(r => `<tr class="adp-row" onclick="adp_trOpen(${r.inv_id})" title="Click to add this item">
-        <td><span class="adp-code">${adp_dash(r.property_no)}</span></td>
-        <td class="adp-desc">${adp_dash(r.description)}${r.remarks ? `<div class="adp-sub">${adp_esc(r.remarks)}</div>` : ''}</td>
-        <td>${adp_dash(r.category)}<div class="adp-sub">${adp_esc(r.gl_code)}</div></td>
+        <td><span class="u-font-mono u-text-sm">${adp_dash(r.property_no)}</span></td>
+        <td class="u-whitespace-normal u-break-words">${adp_dash(r.description)}${r.remarks ? `<div class="u-text-xs u-text-muted">${adp_esc(r.remarks)}</div>` : ''}</td>
+        <td>${adp_dash(r.category)}<div class="u-text-xs u-text-muted">${adp_esc(r.gl_code)}</div></td>
         <td>${adp_date(r.date_acquired)}</td>
         <td class="u-text-right u-nowrap">${adp_money(r.cost)}</td><td class="u-text-right u-nowrap">${adp_money(r.accum)}</td><td class="u-text-right u-nowrap">${adp_money(r.book)}</td>
         <td class="u-whitespace-normal u-break-words">${adp_dash(r.end_user)}</td>
         <td>${adp_badge(r.serv, r.status)}</td>
-        <td><button type="button" class="nha-btn nha-btn-secondary u-text-sm adp-btn-tr" onclick="event.stopPropagation();adp_trOpen(${r.inv_id})">Add</button></td></tr>`).join('')
+        <td><button type="button" class="nha-btn nha-btn-secondary u-text-sm u-py-4 u-px-12" onclick="event.stopPropagation();adp_trOpen(${r.inv_id})">Add</button></td></tr>`).join('')
         : `<tr><td colspan="10"><div class="nha-empty nha-empty-sm"><span class="nha-empty-title">${adp_rows.length ? 'No property record item matches the filters.' : 'No property record item to add.'}</span></div></td></tr>`;
     const total = adp_view.length, last = Math.max(1, Math.ceil(total / ADP_PAGE_SIZE));
     adp_$('adp-from').textContent = total ? from + 1 : 0;
@@ -521,8 +517,8 @@ function adp_trFill(src, prompt, w) {
     adp_$('adp-tr-rc').innerHTML = noRc ? '<span class="u-text-xs adp-err-text">No responsibility center matched' + (src.dept_desc ? ' for ' + adp_esc(src.dept_desc) : '') + (adp_edit === null ? ' — select one (required)' : ' — select one') + '</span>'
         : adp_esc(src.rc_name);
     // the center can always be changed (even when it comes from the property record): the picker shows the current one; it is required only when none matched
-    adp_$('adp-tr-rc-sel').style.display = '';
-    adp_$('adp-tr-rc').style.display = noRc ? '' : 'none';
+    adp_$('adp-tr-rc-sel').hidden = false;
+    adp_$('adp-tr-rc').hidden = !noRc;
     const rin = adp_$('adp-tr-rcin');
     rin.value = noRc ? '' : src.rc_name;
     nhaSearchableSelect(rin, adp_rcs.map(c => ({ value: c.value, label: c.label })), o => { if (o) { adp_rcPick = o.value; rin.value = o.label; } });
@@ -625,7 +621,7 @@ function adp_drawMan() {
             `<td class="u-nowrap"><button type="button" class="nha-btn nha-btn-secondary u-text-sm u-py-4 u-px-10" onclick="adp_edOpen(${r.entry_id})">Edit</button></td></tr>`;
     });
     adp_$('adp-m-tbody').innerHTML = html || `<tr><td colspan="${n}"><div class="nha-empty nha-empty-sm"><span class="nha-empty-title">${adp_man.some(r => r.jev_prompt_type === p) ? 'No entry matches the search.' : 'No Prompt ' + p + ' entry waiting for a JEV. Click Add to add items from the Property Records.'}</span></div></td></tr>`;
-    adp_$('adp-m-tfoot').innerHTML = list.length ? '<tr>' + cols.map((c, i) => c[4] ? `<td class="amt">${adp_money(list.reduce((a, r) => a + Number(r[c[4]] || 0), 0))}</td>` : (i === 0 ? `<td>TOTAL (${list.length})</td>` : '<td></td>')).join('') + '<td></td></tr>' : '';
+    adp_$('adp-m-tfoot').innerHTML = list.length ? '<tr>' + cols.map((c, i) => c[4] ? `<td class="u-text-right u-nowrap u-font-bold">${adp_money(list.reduce((a, r) => a + Number(r[c[4]] || 0), 0))}</td>` : (i === 0 ? `<td>TOTAL (${list.length})</td>` : '<td></td>')).join('') + '<td></td></tr>' : '';
     adp_selSync();
 }
 /* Create JEV takes ALL the entries listed (the prompt chosen, and the search) — no ticking */
@@ -649,7 +645,7 @@ function adp_jvShell(items, prompt, right, noTitle) {
     adp_$('adp-jv-body').innerHTML = `<div class="nha-split">
         <div class="nha-split-panel"><div class="u-flex u-items-center u-justify-between u-gap-8 u-mb-10"><div class="u-text-xs u-font-bold u-uppercase u-tracking-wide u-text-muted">Preview Report — Prompt ${prompt}</div>
             <div class="nha-zoom"><button type="button" id="adp-zoom-out" title="Zoom out">&minus;</button><button type="button" class="nha-zoom-val" id="adp-zoom-val" title="Reset to 100%">100%</button><button type="button" id="adp-zoom-in" title="Zoom in">+</button></div></div>
-            <iframe id="adp-sch" class="adp-sch" title="Preview Report"></iframe>
+            <iframe id="adp-sch" class="adp-sch u-border u-rounded-8" title="Preview Report"></iframe>
             <div class="u-mt-8 u-text-xs u-text-muted">The entries of this Journal Entry Voucher.</div></div>
         <div class="nha-split-panel"><div class="u-text-xs u-font-bold u-uppercase u-tracking-wide u-text-muted u-mb-10">Pro-forma JEV</div>${right}</div></div>`;
     const fr = adp_$('adp-sch');
@@ -671,10 +667,10 @@ function adp_jvRender() {
             <select id="adp-jv-book" class="nha-filter-select"><option value="">Select the book</option>${d.books.map(b => `<option value="${adp_esc(b.value)}"${b.label === 'Main Office' ? ' selected' : ''}>${adp_esc(b.label)}</option>`).join('')}</select></div>
         <div class="nha-filter-group u-mb-12"><label class="nha-filter-label">Particulars <span class="u-font-normal">(optional)</span></label>
             <textarea id="adp-jv-part" class="nha-filter-input adp-ta u-py-8 u-px-10" rows="2">${adp_esc(d.particulars)}</textarea></div>
-        <div class="adp-rows u-text-base">
-            <div class="adp-r h u-grid u-items-center u-gap-10 u-py-8 u-px-12 u-text-xs u-font-bold u-uppercase u-tracking-wide"><div>Account Code - Account Name</div><div class="u-text-center">Debit (₱)</div><div class="u-text-center">Credit (₱)</div><div></div></div>
+        <div class="adp-rows u-border u-rounded-12 u-text-base">
+            <div class="adp-r h u-border-b u-grid u-items-center u-gap-10 u-py-8 u-px-12 u-text-xs u-font-bold u-uppercase u-tracking-wide"><div>Account Code - Account Name</div><div class="u-text-center">Debit (₱)</div><div class="u-text-center">Credit (₱)</div><div></div></div>
             <div id="adp-jv-rows"></div>
-            <div class="adp-r t u-grid u-items-center u-gap-10 u-py-8 u-px-12 u-font-bold"><div class="u-text-right">TOTAL</div><div class="u-text-right u-nowrap">₱ <b id="adp-jv-td">0.00</b></div><div class="u-text-right u-nowrap">₱ <b id="adp-jv-tc">0.00</b></div><div></div></div>
+            <div class="adp-r t u-border-b-0 u-rounded-b-12 u-grid u-items-center u-gap-10 u-py-8 u-px-12 u-font-bold"><div class="u-text-right">TOTAL</div><div class="u-text-right u-nowrap">₱ <b id="adp-jv-td">0.00</b></div><div class="u-text-right u-nowrap">₱ <b id="adp-jv-tc">0.00</b></div><div></div></div>
         </div>
         <div class="u-flex u-justify-between u-items-center u-mt-8"><button type="button" class="nha-btn nha-btn-secondary u-text-sm" id="adp-jv-add">+ Add row</button><span class="u-text-sm u-font-semibold" id="adp-jv-bal"></span></div>
         <div class="adp-msg u-mt-8 u-text-sm u-font-semibold" id="adp-jv-msg"></div>
@@ -686,11 +682,11 @@ function adp_jvRender() {
     adp_$('adp-jv-print').addEventListener('click', adp_jvPrint);
 }
 function adp_jvRows() {
-    adp_$('adp-jv-rows').innerHTML = adp_jrows.map((r, i) => `<div class="adp-r u-grid u-items-center u-gap-10 u-py-8 u-px-12" data-i="${i}">
+    adp_$('adp-jv-rows').innerHTML = adp_jrows.map((r, i) => `<div class="adp-r u-border-b u-grid u-items-center u-gap-10 u-py-8 u-px-12" data-i="${i}">
         <div><input type="text" class="adp-in u-text-base u-py-6 u-px-10 adp-jv-acct" placeholder="Search an account…"></div>
         <div><input type="text" inputmode="decimal" class="adp-in u-text-base u-text-right u-py-6 u-px-10 adp-jv-d" value="${r.debit ? adp_fmt(r.debit) : ''}" placeholder="0.00"></div>
         <div><input type="text" inputmode="decimal" class="adp-in u-text-base u-text-right u-py-6 u-px-10 adp-jv-c" value="${r.credit ? adp_fmt(r.credit) : ''}" placeholder="0.00"></div>
-        <div><button type="button" class="adp-x u-text-xl u-leading-none" title="Remove row">&times;</button></div></div>`).join('');
+        <div><button type="button" class="adp-x u-border-0 u-text-xl u-leading-none" title="Remove row">&times;</button></div></div>`).join('');
     document.querySelectorAll('.nha-ss-dropdown[data-own="adp"]').forEach(x => x.remove());
     const before = new Set(document.querySelectorAll('.nha-ss-dropdown'));
     const opts = adp_pf.accounts.map(a => ({ value: a.code, label: a.title }));
@@ -1006,13 +1002,13 @@ function adp_jvView(jevId) {
     const j = adp_his.find(x => x.jev_id === jevId);
     if (!j) return;
     const td = (j.lines || []).reduce((a, l) => a + Number(l.debit || 0), 0), tc = (j.lines || []).reduce((a, l) => a + Number(l.credit || 0), 0);
-    const right = `<div class="adp-ok u-mb-12 u-py-10 u-px-12 u-text-base">Submitted as Journal Entry Voucher <strong>${adp_esc(j.jev_no)}</strong>${j.jev_status ? ' (' + adp_esc(String(j.jev_status).replace(/_/g, ' ').toLowerCase()) + ')' : ''} — read-only. <a href="JournalEntryVoucher">Open Journal Entry Vouchers</a></div>
+    const right = `<div class="adp-ok u-rounded-8 u-mb-12 u-py-10 u-px-12 u-text-base">Submitted as Journal Entry Voucher <strong>${adp_esc(j.jev_no)}</strong>${j.jev_status ? ' (' + adp_esc(String(j.jev_status).replace(/_/g, ' ').toLowerCase()) + ')' : ''} — read-only. <a href="JournalEntryVoucher">Open Journal Entry Vouchers</a></div>
         <div class="nha-filter-group u-mb-12"><label class="nha-filter-label">Book</label><input type="text" class="nha-filter-input adp-full" value="${adp_esc(j.book_name || '')}" readonly></div>
         <div class="nha-filter-group u-mb-12"><label class="nha-filter-label">Particulars</label><textarea class="nha-filter-input adp-ta u-py-8 u-px-10" rows="2" readonly>${adp_esc(j.particulars || '')}</textarea></div>
-        <div class="adp-rows u-text-base">
-            <div class="adp-r h u-grid u-items-center u-gap-10 u-py-8 u-px-12 u-text-xs u-font-bold u-uppercase u-tracking-wide"><div>Account Code - Account Name</div><div class="u-text-center">Debit (₱)</div><div class="u-text-center">Credit (₱)</div><div></div></div>
-            ${(j.lines || []).map(l => `<div class="adp-r u-grid u-items-center u-gap-10 u-py-8 u-px-12"><div>${adp_esc(l.account_code + ' - ' + (l.account_title || ''))}</div><div class="u-text-right u-nowrap">${Number(l.debit) > 0 ? adp_fmt(l.debit) : ''}</div><div class="u-text-right u-nowrap">${Number(l.credit) > 0 ? adp_fmt(l.credit) : ''}</div><div></div></div>`).join('')}
-            <div class="adp-r t u-grid u-items-center u-gap-10 u-py-8 u-px-12 u-font-bold"><div class="u-text-right">TOTAL</div><div class="u-text-right u-nowrap">₱ <b>${adp_fmt(td)}</b></div><div class="u-text-right u-nowrap">₱ <b>${adp_fmt(tc)}</b></div><div></div></div>
+        <div class="adp-rows u-border u-rounded-12 u-text-base">
+            <div class="adp-r h u-border-b u-grid u-items-center u-gap-10 u-py-8 u-px-12 u-text-xs u-font-bold u-uppercase u-tracking-wide"><div>Account Code - Account Name</div><div class="u-text-center">Debit (₱)</div><div class="u-text-center">Credit (₱)</div><div></div></div>
+            ${(j.lines || []).map(l => `<div class="adp-r u-border-b u-grid u-items-center u-gap-10 u-py-8 u-px-12"><div>${adp_esc(l.account_code + ' - ' + (l.account_title || ''))}</div><div class="u-text-right u-nowrap">${Number(l.debit) > 0 ? adp_fmt(l.debit) : ''}</div><div class="u-text-right u-nowrap">${Number(l.credit) > 0 ? adp_fmt(l.credit) : ''}</div><div></div></div>`).join('')}
+            <div class="adp-r t u-border-b-0 u-rounded-b-12 u-grid u-items-center u-gap-10 u-py-8 u-px-12 u-font-bold"><div class="u-text-right">TOTAL</div><div class="u-text-right u-nowrap">₱ <b>${adp_fmt(td)}</b></div><div class="u-text-right u-nowrap">₱ <b>${adp_fmt(tc)}</b></div><div></div></div>
         </div>
         <div class="u-flex u-justify-end u-gap-8 u-mt-14"><button type="button" class="nha-btn nha-btn-secondary u-text-sm" id="adp-jv-vprint">Print JEV</button></div>`;
     adp_jvShell(j.items, j.items[0] ? j.items[0].jev_prompt_type : '1', right, true);

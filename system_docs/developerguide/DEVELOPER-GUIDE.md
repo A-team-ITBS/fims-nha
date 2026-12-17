@@ -275,6 +275,9 @@ the opt-in `.nha-legacy` form kit → token wiring.
   | `#x-root .x-hint { font-size: var(--fs-xs); color: var(--afims-text-muted); text-transform: uppercase; letter-spacing: var(--ls-wide); }` | `<span class="u-text-xs u-text-muted u-uppercase u-tracking-wide">` |
   | `#x-root .x-bar { display: flex; align-items: center; gap: 8px; margin-top: 12px; }` | `<div class="u-flex u-items-center u-gap-8 u-mt-12">` |
   | `#x-root .x-box { padding: 10px 14px; }` | `<div class="u-px-14 u-py-10">` |
+  | `#x-root .x-card { border: 1px solid var(--afims-border); border-radius: 8px; }` | `<div class="u-border u-rounded-8">` |
+  | `#x-root .x-row { border-bottom: 1px dashed var(--afims-border); }` | `<li class="u-border-b u-border-dashed">` |
+  | `#x-root .x-toast-wrap { pointer-events: none; }` | `<div class="u-pointer-events-none">` |
 
   The **variables** (`--fs-*`, `--fw-*`, `--lh-*`, `--ls-*`, `--font-*`, colour tokens) are only for the rules that
   can't be a class on the element:
@@ -283,7 +286,10 @@ the opt-in `.nha-legacy` form kit → token wiring.
   - markup the page doesn't write: a shared include, PHPMaker output, a third-party widget;
   - a **table cell's font size**: `_shared/js/custom.js` sizes every `td` / `th` from the user's text-size setting,
     so don't put `u-text-*` on a `<td>` / `<th>`. Put it on a `<span>` inside the cell instead;
-  - a property with no utility (a border, background, radius, shadow, an exact width or column template, position).
+  - a property with no utility (a background, shadow, an exact width or column template, position; a border colour
+    that isn't one of the `u-border-*` colours). Since 2026-12-17 a 1px / 2px border, its style, the usual border
+    colours, the corner radius and `pointer-events` are utilities too (`u-border-*`, `u-rounded-*`,
+    `u-pointer-events-*`, table below).
     Such a page rule keeps only those properties; the font size, spacing and layout of the same element still go as
     `u-` classes in the markup.
 - **REQUIRED: the font family comes from `nha-fims.css` only — a page never sets its own.** The three fonts are
@@ -443,6 +449,9 @@ write) writes the variable, `font-size: var(--fs-sm)` — and never `12px`.
 | Padding (px) | `u-p-*` `u-pt-*` `u-pr-*` `u-pb-*` `u-pl-*` `u-px-*` `u-py-*`, same sizes — e.g. `u-px-12 u-py-6` |
 | Gap (px) | `u-gap-0` `u-gap-2` `u-gap-4` `u-gap-6` `u-gap-8` `u-gap-10` `u-gap-12` `u-gap-14` `u-gap-16` `u-gap-20` `u-gap-24`; columns only `u-gap-x-4/8/12/16/20`, rows only `u-gap-y-4/8/12/16/20` |
 | Grid | with `u-grid`: `u-grid-cols-1` … `u-grid-cols-6` (equal columns; 2–6 stack into one column under 640px), `u-grid-fit-160` / `-200` / `-240` / `-300` (as many columns of at least that width as fit — wraps by itself), `u-col-span-2` `u-col-span-3` `u-col-span-full` |
+| Border (2026-12-17) | 1px solid in the border colour (`--afims-border`, dark-aware): `u-border` (all sides) `u-border-t` `u-border-r` `u-border-b` `u-border-l`; `u-border-2` (2px on the sides that have a line); remove: `u-border-0` `u-border-t-0` `u-border-r-0` `u-border-b-0` `u-border-l-0`; style: `u-border-solid` `u-border-dashed` `u-border-dotted`; colour (only of a line that is there): `u-border-strong` `u-border-primary` `u-border-success` `u-border-warning` `u-border-danger` `u-border-transparent` — e.g. `u-border-b u-border-dashed`, `u-border-l u-border-2 u-border-primary` |
+| Border radius (px, 2026-12-17) | `u-rounded-0` `u-rounded-4` `u-rounded-6` `u-rounded-8` `u-rounded-10` `u-rounded-12` `u-rounded-full` (pill / circle); two corners of one side: `u-rounded-t-0` `u-rounded-r-0` `u-rounded-b-0` `u-rounded-l-0`, `u-rounded-t-8` `u-rounded-b-8` `u-rounded-t-12` `u-rounded-b-12` — e.g. `u-rounded-12 u-rounded-b-0` (a panel joined to the one below) |
+| Pointer events (2026-12-17) | `u-pointer-events-none` (clicks pass through: an overlay, a toast container, a decoration) `u-pointer-events-auto` (turn them back on for a child, e.g. the toast inside the container). Not for disabling a button: use the `disabled` attribute, which also stops the keyboard |
 
 Example: `<td class="u-font-mono u-text-right u-tabular-nums">1,250,000.00</td>`,
 `<span class="u-text-xs u-uppercase u-tracking-wide u-text-muted">Status</span>`,
@@ -1546,7 +1555,9 @@ The items the Property Inventory System (PIS) **dropped** — status of the item
   - **Layout and spacing:** the Manual JEV bar, the report head, the JEV bars and the window footers are `u-flex` with `u-items-*` / `u-justify-*` / `u-gap-*`; the margins and paddings are `u-m*` / `u-p*`.
   - **Show / hide:** the tabs, the header buttons, the error note, the Transfer window's groups and the print-preview frame use the `hidden` attribute (`#adp-root [hidden]{display:none !important}`), not `style.display`.
   - **Toast:** `adp_toast` builds `adp-toast-wrap` / `adp-toast adp-toast-<type>` (classes, not `cssText`).
-  - **Cards:** the status cards and the Disposed Assets category cards are `nha-sc-plain`: a plain 1px border with no coloured left stripe. The category colour now only tints the picked card. To bring the stripe back, remove `nha-sc-plain` in `adp_kpis()` / `adp_dCatsDraw()`, and for the category cards set `border-left-color` from `ADP_CAT_COLORS` again.
+  - **Cards:** the Disposed Assets category cards are `nha-sc-plain`: a plain 1px border with no coloured left stripe. The category colour now only tints the picked card. To bring the stripe back, remove `nha-sc-plain` in `adp_dCatsDraw()` and set `border-left-color` from `ADP_CAT_COLORS` again. (The status cards of the old Pending Entries tab were removed with the Add window, 2026-12-16.)
+  - **Borders, corners, pointer-events (2026-12-17):** the `u-border*` / `u-rounded-*` / `u-pointer-events-*` utilities on the elements: the Transfer box `u-border u-rounded-10`, the report iframe `u-border u-rounded-8`, the pro-forma table `u-border u-rounded-12` with its rows `u-border-b` (total row `u-border-b-0 u-rounded-b-12`), the notes and the toast `u-rounded-8`, the toast container `u-pointer-events-none` and each toast `u-pointer-events-auto`, the full-screen window `u-rounded-0`, the preview iframe and the row × `u-border-0`; the Add window's overlay `u-items-start u-pt-24`. Left in the `<style>`: borders in a colour with no class (`.adp-ok`'s green, the toast's 4px coloured edge), the inputs' border (`.adp-in`: its `:focus` colour must win over a utility), the tfoot's top line (a table cell) and the old category row (`tr.adp-cat`).
+  - **After the merge of 2026-12-16 (48e97e66)** the restyle was partly undone: the Add / Preview header buttons, the tab sections and the Responsibility Center picker were toggled with `style.display` again while the markup still had `hidden`, which left **Disposed Assets and Disposal Entries blank, the Create JEV / Preview / Disposed Assets Preview buttons and the Responsibility Center picker never shown**; and some rows used class names whose rules were gone (`adp-bar`, `adp-code`, `adp-desc`, `adp-sub`, `amt`). Fixed 2026-12-17: `adp_tab()` and `adp_trFill()` set `hidden` again, the Add button is `nha-btn-hdr nha-btn-hdr-green` with `hidden`, and those rows use the `u-*` classes above. When a merge touches this page, keep `hidden` (not `style.display`) for anything that has a `hidden` attribute.
 
 **Pitfalls.** The CLI `php` has no `pdo_pgsql` and no CA bundle: test with `php -d extension=pgsql -d extension=pdo_pgsql -d curl.cainfo=<cacert.pem>` and PDO stand-ins for the `App\Execute` / `ExecuteRows` helpers. Shell here and in `node -e` strips backslashes — write patch scripts with the Write tool. The guide file and some pages are CRLF: normalise before matching.
 ---

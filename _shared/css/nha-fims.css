@@ -427,6 +427,56 @@ body { font-family: var(--font-body); }
 .u-py-24 { padding-top: 24px !important; padding-bottom: 24px !important; }
 .u-py-32 { padding-top: 32px !important; padding-bottom: 32px !important; }
 
+/* border — 1px solid in the border colour (dark-aware). u-border all sides, -t top, -r right, -b bottom, -l left;
+   u-border-2 a 2px line on every side that has one; u-border-0 / u-border-t-0 … remove it.
+   A colour class changes only the colour of the line that is there: <div class="u-border-l u-border-primary">. */
+.u-border   { border: 1px solid var(--afims-border, #E4ECF2) !important; }
+.u-border-t { border-top: 1px solid var(--afims-border, #E4ECF2) !important; }
+.u-border-r { border-right: 1px solid var(--afims-border, #E4ECF2) !important; }
+.u-border-b { border-bottom: 1px solid var(--afims-border, #E4ECF2) !important; }
+.u-border-l { border-left: 1px solid var(--afims-border, #E4ECF2) !important; }
+.u-border-2 { border-width: 2px !important; }
+.u-border-0   { border: 0 !important; }
+.u-border-t-0 { border-top: 0 !important; }
+.u-border-r-0 { border-right: 0 !important; }
+.u-border-b-0 { border-bottom: 0 !important; }
+.u-border-l-0 { border-left: 0 !important; }
+/* border style */
+.u-border-solid  { border-style: solid !important; }
+.u-border-dashed { border-style: dashed !important; }
+.u-border-dotted { border-style: dotted !important; }
+/* border colour (after the widths so it wins) */
+.u-border-strong      { border-color: var(--afims-border-strong, #A9AAB8) !important; }
+.u-border-primary     { border-color: var(--afims-primary, #0035A9) !important; }
+.u-border-success     { border-color: var(--afims-success, #11A752) !important; }
+.u-border-warning     { border-color: var(--afims-warning, #FCD20F) !important; }
+.u-border-danger      { border-color: var(--afims-danger, #DC3545) !important; }
+.u-border-transparent { border-color: transparent !important; }
+
+/* border radius — the number is the size in px; -full a pill / circle. -t / -r / -b / -l round (or square, -0) only
+   the two corners of that side: u-rounded-t-12 u-rounded-b-0 is a panel that sits on top of another. */
+.u-rounded-0    { border-radius: 0 !important; }
+.u-rounded-4    { border-radius: 4px !important; }
+.u-rounded-6    { border-radius: 6px !important; }
+.u-rounded-8    { border-radius: 8px !important; }
+.u-rounded-10   { border-radius: 10px !important; }
+.u-rounded-12   { border-radius: 12px !important; }
+.u-rounded-full { border-radius: 9999px !important; }
+.u-rounded-t-0  { border-top-left-radius: 0 !important; border-top-right-radius: 0 !important; }
+.u-rounded-r-0  { border-top-right-radius: 0 !important; border-bottom-right-radius: 0 !important; }
+.u-rounded-b-0  { border-bottom-left-radius: 0 !important; border-bottom-right-radius: 0 !important; }
+.u-rounded-l-0  { border-top-left-radius: 0 !important; border-bottom-left-radius: 0 !important; }
+.u-rounded-t-8  { border-top-left-radius: 8px !important; border-top-right-radius: 8px !important; }
+.u-rounded-b-8  { border-bottom-left-radius: 8px !important; border-bottom-right-radius: 8px !important; }
+.u-rounded-t-12 { border-top-left-radius: 12px !important; border-top-right-radius: 12px !important; }
+.u-rounded-b-12 { border-bottom-left-radius: 12px !important; border-bottom-right-radius: 12px !important; }
+
+/* pointer events — u-pointer-events-none lets clicks pass through (an overlay, a toast container, a decoration);
+   u-pointer-events-auto turns them back on for a child (the toast itself). Not a way to disable a button: use the
+   disabled attribute, which also blocks the keyboard. */
+.u-pointer-events-none { pointer-events: none !important; }
+.u-pointer-events-auto { pointer-events: auto !important; }
+
 /* ── 5. Modal size utilities (u-modal-*) ─────────────────────────────────────
    Put the class on the modal's box — .nha-modal, .fims-modal-dialog, .modal-dialog or a hand-built card such as
    #vnd-card. Responsive widths:
