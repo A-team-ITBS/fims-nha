@@ -36,7 +36,9 @@
     /* type scale — the RECOMMENDED sizes for every page (see the developer guide for where each one goes) */
     --fs-2xs:  10px;   /* badges, tiny tags */
     --fs-xs:   11px;   /* table headers, filter labels, KPI labels, hints */
+    --fs-xs-plus: 11.5px;   /* the in-between size many pages already use (u-text-xs-plus) */
     --fs-sm:   12px;   /* dense tables, secondary text, small buttons */
+    --fs-sm-plus: 12.5px;   /* the in-between size many pages already use (u-text-sm-plus) */
     --fs-base: 13px;   /* PAGE DEFAULT: body, table cells, inputs, buttons */
     --fs-md:   14px;   /* form controls inside modals, emphasised body text */
     --fs-lg:   16px;   /* card / section titles */
@@ -62,6 +64,17 @@
     --ls-normal: 0;
     --ls-wide:   0.04em;
     --ls-wider:  0.08em;
+
+    /* stacking layers (2026-12-17) — u-z-dropdown / u-z-modal / u-z-toast */
+    --z-dropdown: 1000;
+    --z-modal:    9100;
+    --z-toast:    99999;
+
+    /* shadows (2026-12-17) — u-shadow-* */
+    --shadow-sm:    0 1px 3px rgba(15, 32, 69, .08);
+    --shadow-md:    0 8px 24px rgba(0, 0, 0, .12);
+    --shadow-lg:    0 24px 64px rgba(0, 0, 0, .22);
+    --shadow-modal: 0 32px 80px rgba(0, 0, 0, .28);
 
     /* page container (section 9): space around every page's content */
     --page-gutter:    20px;
@@ -105,6 +118,9 @@ body { font-family: var(--font-body); }
 .u-text-xl   { font-size: var(--fs-xl) !important; }
 .u-text-2xl  { font-size: var(--fs-2xl) !important; }
 .u-text-3xl  { font-size: var(--fs-3xl) !important; }
+/* the in-between sizes (2026-12-17): 11.5px and 12.5px, used by many pages before the scale existed */
+.u-text-xs-plus { font-size: var(--fs-xs-plus) !important; }
+.u-text-sm-plus { font-size: var(--fs-sm-plus) !important; }
 
 /* font weight */
 .u-font-normal   { font-weight: var(--fw-normal) !important; }
@@ -176,6 +192,14 @@ body { font-family: var(--font-body); }
 .u-text-danger  { color: var(--afims-danger-text, #8F2230) !important; }
 .u-text-warning { color: var(--afims-warning-text, #7E6908) !important; }
 .u-text-white   { color: #FFFFFF !important; }
+/* 2026-12-17: u-text-disabled the light grey of a placeholder / empty note; u-text-red / -green / -blue the vivid theme colours (an
+   amount below zero, a gain, a link-like value) — u-text-danger / -success / -primary are the softer reading shades; u-text-inherit
+   takes the parent's colour (a link or button inside coloured text) */
+.u-text-disabled { color: var(--afims-text-disabled, #A9AAB8) !important; }
+.u-text-red      { color: var(--afims-danger, #DC3545) !important; }
+.u-text-green    { color: var(--afims-success, #11A752) !important; }
+.u-text-blue     { color: var(--afims-primary, #0035A9) !important; }
+.u-text-inherit  { color: inherit !important; }
 
 /* word break / white space (u-break-words, u-nowrap and u-truncate are above) */
 .u-break-normal     { word-break: normal !important; overflow-wrap: normal !important; }
@@ -246,6 +270,11 @@ body { font-family: var(--font-body); }
 .u-gap-16 { gap: 16px !important; }
 .u-gap-20 { gap: 20px !important; }
 .u-gap-24 { gap: 24px !important; }
+/* the steps in between (2026-12-17) */
+.u-gap-3  { gap: 3px !important; }
+.u-gap-5  { gap: 5px !important; }
+.u-gap-9  { gap: 9px !important; }
+.u-gap-18 { gap: 18px !important; }
 .u-gap-x-4  { column-gap: 4px !important; }   .u-gap-y-4  { row-gap: 4px !important; }
 .u-gap-x-8  { column-gap: 8px !important; }   .u-gap-y-8  { row-gap: 8px !important; }
 .u-gap-x-12 { column-gap: 12px !important; }  .u-gap-y-12 { row-gap: 12px !important; }
@@ -264,6 +293,9 @@ body { font-family: var(--font-body); }
 .u-grid-fit-200 { grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)) !important; }
 .u-grid-fit-240 { grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)) !important; }
 .u-grid-fit-300 { grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)) !important; }
+/* 2026-12-17: a column that takes the room + one as wide as its content (a field and its button), and the other way round (a label and its value) */
+.u-grid-cols-1fr-auto { grid-template-columns: minmax(0, 1fr) auto !important; }
+.u-grid-cols-auto-1fr { grid-template-columns: auto minmax(0, 1fr) !important; }
 .u-col-span-2    { grid-column: span 2 / span 2 !important; }
 .u-col-span-3    { grid-column: span 3 / span 3 !important; }
 .u-col-span-full { grid-column: 1 / -1 !important; }
@@ -275,91 +307,134 @@ body { font-family: var(--font-body); }
 
 /* margin / padding — the number is the size in px (same scale as u-gap-*).
    u-m-* / u-p-* all sides, -t top, -r right, -b bottom, -l left, -x left + right, -y top + bottom.
+   Steps: 0 2 3 4 5 6 8 9 10 12 14 16 18 20 24 28 32 40 (3 / 5 / 9 / 18 / 28 / 40 added 2026-12-17).
    e.g. u-mt-8, u-mb-0, u-px-12, u-py-6. u-m*-auto pushes an element (u-ml-auto: to the right of a flex row). */
 .u-m-0 { margin: 0 !important; }
 .u-m-2 { margin: 2px !important; }
+.u-m-3 { margin: 3px !important; }
 .u-m-4 { margin: 4px !important; }
+.u-m-5 { margin: 5px !important; }
 .u-m-6 { margin: 6px !important; }
 .u-m-8 { margin: 8px !important; }
+.u-m-9 { margin: 9px !important; }
 .u-m-10 { margin: 10px !important; }
 .u-m-12 { margin: 12px !important; }
 .u-m-14 { margin: 14px !important; }
 .u-m-16 { margin: 16px !important; }
+.u-m-18 { margin: 18px !important; }
 .u-m-20 { margin: 20px !important; }
 .u-m-24 { margin: 24px !important; }
+.u-m-28 { margin: 28px !important; }
 .u-m-32 { margin: 32px !important; }
+.u-m-40 { margin: 40px !important; }
 .u-mt-0 { margin-top: 0 !important; }
 .u-mt-2 { margin-top: 2px !important; }
+.u-mt-3 { margin-top: 3px !important; }
 .u-mt-4 { margin-top: 4px !important; }
+.u-mt-5 { margin-top: 5px !important; }
 .u-mt-6 { margin-top: 6px !important; }
 .u-mt-8 { margin-top: 8px !important; }
+.u-mt-9 { margin-top: 9px !important; }
 .u-mt-10 { margin-top: 10px !important; }
 .u-mt-12 { margin-top: 12px !important; }
 .u-mt-14 { margin-top: 14px !important; }
 .u-mt-16 { margin-top: 16px !important; }
+.u-mt-18 { margin-top: 18px !important; }
 .u-mt-20 { margin-top: 20px !important; }
 .u-mt-24 { margin-top: 24px !important; }
+.u-mt-28 { margin-top: 28px !important; }
 .u-mt-32 { margin-top: 32px !important; }
+.u-mt-40 { margin-top: 40px !important; }
 .u-mr-0 { margin-right: 0 !important; }
 .u-mr-2 { margin-right: 2px !important; }
+.u-mr-3 { margin-right: 3px !important; }
 .u-mr-4 { margin-right: 4px !important; }
+.u-mr-5 { margin-right: 5px !important; }
 .u-mr-6 { margin-right: 6px !important; }
 .u-mr-8 { margin-right: 8px !important; }
+.u-mr-9 { margin-right: 9px !important; }
 .u-mr-10 { margin-right: 10px !important; }
 .u-mr-12 { margin-right: 12px !important; }
 .u-mr-14 { margin-right: 14px !important; }
 .u-mr-16 { margin-right: 16px !important; }
+.u-mr-18 { margin-right: 18px !important; }
 .u-mr-20 { margin-right: 20px !important; }
 .u-mr-24 { margin-right: 24px !important; }
+.u-mr-28 { margin-right: 28px !important; }
 .u-mr-32 { margin-right: 32px !important; }
+.u-mr-40 { margin-right: 40px !important; }
 .u-mb-0 { margin-bottom: 0 !important; }
 .u-mb-2 { margin-bottom: 2px !important; }
+.u-mb-3 { margin-bottom: 3px !important; }
 .u-mb-4 { margin-bottom: 4px !important; }
+.u-mb-5 { margin-bottom: 5px !important; }
 .u-mb-6 { margin-bottom: 6px !important; }
 .u-mb-8 { margin-bottom: 8px !important; }
+.u-mb-9 { margin-bottom: 9px !important; }
 .u-mb-10 { margin-bottom: 10px !important; }
 .u-mb-12 { margin-bottom: 12px !important; }
 .u-mb-14 { margin-bottom: 14px !important; }
 .u-mb-16 { margin-bottom: 16px !important; }
+.u-mb-18 { margin-bottom: 18px !important; }
 .u-mb-20 { margin-bottom: 20px !important; }
 .u-mb-24 { margin-bottom: 24px !important; }
+.u-mb-28 { margin-bottom: 28px !important; }
 .u-mb-32 { margin-bottom: 32px !important; }
+.u-mb-40 { margin-bottom: 40px !important; }
 .u-ml-0 { margin-left: 0 !important; }
 .u-ml-2 { margin-left: 2px !important; }
+.u-ml-3 { margin-left: 3px !important; }
 .u-ml-4 { margin-left: 4px !important; }
+.u-ml-5 { margin-left: 5px !important; }
 .u-ml-6 { margin-left: 6px !important; }
 .u-ml-8 { margin-left: 8px !important; }
+.u-ml-9 { margin-left: 9px !important; }
 .u-ml-10 { margin-left: 10px !important; }
 .u-ml-12 { margin-left: 12px !important; }
 .u-ml-14 { margin-left: 14px !important; }
 .u-ml-16 { margin-left: 16px !important; }
+.u-ml-18 { margin-left: 18px !important; }
 .u-ml-20 { margin-left: 20px !important; }
 .u-ml-24 { margin-left: 24px !important; }
+.u-ml-28 { margin-left: 28px !important; }
 .u-ml-32 { margin-left: 32px !important; }
+.u-ml-40 { margin-left: 40px !important; }
 .u-mx-0 { margin-left: 0 !important; margin-right: 0 !important; }
 .u-mx-2 { margin-left: 2px !important; margin-right: 2px !important; }
+.u-mx-3 { margin-left: 3px !important; margin-right: 3px !important; }
 .u-mx-4 { margin-left: 4px !important; margin-right: 4px !important; }
+.u-mx-5 { margin-left: 5px !important; margin-right: 5px !important; }
 .u-mx-6 { margin-left: 6px !important; margin-right: 6px !important; }
 .u-mx-8 { margin-left: 8px !important; margin-right: 8px !important; }
+.u-mx-9 { margin-left: 9px !important; margin-right: 9px !important; }
 .u-mx-10 { margin-left: 10px !important; margin-right: 10px !important; }
 .u-mx-12 { margin-left: 12px !important; margin-right: 12px !important; }
 .u-mx-14 { margin-left: 14px !important; margin-right: 14px !important; }
 .u-mx-16 { margin-left: 16px !important; margin-right: 16px !important; }
+.u-mx-18 { margin-left: 18px !important; margin-right: 18px !important; }
 .u-mx-20 { margin-left: 20px !important; margin-right: 20px !important; }
 .u-mx-24 { margin-left: 24px !important; margin-right: 24px !important; }
+.u-mx-28 { margin-left: 28px !important; margin-right: 28px !important; }
 .u-mx-32 { margin-left: 32px !important; margin-right: 32px !important; }
+.u-mx-40 { margin-left: 40px !important; margin-right: 40px !important; }
 .u-my-0 { margin-top: 0 !important; margin-bottom: 0 !important; }
 .u-my-2 { margin-top: 2px !important; margin-bottom: 2px !important; }
+.u-my-3 { margin-top: 3px !important; margin-bottom: 3px !important; }
 .u-my-4 { margin-top: 4px !important; margin-bottom: 4px !important; }
+.u-my-5 { margin-top: 5px !important; margin-bottom: 5px !important; }
 .u-my-6 { margin-top: 6px !important; margin-bottom: 6px !important; }
 .u-my-8 { margin-top: 8px !important; margin-bottom: 8px !important; }
+.u-my-9 { margin-top: 9px !important; margin-bottom: 9px !important; }
 .u-my-10 { margin-top: 10px !important; margin-bottom: 10px !important; }
 .u-my-12 { margin-top: 12px !important; margin-bottom: 12px !important; }
 .u-my-14 { margin-top: 14px !important; margin-bottom: 14px !important; }
 .u-my-16 { margin-top: 16px !important; margin-bottom: 16px !important; }
+.u-my-18 { margin-top: 18px !important; margin-bottom: 18px !important; }
 .u-my-20 { margin-top: 20px !important; margin-bottom: 20px !important; }
 .u-my-24 { margin-top: 24px !important; margin-bottom: 24px !important; }
+.u-my-28 { margin-top: 28px !important; margin-bottom: 28px !important; }
 .u-my-32 { margin-top: 32px !important; margin-bottom: 32px !important; }
+.u-my-40 { margin-top: 40px !important; margin-bottom: 40px !important; }
 .u-m-auto  { margin: auto !important; }
 .u-mx-auto { margin-left: auto !important; margin-right: auto !important; }
 .u-ml-auto { margin-left: auto !important; }
@@ -367,88 +442,130 @@ body { font-family: var(--font-body); }
 .u-mt-auto { margin-top: auto !important; }
 .u-p-0 { padding: 0 !important; }
 .u-p-2 { padding: 2px !important; }
+.u-p-3 { padding: 3px !important; }
 .u-p-4 { padding: 4px !important; }
+.u-p-5 { padding: 5px !important; }
 .u-p-6 { padding: 6px !important; }
 .u-p-8 { padding: 8px !important; }
+.u-p-9 { padding: 9px !important; }
 .u-p-10 { padding: 10px !important; }
 .u-p-12 { padding: 12px !important; }
 .u-p-14 { padding: 14px !important; }
 .u-p-16 { padding: 16px !important; }
+.u-p-18 { padding: 18px !important; }
 .u-p-20 { padding: 20px !important; }
 .u-p-24 { padding: 24px !important; }
+.u-p-28 { padding: 28px !important; }
 .u-p-32 { padding: 32px !important; }
+.u-p-40 { padding: 40px !important; }
 .u-pt-0 { padding-top: 0 !important; }
 .u-pt-2 { padding-top: 2px !important; }
+.u-pt-3 { padding-top: 3px !important; }
 .u-pt-4 { padding-top: 4px !important; }
+.u-pt-5 { padding-top: 5px !important; }
 .u-pt-6 { padding-top: 6px !important; }
 .u-pt-8 { padding-top: 8px !important; }
+.u-pt-9 { padding-top: 9px !important; }
 .u-pt-10 { padding-top: 10px !important; }
 .u-pt-12 { padding-top: 12px !important; }
 .u-pt-14 { padding-top: 14px !important; }
 .u-pt-16 { padding-top: 16px !important; }
+.u-pt-18 { padding-top: 18px !important; }
 .u-pt-20 { padding-top: 20px !important; }
 .u-pt-24 { padding-top: 24px !important; }
+.u-pt-28 { padding-top: 28px !important; }
 .u-pt-32 { padding-top: 32px !important; }
+.u-pt-40 { padding-top: 40px !important; }
 .u-pr-0 { padding-right: 0 !important; }
 .u-pr-2 { padding-right: 2px !important; }
+.u-pr-3 { padding-right: 3px !important; }
 .u-pr-4 { padding-right: 4px !important; }
+.u-pr-5 { padding-right: 5px !important; }
 .u-pr-6 { padding-right: 6px !important; }
 .u-pr-8 { padding-right: 8px !important; }
+.u-pr-9 { padding-right: 9px !important; }
 .u-pr-10 { padding-right: 10px !important; }
 .u-pr-12 { padding-right: 12px !important; }
 .u-pr-14 { padding-right: 14px !important; }
 .u-pr-16 { padding-right: 16px !important; }
+.u-pr-18 { padding-right: 18px !important; }
 .u-pr-20 { padding-right: 20px !important; }
 .u-pr-24 { padding-right: 24px !important; }
+.u-pr-28 { padding-right: 28px !important; }
 .u-pr-32 { padding-right: 32px !important; }
+.u-pr-40 { padding-right: 40px !important; }
 .u-pb-0 { padding-bottom: 0 !important; }
 .u-pb-2 { padding-bottom: 2px !important; }
+.u-pb-3 { padding-bottom: 3px !important; }
 .u-pb-4 { padding-bottom: 4px !important; }
+.u-pb-5 { padding-bottom: 5px !important; }
 .u-pb-6 { padding-bottom: 6px !important; }
 .u-pb-8 { padding-bottom: 8px !important; }
+.u-pb-9 { padding-bottom: 9px !important; }
 .u-pb-10 { padding-bottom: 10px !important; }
 .u-pb-12 { padding-bottom: 12px !important; }
 .u-pb-14 { padding-bottom: 14px !important; }
 .u-pb-16 { padding-bottom: 16px !important; }
+.u-pb-18 { padding-bottom: 18px !important; }
 .u-pb-20 { padding-bottom: 20px !important; }
 .u-pb-24 { padding-bottom: 24px !important; }
+.u-pb-28 { padding-bottom: 28px !important; }
 .u-pb-32 { padding-bottom: 32px !important; }
+.u-pb-40 { padding-bottom: 40px !important; }
 .u-pl-0 { padding-left: 0 !important; }
 .u-pl-2 { padding-left: 2px !important; }
+.u-pl-3 { padding-left: 3px !important; }
 .u-pl-4 { padding-left: 4px !important; }
+.u-pl-5 { padding-left: 5px !important; }
 .u-pl-6 { padding-left: 6px !important; }
 .u-pl-8 { padding-left: 8px !important; }
+.u-pl-9 { padding-left: 9px !important; }
 .u-pl-10 { padding-left: 10px !important; }
 .u-pl-12 { padding-left: 12px !important; }
 .u-pl-14 { padding-left: 14px !important; }
 .u-pl-16 { padding-left: 16px !important; }
+.u-pl-18 { padding-left: 18px !important; }
 .u-pl-20 { padding-left: 20px !important; }
 .u-pl-24 { padding-left: 24px !important; }
+.u-pl-28 { padding-left: 28px !important; }
 .u-pl-32 { padding-left: 32px !important; }
+.u-pl-40 { padding-left: 40px !important; }
 .u-px-0 { padding-left: 0 !important; padding-right: 0 !important; }
 .u-px-2 { padding-left: 2px !important; padding-right: 2px !important; }
+.u-px-3 { padding-left: 3px !important; padding-right: 3px !important; }
 .u-px-4 { padding-left: 4px !important; padding-right: 4px !important; }
+.u-px-5 { padding-left: 5px !important; padding-right: 5px !important; }
 .u-px-6 { padding-left: 6px !important; padding-right: 6px !important; }
 .u-px-8 { padding-left: 8px !important; padding-right: 8px !important; }
+.u-px-9 { padding-left: 9px !important; padding-right: 9px !important; }
 .u-px-10 { padding-left: 10px !important; padding-right: 10px !important; }
 .u-px-12 { padding-left: 12px !important; padding-right: 12px !important; }
 .u-px-14 { padding-left: 14px !important; padding-right: 14px !important; }
 .u-px-16 { padding-left: 16px !important; padding-right: 16px !important; }
+.u-px-18 { padding-left: 18px !important; padding-right: 18px !important; }
 .u-px-20 { padding-left: 20px !important; padding-right: 20px !important; }
 .u-px-24 { padding-left: 24px !important; padding-right: 24px !important; }
+.u-px-28 { padding-left: 28px !important; padding-right: 28px !important; }
 .u-px-32 { padding-left: 32px !important; padding-right: 32px !important; }
+.u-px-40 { padding-left: 40px !important; padding-right: 40px !important; }
 .u-py-0 { padding-top: 0 !important; padding-bottom: 0 !important; }
 .u-py-2 { padding-top: 2px !important; padding-bottom: 2px !important; }
+.u-py-3 { padding-top: 3px !important; padding-bottom: 3px !important; }
 .u-py-4 { padding-top: 4px !important; padding-bottom: 4px !important; }
+.u-py-5 { padding-top: 5px !important; padding-bottom: 5px !important; }
 .u-py-6 { padding-top: 6px !important; padding-bottom: 6px !important; }
 .u-py-8 { padding-top: 8px !important; padding-bottom: 8px !important; }
+.u-py-9 { padding-top: 9px !important; padding-bottom: 9px !important; }
 .u-py-10 { padding-top: 10px !important; padding-bottom: 10px !important; }
 .u-py-12 { padding-top: 12px !important; padding-bottom: 12px !important; }
 .u-py-14 { padding-top: 14px !important; padding-bottom: 14px !important; }
 .u-py-16 { padding-top: 16px !important; padding-bottom: 16px !important; }
+.u-py-18 { padding-top: 18px !important; padding-bottom: 18px !important; }
 .u-py-20 { padding-top: 20px !important; padding-bottom: 20px !important; }
 .u-py-24 { padding-top: 24px !important; padding-bottom: 24px !important; }
+.u-py-28 { padding-top: 28px !important; padding-bottom: 28px !important; }
 .u-py-32 { padding-top: 32px !important; padding-bottom: 32px !important; }
+.u-py-40 { padding-top: 40px !important; padding-bottom: 40px !important; }
 
 /* border — 1px solid in the border colour (dark-aware). u-border all sides, -t top, -r right, -b bottom, -l left;
    u-border-2 a 2px line on every side that has one; u-border-0 / u-border-t-0 … remove it.
@@ -459,6 +576,7 @@ body { font-family: var(--font-body); }
 .u-border-b { border-bottom: 1px solid var(--afims-border, #E4ECF2) !important; }
 .u-border-l { border-left: 1px solid var(--afims-border, #E4ECF2) !important; }
 .u-border-2 { border-width: 2px !important; }
+.u-border-t-2 { border-top: 2px solid var(--afims-border, #E4ECF2) !important; }   /* 2026-12-17: a 2px line on top only */
 .u-border-0   { border: 0 !important; }
 .u-border-t-0 { border-top: 0 !important; }
 .u-border-r-0 { border-right: 0 !important; }
@@ -475,15 +593,19 @@ body { font-family: var(--font-body); }
 .u-border-warning     { border-color: var(--afims-warning, #FCD20F) !important; }
 .u-border-danger      { border-color: var(--afims-danger, #DC3545) !important; }
 .u-border-transparent { border-color: transparent !important; }
+.u-border-default     { border-color: var(--afims-border, #E4ECF2) !important; }       /* 2026-12-17 */
+.u-border-heading     { border-color: var(--afims-heading-fill, #000E3E) !important; }  /* 2026-12-17: the navy of the table headers */
 
 /* border radius — the number is the size in px; -full a pill / circle. -t / -r / -b / -l round (or square, -0) only
    the two corners of that side: u-rounded-t-12 u-rounded-b-0 is a panel that sits on top of another. */
 .u-rounded-0    { border-radius: 0 !important; }
+.u-rounded-2    { border-radius: 2px !important; }
 .u-rounded-4    { border-radius: 4px !important; }
 .u-rounded-6    { border-radius: 6px !important; }
 .u-rounded-8    { border-radius: 8px !important; }
 .u-rounded-10   { border-radius: 10px !important; }
 .u-rounded-12   { border-radius: 12px !important; }
+.u-rounded-16   { border-radius: 16px !important; }
 .u-rounded-full { border-radius: 9999px !important; }
 .u-rounded-t-0  { border-top-left-radius: 0 !important; border-top-right-radius: 0 !important; }
 .u-rounded-r-0  { border-top-right-radius: 0 !important; border-bottom-right-radius: 0 !important; }
@@ -538,6 +660,495 @@ body { font-family: var(--font-body); }
 .u-opacity-85  { opacity: .85 !important; }
 .u-opacity-90  { opacity: .9 !important; }
 .u-opacity-100 { opacity: 1 !important; }
+
+/* ── 2026-12-17: background, position, overflow, size, z-index, shadow, transition, text decoration, tables, misc ── */
+
+/* background — theme tokens, so they switch in dark mode by themselves. u-bg-heading is the navy of the table headers and banners;
+   u-bg-none also removes a background image (a reset <button>). */
+.u-bg-surface      { background-color: var(--afims-surface, #FFFFFF) !important; }
+.u-bg-subtle       { background-color: var(--afims-surface-subtle, #F4F7FA) !important; }
+.u-bg-heading      { background-color: var(--afims-heading-fill, #000E3E) !important; }
+.u-bg-primary-soft { background-color: var(--afims-primary-soft, #E6EBF6) !important; }
+.u-bg-success-soft { background-color: var(--afims-success-soft, #DBF2E5) !important; }
+.u-bg-warning-soft { background-color: var(--afims-warning-soft, #FFF8D6) !important; }
+.u-bg-danger-soft  { background-color: var(--afims-danger-soft, #FAE1E3) !important; }
+.u-bg-white        { background-color: #FFFFFF !important; }   /* white in dark mode too (printed paper, a logo box) */
+.u-bg-transparent  { background-color: transparent !important; }
+.u-bg-none         { background: none !important; }
+
+/* position — u-inset-0 fills the positioned parent; u-top-full puts a drop-down right under its field; u-center-y centres a
+   u-absolute item vertically (an icon inside an input), u-center both ways */
+.u-static   { position: static !important; }
+.u-relative { position: relative !important; }
+.u-absolute { position: absolute !important; }
+.u-fixed    { position: fixed !important; }
+.u-sticky   { position: sticky !important; }
+.u-inset-0  { inset: 0 !important; }
+.u-top-0    { top: 0 !important; }
+.u-right-0  { right: 0 !important; }
+.u-bottom-0 { bottom: 0 !important; }
+.u-left-0   { left: 0 !important; }
+.u-top-full { top: 100% !important; }
+.u-center-y { top: 50% !important; transform: translateY(-50%) !important; }
+.u-center   { top: 50% !important; left: 50% !important; transform: translate(-50%, -50%) !important; }
+
+/* overflow */
+.u-overflow-auto     { overflow: auto !important; }
+.u-overflow-hidden   { overflow: hidden !important; }
+.u-overflow-visible  { overflow: visible !important; }
+.u-overflow-x-auto   { overflow-x: auto !important; }
+.u-overflow-y-auto   { overflow-y: auto !important; }
+.u-overflow-x-hidden { overflow-x: hidden !important; }
+
+/* size — u-size-N sets the width and the height to N px (an icon, a round button, a dot) */
+.u-w-full     { width: 100% !important; }
+.u-w-auto     { width: auto !important; }
+.u-h-full     { height: 100% !important; }
+.u-h-auto     { height: auto !important; }
+.u-max-w-full { max-width: 100% !important; }
+.u-max-w-none { max-width: none !important; }
+.u-min-w-full { min-width: 100% !important; }
+.u-min-h-0    { min-height: 0 !important; }   /* lets a flex / grid child scroll inside its parent */
+.u-size-12 { width: 12px !important; height: 12px !important; }
+.u-size-14 { width: 14px !important; height: 14px !important; }
+.u-size-16 { width: 16px !important; height: 16px !important; }
+.u-size-18 { width: 18px !important; height: 18px !important; }
+.u-size-20 { width: 20px !important; height: 20px !important; }
+.u-size-24 { width: 24px !important; height: 24px !important; }
+.u-size-30 { width: 30px !important; height: 30px !important; }
+.u-size-36 { width: 36px !important; height: 36px !important; }
+
+/* z-index — small numbers inside a component; the named layers for what floats over the page */
+.u-z-0        { z-index: 0 !important; }
+.u-z-1        { z-index: 1 !important; }
+.u-z-2        { z-index: 2 !important; }
+.u-z-10       { z-index: 10 !important; }
+.u-z-dropdown { z-index: var(--z-dropdown) !important; }
+.u-z-modal    { z-index: var(--z-modal) !important; }
+.u-z-toast    { z-index: var(--z-toast) !important; }
+
+/* shadow — u-ring is the 3px soft primary ring of a focused field (use it as focus:u-ring) */
+.u-shadow-sm    { box-shadow: var(--shadow-sm) !important; }
+.u-shadow-md    { box-shadow: var(--shadow-md) !important; }
+.u-shadow-lg    { box-shadow: var(--shadow-lg) !important; }
+.u-shadow-modal { box-shadow: var(--shadow-modal) !important; }
+.u-shadow-none  { box-shadow: none !important; }
+.u-ring         { box-shadow: 0 0 0 3px color-mix(in srgb, var(--afims-primary, #0035A9) 25%, transparent) !important; }
+
+/* transition — u-transition: the colours, border, shadow and opacity over .15s (put it with the hover: classes) */
+.u-transition           { transition: background-color .15s, color .15s, border-color .15s, box-shadow .15s, opacity .15s !important; }
+.u-transition-transform { transition: transform .15s !important; }
+.u-transition-none      { transition: none !important; }
+
+/* transform / animation */
+.u-rotate-90    { transform: rotate(90deg) !important; }
+.u-rotate-180   { transform: rotate(180deg) !important; }
+.u-animate-spin { animation: nha-spin .8s linear infinite !important; }
+
+/* text decoration */
+.u-underline    { text-decoration: underline !important; }
+.u-no-underline { text-decoration: none !important; }
+
+/* tables */
+.u-border-collapse { border-collapse: collapse !important; }
+.u-table-fixed     { table-layout: fixed !important; }   /* the columns keep the widths they are given */
+
+/* misc — u-sr-only: hidden on screen, still read by a screen reader (the label of an icon-only button) */
+.u-resize-y        { resize: vertical !important; }
+.u-resize-none     { resize: none !important; }
+.u-select-none     { user-select: none !important; }
+.u-list-none       { list-style: none !important; }
+.u-appearance-none { appearance: none !important; -webkit-appearance: none !important; }
+.u-visible         { visibility: visible !important; }
+.u-invisible       { visibility: hidden !important; }   /* keeps its room, unlike u-hidden */
+.u-sr-only         { position: absolute !important; width: 1px !important; height: 1px !important; padding: 0 !important; margin: -1px !important;
+                     overflow: hidden !important; clip: rect(0, 0, 0, 0) !important; white-space: nowrap !important; border: 0 !important; }
+
+/* ── Variants (2026-12-17) — the Tailwind prefixes, for what used to need a page rule ──────────────────────────────────────────
+   State: hover:  focus:  focus-visible:  disabled:   on the colour, background, border colour, opacity, shadow and underline classes:
+       <button class="u-bg-surface hover:u-bg-subtle u-transition focus-visible:u-ring disabled:u-opacity-50">
+   Screen width (desktop-first, max-width): max-lg: (900px and narrower)  max-md: (760px)  max-sm: (640px), on display, flex / grid
+   layout, gap, text align, width and the common margin / padding classes:
+       <div class="u-grid u-grid-cols-3 max-md:u-grid-cols-2 max-sm:u-grid-cols-1">
+   In the HTML the colon is written as it is; in CSS it is escaped (.hover\:u-bg-subtle). A variant beats the plain class (it is more
+   specific, or comes later inside its media query); the narrower screen wins over the wider one. The hidden attribute still hides
+   an element with a max-*: display class. Dark mode needs no prefix: the colour classes use the theme tokens, which switch by themselves. */
+/* hover: */
+.hover\:u-bg-surface:hover { background-color: var(--afims-surface, #FFFFFF) !important; }
+.hover\:u-bg-subtle:hover { background-color: var(--afims-surface-subtle, #F4F7FA) !important; }
+.hover\:u-bg-heading:hover { background-color: var(--afims-heading-fill, #000E3E) !important; }
+.hover\:u-bg-primary-soft:hover { background-color: var(--afims-primary-soft, #E6EBF6) !important; }
+.hover\:u-bg-success-soft:hover { background-color: var(--afims-success-soft, #DBF2E5) !important; }
+.hover\:u-bg-warning-soft:hover { background-color: var(--afims-warning-soft, #FFF8D6) !important; }
+.hover\:u-bg-danger-soft:hover { background-color: var(--afims-danger-soft, #FAE1E3) !important; }
+.hover\:u-bg-white:hover { background-color: #FFFFFF !important; }
+.hover\:u-bg-transparent:hover { background-color: transparent !important; }
+.hover\:u-bg-none:hover { background: none !important; }
+.hover\:u-text-heading:hover { color: var(--afims-heading, #000E3E) !important; }
+.hover\:u-text-body:hover { color: var(--afims-text, #1A1B21) !important; }
+.hover\:u-text-muted:hover { color: var(--afims-text-muted, #62657E) !important; }
+.hover\:u-text-primary:hover { color: var(--afims-primary-text, #0035A9) !important; }
+.hover\:u-text-success:hover { color: var(--afims-success-hover, #0C7539) !important; }
+.hover\:u-text-danger:hover { color: var(--afims-danger-text, #8F2230) !important; }
+.hover\:u-text-warning:hover { color: var(--afims-warning-text, #7E6908) !important; }
+.hover\:u-text-white:hover { color: #FFFFFF !important; }
+.hover\:u-text-disabled:hover { color: var(--afims-text-disabled, #A9AAB8) !important; }
+.hover\:u-text-red:hover { color: var(--afims-danger, #DC3545) !important; }
+.hover\:u-text-green:hover { color: var(--afims-success, #11A752) !important; }
+.hover\:u-text-blue:hover { color: var(--afims-primary, #0035A9) !important; }
+.hover\:u-border-strong:hover { border-color: var(--afims-border-strong, #A9AAB8) !important; }
+.hover\:u-border-primary:hover { border-color: var(--afims-primary, #0035A9) !important; }
+.hover\:u-border-success:hover { border-color: var(--afims-success, #11A752) !important; }
+.hover\:u-border-warning:hover { border-color: var(--afims-warning, #FCD20F) !important; }
+.hover\:u-border-danger:hover { border-color: var(--afims-danger, #DC3545) !important; }
+.hover\:u-border-transparent:hover { border-color: transparent !important; }
+.hover\:u-border-default:hover { border-color: var(--afims-border, #E4ECF2) !important; }
+.hover\:u-border-heading:hover { border-color: var(--afims-heading-fill, #000E3E) !important; }
+.hover\:u-opacity-0:hover { opacity: 0 !important; }
+.hover\:u-opacity-25:hover { opacity: .25 !important; }
+.hover\:u-opacity-50:hover { opacity: .5 !important; }
+.hover\:u-opacity-60:hover { opacity: .6 !important; }
+.hover\:u-opacity-70:hover { opacity: .7 !important; }
+.hover\:u-opacity-75:hover { opacity: .75 !important; }
+.hover\:u-opacity-85:hover { opacity: .85 !important; }
+.hover\:u-opacity-90:hover { opacity: .9 !important; }
+.hover\:u-opacity-100:hover { opacity: 1 !important; }
+.hover\:u-shadow-sm:hover { box-shadow: var(--shadow-sm) !important; }
+.hover\:u-shadow-md:hover { box-shadow: var(--shadow-md) !important; }
+.hover\:u-shadow-lg:hover { box-shadow: var(--shadow-lg) !important; }
+.hover\:u-shadow-none:hover { box-shadow: none !important; }
+.hover\:u-ring:hover { box-shadow: 0 0 0 3px color-mix(in srgb, var(--afims-primary, #0035A9) 25%, transparent) !important; }
+.hover\:u-underline:hover { text-decoration: underline !important; }
+.hover\:u-no-underline:hover { text-decoration: none !important; }
+/* focus: */
+.focus\:u-bg-surface:focus { background-color: var(--afims-surface, #FFFFFF) !important; }
+.focus\:u-bg-subtle:focus { background-color: var(--afims-surface-subtle, #F4F7FA) !important; }
+.focus\:u-bg-heading:focus { background-color: var(--afims-heading-fill, #000E3E) !important; }
+.focus\:u-bg-primary-soft:focus { background-color: var(--afims-primary-soft, #E6EBF6) !important; }
+.focus\:u-bg-success-soft:focus { background-color: var(--afims-success-soft, #DBF2E5) !important; }
+.focus\:u-bg-warning-soft:focus { background-color: var(--afims-warning-soft, #FFF8D6) !important; }
+.focus\:u-bg-danger-soft:focus { background-color: var(--afims-danger-soft, #FAE1E3) !important; }
+.focus\:u-bg-white:focus { background-color: #FFFFFF !important; }
+.focus\:u-bg-transparent:focus { background-color: transparent !important; }
+.focus\:u-bg-none:focus { background: none !important; }
+.focus\:u-text-heading:focus { color: var(--afims-heading, #000E3E) !important; }
+.focus\:u-text-body:focus { color: var(--afims-text, #1A1B21) !important; }
+.focus\:u-text-muted:focus { color: var(--afims-text-muted, #62657E) !important; }
+.focus\:u-text-primary:focus { color: var(--afims-primary-text, #0035A9) !important; }
+.focus\:u-text-success:focus { color: var(--afims-success-hover, #0C7539) !important; }
+.focus\:u-text-danger:focus { color: var(--afims-danger-text, #8F2230) !important; }
+.focus\:u-text-warning:focus { color: var(--afims-warning-text, #7E6908) !important; }
+.focus\:u-text-white:focus { color: #FFFFFF !important; }
+.focus\:u-text-disabled:focus { color: var(--afims-text-disabled, #A9AAB8) !important; }
+.focus\:u-text-red:focus { color: var(--afims-danger, #DC3545) !important; }
+.focus\:u-text-green:focus { color: var(--afims-success, #11A752) !important; }
+.focus\:u-text-blue:focus { color: var(--afims-primary, #0035A9) !important; }
+.focus\:u-border-strong:focus { border-color: var(--afims-border-strong, #A9AAB8) !important; }
+.focus\:u-border-primary:focus { border-color: var(--afims-primary, #0035A9) !important; }
+.focus\:u-border-success:focus { border-color: var(--afims-success, #11A752) !important; }
+.focus\:u-border-warning:focus { border-color: var(--afims-warning, #FCD20F) !important; }
+.focus\:u-border-danger:focus { border-color: var(--afims-danger, #DC3545) !important; }
+.focus\:u-border-transparent:focus { border-color: transparent !important; }
+.focus\:u-border-default:focus { border-color: var(--afims-border, #E4ECF2) !important; }
+.focus\:u-border-heading:focus { border-color: var(--afims-heading-fill, #000E3E) !important; }
+.focus\:u-opacity-0:focus { opacity: 0 !important; }
+.focus\:u-opacity-25:focus { opacity: .25 !important; }
+.focus\:u-opacity-50:focus { opacity: .5 !important; }
+.focus\:u-opacity-60:focus { opacity: .6 !important; }
+.focus\:u-opacity-70:focus { opacity: .7 !important; }
+.focus\:u-opacity-75:focus { opacity: .75 !important; }
+.focus\:u-opacity-85:focus { opacity: .85 !important; }
+.focus\:u-opacity-90:focus { opacity: .9 !important; }
+.focus\:u-opacity-100:focus { opacity: 1 !important; }
+.focus\:u-shadow-sm:focus { box-shadow: var(--shadow-sm) !important; }
+.focus\:u-shadow-md:focus { box-shadow: var(--shadow-md) !important; }
+.focus\:u-shadow-lg:focus { box-shadow: var(--shadow-lg) !important; }
+.focus\:u-shadow-none:focus { box-shadow: none !important; }
+.focus\:u-ring:focus { box-shadow: 0 0 0 3px color-mix(in srgb, var(--afims-primary, #0035A9) 25%, transparent) !important; }
+.focus\:u-underline:focus { text-decoration: underline !important; }
+.focus\:u-no-underline:focus { text-decoration: none !important; }
+/* focus-visible: */
+.focus-visible\:u-bg-surface:focus-visible { background-color: var(--afims-surface, #FFFFFF) !important; }
+.focus-visible\:u-bg-subtle:focus-visible { background-color: var(--afims-surface-subtle, #F4F7FA) !important; }
+.focus-visible\:u-bg-heading:focus-visible { background-color: var(--afims-heading-fill, #000E3E) !important; }
+.focus-visible\:u-bg-primary-soft:focus-visible { background-color: var(--afims-primary-soft, #E6EBF6) !important; }
+.focus-visible\:u-bg-success-soft:focus-visible { background-color: var(--afims-success-soft, #DBF2E5) !important; }
+.focus-visible\:u-bg-warning-soft:focus-visible { background-color: var(--afims-warning-soft, #FFF8D6) !important; }
+.focus-visible\:u-bg-danger-soft:focus-visible { background-color: var(--afims-danger-soft, #FAE1E3) !important; }
+.focus-visible\:u-bg-white:focus-visible { background-color: #FFFFFF !important; }
+.focus-visible\:u-bg-transparent:focus-visible { background-color: transparent !important; }
+.focus-visible\:u-bg-none:focus-visible { background: none !important; }
+.focus-visible\:u-text-heading:focus-visible { color: var(--afims-heading, #000E3E) !important; }
+.focus-visible\:u-text-body:focus-visible { color: var(--afims-text, #1A1B21) !important; }
+.focus-visible\:u-text-muted:focus-visible { color: var(--afims-text-muted, #62657E) !important; }
+.focus-visible\:u-text-primary:focus-visible { color: var(--afims-primary-text, #0035A9) !important; }
+.focus-visible\:u-text-success:focus-visible { color: var(--afims-success-hover, #0C7539) !important; }
+.focus-visible\:u-text-danger:focus-visible { color: var(--afims-danger-text, #8F2230) !important; }
+.focus-visible\:u-text-warning:focus-visible { color: var(--afims-warning-text, #7E6908) !important; }
+.focus-visible\:u-text-white:focus-visible { color: #FFFFFF !important; }
+.focus-visible\:u-text-disabled:focus-visible { color: var(--afims-text-disabled, #A9AAB8) !important; }
+.focus-visible\:u-text-red:focus-visible { color: var(--afims-danger, #DC3545) !important; }
+.focus-visible\:u-text-green:focus-visible { color: var(--afims-success, #11A752) !important; }
+.focus-visible\:u-text-blue:focus-visible { color: var(--afims-primary, #0035A9) !important; }
+.focus-visible\:u-border-strong:focus-visible { border-color: var(--afims-border-strong, #A9AAB8) !important; }
+.focus-visible\:u-border-primary:focus-visible { border-color: var(--afims-primary, #0035A9) !important; }
+.focus-visible\:u-border-success:focus-visible { border-color: var(--afims-success, #11A752) !important; }
+.focus-visible\:u-border-warning:focus-visible { border-color: var(--afims-warning, #FCD20F) !important; }
+.focus-visible\:u-border-danger:focus-visible { border-color: var(--afims-danger, #DC3545) !important; }
+.focus-visible\:u-border-transparent:focus-visible { border-color: transparent !important; }
+.focus-visible\:u-border-default:focus-visible { border-color: var(--afims-border, #E4ECF2) !important; }
+.focus-visible\:u-border-heading:focus-visible { border-color: var(--afims-heading-fill, #000E3E) !important; }
+.focus-visible\:u-opacity-0:focus-visible { opacity: 0 !important; }
+.focus-visible\:u-opacity-25:focus-visible { opacity: .25 !important; }
+.focus-visible\:u-opacity-50:focus-visible { opacity: .5 !important; }
+.focus-visible\:u-opacity-60:focus-visible { opacity: .6 !important; }
+.focus-visible\:u-opacity-70:focus-visible { opacity: .7 !important; }
+.focus-visible\:u-opacity-75:focus-visible { opacity: .75 !important; }
+.focus-visible\:u-opacity-85:focus-visible { opacity: .85 !important; }
+.focus-visible\:u-opacity-90:focus-visible { opacity: .9 !important; }
+.focus-visible\:u-opacity-100:focus-visible { opacity: 1 !important; }
+.focus-visible\:u-shadow-sm:focus-visible { box-shadow: var(--shadow-sm) !important; }
+.focus-visible\:u-shadow-md:focus-visible { box-shadow: var(--shadow-md) !important; }
+.focus-visible\:u-shadow-lg:focus-visible { box-shadow: var(--shadow-lg) !important; }
+.focus-visible\:u-shadow-none:focus-visible { box-shadow: none !important; }
+.focus-visible\:u-ring:focus-visible { box-shadow: 0 0 0 3px color-mix(in srgb, var(--afims-primary, #0035A9) 25%, transparent) !important; }
+.focus-visible\:u-underline:focus-visible { text-decoration: underline !important; }
+.focus-visible\:u-no-underline:focus-visible { text-decoration: none !important; }
+/* disabled: */
+.disabled\:u-bg-surface:disabled { background-color: var(--afims-surface, #FFFFFF) !important; }
+.disabled\:u-bg-subtle:disabled { background-color: var(--afims-surface-subtle, #F4F7FA) !important; }
+.disabled\:u-bg-heading:disabled { background-color: var(--afims-heading-fill, #000E3E) !important; }
+.disabled\:u-bg-primary-soft:disabled { background-color: var(--afims-primary-soft, #E6EBF6) !important; }
+.disabled\:u-bg-success-soft:disabled { background-color: var(--afims-success-soft, #DBF2E5) !important; }
+.disabled\:u-bg-warning-soft:disabled { background-color: var(--afims-warning-soft, #FFF8D6) !important; }
+.disabled\:u-bg-danger-soft:disabled { background-color: var(--afims-danger-soft, #FAE1E3) !important; }
+.disabled\:u-bg-white:disabled { background-color: #FFFFFF !important; }
+.disabled\:u-bg-transparent:disabled { background-color: transparent !important; }
+.disabled\:u-bg-none:disabled { background: none !important; }
+.disabled\:u-text-heading:disabled { color: var(--afims-heading, #000E3E) !important; }
+.disabled\:u-text-body:disabled { color: var(--afims-text, #1A1B21) !important; }
+.disabled\:u-text-muted:disabled { color: var(--afims-text-muted, #62657E) !important; }
+.disabled\:u-text-primary:disabled { color: var(--afims-primary-text, #0035A9) !important; }
+.disabled\:u-text-success:disabled { color: var(--afims-success-hover, #0C7539) !important; }
+.disabled\:u-text-danger:disabled { color: var(--afims-danger-text, #8F2230) !important; }
+.disabled\:u-text-warning:disabled { color: var(--afims-warning-text, #7E6908) !important; }
+.disabled\:u-text-white:disabled { color: #FFFFFF !important; }
+.disabled\:u-text-disabled:disabled { color: var(--afims-text-disabled, #A9AAB8) !important; }
+.disabled\:u-text-red:disabled { color: var(--afims-danger, #DC3545) !important; }
+.disabled\:u-text-green:disabled { color: var(--afims-success, #11A752) !important; }
+.disabled\:u-text-blue:disabled { color: var(--afims-primary, #0035A9) !important; }
+.disabled\:u-border-strong:disabled { border-color: var(--afims-border-strong, #A9AAB8) !important; }
+.disabled\:u-border-primary:disabled { border-color: var(--afims-primary, #0035A9) !important; }
+.disabled\:u-border-success:disabled { border-color: var(--afims-success, #11A752) !important; }
+.disabled\:u-border-warning:disabled { border-color: var(--afims-warning, #FCD20F) !important; }
+.disabled\:u-border-danger:disabled { border-color: var(--afims-danger, #DC3545) !important; }
+.disabled\:u-border-transparent:disabled { border-color: transparent !important; }
+.disabled\:u-border-default:disabled { border-color: var(--afims-border, #E4ECF2) !important; }
+.disabled\:u-border-heading:disabled { border-color: var(--afims-heading-fill, #000E3E) !important; }
+.disabled\:u-opacity-0:disabled { opacity: 0 !important; }
+.disabled\:u-opacity-25:disabled { opacity: .25 !important; }
+.disabled\:u-opacity-50:disabled { opacity: .5 !important; }
+.disabled\:u-opacity-60:disabled { opacity: .6 !important; }
+.disabled\:u-opacity-70:disabled { opacity: .7 !important; }
+.disabled\:u-opacity-75:disabled { opacity: .75 !important; }
+.disabled\:u-opacity-85:disabled { opacity: .85 !important; }
+.disabled\:u-opacity-90:disabled { opacity: .9 !important; }
+.disabled\:u-opacity-100:disabled { opacity: 1 !important; }
+.disabled\:u-shadow-sm:disabled { box-shadow: var(--shadow-sm) !important; }
+.disabled\:u-shadow-md:disabled { box-shadow: var(--shadow-md) !important; }
+.disabled\:u-shadow-lg:disabled { box-shadow: var(--shadow-lg) !important; }
+.disabled\:u-shadow-none:disabled { box-shadow: none !important; }
+.disabled\:u-ring:disabled { box-shadow: 0 0 0 3px color-mix(in srgb, var(--afims-primary, #0035A9) 25%, transparent) !important; }
+.disabled\:u-underline:disabled { text-decoration: underline !important; }
+.disabled\:u-no-underline:disabled { text-decoration: none !important; }
+@media (max-width: 900px) {
+    .max-lg\:u-block { display: block !important; }
+    .max-lg\:u-inline-block { display: inline-block !important; }
+    .max-lg\:u-inline { display: inline !important; }
+    .max-lg\:u-flex { display: flex !important; }
+    .max-lg\:u-inline-flex { display: inline-flex !important; }
+    .max-lg\:u-grid { display: grid !important; }
+    .max-lg\:u-hidden { display: none !important; }
+    .max-lg\:u-flex-row { flex-direction: row !important; }
+    .max-lg\:u-flex-col { flex-direction: column !important; }
+    .max-lg\:u-flex-wrap { flex-wrap: wrap !important; }
+    .max-lg\:u-flex-nowrap { flex-wrap: nowrap !important; }
+    .max-lg\:u-flex-1 { flex: 1 1 0% !important; min-width: 0 !important; }
+    .max-lg\:u-flex-none { flex: none !important; }
+    .max-lg\:u-items-start { align-items: flex-start !important; }
+    .max-lg\:u-items-center { align-items: center !important; }
+    .max-lg\:u-items-stretch { align-items: stretch !important; }
+    .max-lg\:u-justify-start { justify-content: flex-start !important; }
+    .max-lg\:u-justify-center { justify-content: center !important; }
+    .max-lg\:u-justify-end { justify-content: flex-end !important; }
+    .max-lg\:u-justify-between { justify-content: space-between !important; }
+    .max-lg\:u-grid-cols-1 { grid-template-columns: minmax(0, 1fr) !important; }
+    .max-lg\:u-grid-cols-2 { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
+    .max-lg\:u-grid-cols-3 { grid-template-columns: repeat(3, minmax(0, 1fr)) !important; }
+    .max-lg\:u-grid-cols-4 { grid-template-columns: repeat(4, minmax(0, 1fr)) !important; }
+    .max-lg\:u-grid-cols-1fr-auto { grid-template-columns: minmax(0, 1fr) auto !important; }
+    .max-lg\:u-col-span-full { grid-column: 1 / -1 !important; }
+    .max-lg\:u-gap-0 { gap: 0 !important; }
+    .max-lg\:u-gap-4 { gap: 4px !important; }
+    .max-lg\:u-gap-6 { gap: 6px !important; }
+    .max-lg\:u-gap-8 { gap: 8px !important; }
+    .max-lg\:u-gap-10 { gap: 10px !important; }
+    .max-lg\:u-gap-12 { gap: 12px !important; }
+    .max-lg\:u-gap-16 { gap: 16px !important; }
+    .max-lg\:u-text-left { text-align: left !important; }
+    .max-lg\:u-text-center { text-align: center !important; }
+    .max-lg\:u-text-right { text-align: right !important; }
+    .max-lg\:u-whitespace-normal { white-space: normal !important; }
+    .max-lg\:u-w-full { width: 100% !important; }
+    .max-lg\:u-w-auto { width: auto !important; }
+    .max-lg\:u-max-w-full { max-width: 100% !important; }
+    .max-lg\:u-min-w-0 { min-width: 0 !important; }
+    .max-lg\:u-p-0 { padding: 0 !important; }
+    .max-lg\:u-p-8 { padding: 8px !important; }
+    .max-lg\:u-p-12 { padding: 12px !important; }
+    .max-lg\:u-p-16 { padding: 16px !important; }
+    .max-lg\:u-px-0 { padding-left: 0 !important; padding-right: 0 !important; }
+    .max-lg\:u-px-8 { padding-left: 8px !important; padding-right: 8px !important; }
+    .max-lg\:u-px-12 { padding-left: 12px !important; padding-right: 12px !important; }
+    .max-lg\:u-px-16 { padding-left: 16px !important; padding-right: 16px !important; }
+    .max-lg\:u-py-0 { padding-top: 0 !important; padding-bottom: 0 !important; }
+    .max-lg\:u-py-8 { padding-top: 8px !important; padding-bottom: 8px !important; }
+    .max-lg\:u-py-12 { padding-top: 12px !important; padding-bottom: 12px !important; }
+    .max-lg\:u-py-16 { padding-top: 16px !important; padding-bottom: 16px !important; }
+    .max-lg\:u-m-0 { margin: 0 !important; }
+    .max-lg\:u-mt-0 { margin-top: 0 !important; }
+    .max-lg\:u-mb-0 { margin-bottom: 0 !important; }
+    .max-lg\:u-ml-0 { margin-left: 0 !important; }
+    .max-lg\:u-ml-auto { margin-left: auto !important; }
+    .max-lg\:u-mt-8 { margin-top: 8px !important; }
+    .max-lg\:u-mt-12 { margin-top: 12px !important; }
+}
+@media (max-width: 760px) {
+    .max-md\:u-block { display: block !important; }
+    .max-md\:u-inline-block { display: inline-block !important; }
+    .max-md\:u-inline { display: inline !important; }
+    .max-md\:u-flex { display: flex !important; }
+    .max-md\:u-inline-flex { display: inline-flex !important; }
+    .max-md\:u-grid { display: grid !important; }
+    .max-md\:u-hidden { display: none !important; }
+    .max-md\:u-flex-row { flex-direction: row !important; }
+    .max-md\:u-flex-col { flex-direction: column !important; }
+    .max-md\:u-flex-wrap { flex-wrap: wrap !important; }
+    .max-md\:u-flex-nowrap { flex-wrap: nowrap !important; }
+    .max-md\:u-flex-1 { flex: 1 1 0% !important; min-width: 0 !important; }
+    .max-md\:u-flex-none { flex: none !important; }
+    .max-md\:u-items-start { align-items: flex-start !important; }
+    .max-md\:u-items-center { align-items: center !important; }
+    .max-md\:u-items-stretch { align-items: stretch !important; }
+    .max-md\:u-justify-start { justify-content: flex-start !important; }
+    .max-md\:u-justify-center { justify-content: center !important; }
+    .max-md\:u-justify-end { justify-content: flex-end !important; }
+    .max-md\:u-justify-between { justify-content: space-between !important; }
+    .max-md\:u-grid-cols-1 { grid-template-columns: minmax(0, 1fr) !important; }
+    .max-md\:u-grid-cols-2 { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
+    .max-md\:u-grid-cols-3 { grid-template-columns: repeat(3, minmax(0, 1fr)) !important; }
+    .max-md\:u-grid-cols-4 { grid-template-columns: repeat(4, minmax(0, 1fr)) !important; }
+    .max-md\:u-grid-cols-1fr-auto { grid-template-columns: minmax(0, 1fr) auto !important; }
+    .max-md\:u-col-span-full { grid-column: 1 / -1 !important; }
+    .max-md\:u-gap-0 { gap: 0 !important; }
+    .max-md\:u-gap-4 { gap: 4px !important; }
+    .max-md\:u-gap-6 { gap: 6px !important; }
+    .max-md\:u-gap-8 { gap: 8px !important; }
+    .max-md\:u-gap-10 { gap: 10px !important; }
+    .max-md\:u-gap-12 { gap: 12px !important; }
+    .max-md\:u-gap-16 { gap: 16px !important; }
+    .max-md\:u-text-left { text-align: left !important; }
+    .max-md\:u-text-center { text-align: center !important; }
+    .max-md\:u-text-right { text-align: right !important; }
+    .max-md\:u-whitespace-normal { white-space: normal !important; }
+    .max-md\:u-w-full { width: 100% !important; }
+    .max-md\:u-w-auto { width: auto !important; }
+    .max-md\:u-max-w-full { max-width: 100% !important; }
+    .max-md\:u-min-w-0 { min-width: 0 !important; }
+    .max-md\:u-p-0 { padding: 0 !important; }
+    .max-md\:u-p-8 { padding: 8px !important; }
+    .max-md\:u-p-12 { padding: 12px !important; }
+    .max-md\:u-p-16 { padding: 16px !important; }
+    .max-md\:u-px-0 { padding-left: 0 !important; padding-right: 0 !important; }
+    .max-md\:u-px-8 { padding-left: 8px !important; padding-right: 8px !important; }
+    .max-md\:u-px-12 { padding-left: 12px !important; padding-right: 12px !important; }
+    .max-md\:u-px-16 { padding-left: 16px !important; padding-right: 16px !important; }
+    .max-md\:u-py-0 { padding-top: 0 !important; padding-bottom: 0 !important; }
+    .max-md\:u-py-8 { padding-top: 8px !important; padding-bottom: 8px !important; }
+    .max-md\:u-py-12 { padding-top: 12px !important; padding-bottom: 12px !important; }
+    .max-md\:u-py-16 { padding-top: 16px !important; padding-bottom: 16px !important; }
+    .max-md\:u-m-0 { margin: 0 !important; }
+    .max-md\:u-mt-0 { margin-top: 0 !important; }
+    .max-md\:u-mb-0 { margin-bottom: 0 !important; }
+    .max-md\:u-ml-0 { margin-left: 0 !important; }
+    .max-md\:u-ml-auto { margin-left: auto !important; }
+    .max-md\:u-mt-8 { margin-top: 8px !important; }
+    .max-md\:u-mt-12 { margin-top: 12px !important; }
+}
+@media (max-width: 640px) {
+    .max-sm\:u-block { display: block !important; }
+    .max-sm\:u-inline-block { display: inline-block !important; }
+    .max-sm\:u-inline { display: inline !important; }
+    .max-sm\:u-flex { display: flex !important; }
+    .max-sm\:u-inline-flex { display: inline-flex !important; }
+    .max-sm\:u-grid { display: grid !important; }
+    .max-sm\:u-hidden { display: none !important; }
+    .max-sm\:u-flex-row { flex-direction: row !important; }
+    .max-sm\:u-flex-col { flex-direction: column !important; }
+    .max-sm\:u-flex-wrap { flex-wrap: wrap !important; }
+    .max-sm\:u-flex-nowrap { flex-wrap: nowrap !important; }
+    .max-sm\:u-flex-1 { flex: 1 1 0% !important; min-width: 0 !important; }
+    .max-sm\:u-flex-none { flex: none !important; }
+    .max-sm\:u-items-start { align-items: flex-start !important; }
+    .max-sm\:u-items-center { align-items: center !important; }
+    .max-sm\:u-items-stretch { align-items: stretch !important; }
+    .max-sm\:u-justify-start { justify-content: flex-start !important; }
+    .max-sm\:u-justify-center { justify-content: center !important; }
+    .max-sm\:u-justify-end { justify-content: flex-end !important; }
+    .max-sm\:u-justify-between { justify-content: space-between !important; }
+    .max-sm\:u-grid-cols-1 { grid-template-columns: minmax(0, 1fr) !important; }
+    .max-sm\:u-grid-cols-2 { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
+    .max-sm\:u-grid-cols-3 { grid-template-columns: repeat(3, minmax(0, 1fr)) !important; }
+    .max-sm\:u-grid-cols-4 { grid-template-columns: repeat(4, minmax(0, 1fr)) !important; }
+    .max-sm\:u-grid-cols-1fr-auto { grid-template-columns: minmax(0, 1fr) auto !important; }
+    .max-sm\:u-col-span-full { grid-column: 1 / -1 !important; }
+    .max-sm\:u-gap-0 { gap: 0 !important; }
+    .max-sm\:u-gap-4 { gap: 4px !important; }
+    .max-sm\:u-gap-6 { gap: 6px !important; }
+    .max-sm\:u-gap-8 { gap: 8px !important; }
+    .max-sm\:u-gap-10 { gap: 10px !important; }
+    .max-sm\:u-gap-12 { gap: 12px !important; }
+    .max-sm\:u-gap-16 { gap: 16px !important; }
+    .max-sm\:u-text-left { text-align: left !important; }
+    .max-sm\:u-text-center { text-align: center !important; }
+    .max-sm\:u-text-right { text-align: right !important; }
+    .max-sm\:u-whitespace-normal { white-space: normal !important; }
+    .max-sm\:u-w-full { width: 100% !important; }
+    .max-sm\:u-w-auto { width: auto !important; }
+    .max-sm\:u-max-w-full { max-width: 100% !important; }
+    .max-sm\:u-min-w-0 { min-width: 0 !important; }
+    .max-sm\:u-p-0 { padding: 0 !important; }
+    .max-sm\:u-p-8 { padding: 8px !important; }
+    .max-sm\:u-p-12 { padding: 12px !important; }
+    .max-sm\:u-p-16 { padding: 16px !important; }
+    .max-sm\:u-px-0 { padding-left: 0 !important; padding-right: 0 !important; }
+    .max-sm\:u-px-8 { padding-left: 8px !important; padding-right: 8px !important; }
+    .max-sm\:u-px-12 { padding-left: 12px !important; padding-right: 12px !important; }
+    .max-sm\:u-px-16 { padding-left: 16px !important; padding-right: 16px !important; }
+    .max-sm\:u-py-0 { padding-top: 0 !important; padding-bottom: 0 !important; }
+    .max-sm\:u-py-8 { padding-top: 8px !important; padding-bottom: 8px !important; }
+    .max-sm\:u-py-12 { padding-top: 12px !important; padding-bottom: 12px !important; }
+    .max-sm\:u-py-16 { padding-top: 16px !important; padding-bottom: 16px !important; }
+    .max-sm\:u-m-0 { margin: 0 !important; }
+    .max-sm\:u-mt-0 { margin-top: 0 !important; }
+    .max-sm\:u-mb-0 { margin-bottom: 0 !important; }
+    .max-sm\:u-ml-0 { margin-left: 0 !important; }
+    .max-sm\:u-ml-auto { margin-left: auto !important; }
+    .max-sm\:u-mt-8 { margin-top: 8px !important; }
+    .max-sm\:u-mt-12 { margin-top: 12px !important; }
+}
+/* the hidden attribute still hides an element that has a max-*: display class (like the plain display classes above) */
+:is([class*="max-lg:u-"], [class*="max-md:u-"], [class*="max-sm:u-"])[hidden] { display: none !important; }
 
 /* ── 5. Modal size utilities (u-modal-*) ─────────────────────────────────────
    Put the class on the modal's box — .nha-modal, .fims-modal-dialog, .modal-dialog or a hand-built card such as
