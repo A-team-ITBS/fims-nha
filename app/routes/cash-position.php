@@ -164,3 +164,14 @@ $app->get("/cash-position/soa-transactions", function ($request, $response) {
     return $response->withHeader('Content-Type', 'application/json')->write($service->getSoaTransactions($request->getQueryParams()));
 });
 
+
+// ── Bank Statement vs Book balance monitoring (kept separate) ──
+$app->get("/cash-position/monitoring/statement", function ($request, $response) {
+    $service = new Service\CashPositionMonitoringService();
+    return $response->withHeader('Content-Type', 'application/json')->write($service->getStatementBalances($request->getQueryParams()));
+})->add($accessMiddleware)->add($jwtMiddleware);
+
+$app->get("/cash-position/monitoring/book", function ($request, $response) {
+    $service = new Service\CashPositionMonitoringService();
+    return $response->withHeader('Content-Type', 'application/json')->write($service->getBookBalances($request->getQueryParams()));
+})->add($accessMiddleware)->add($jwtMiddleware);
