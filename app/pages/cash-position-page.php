@@ -87,6 +87,29 @@ $cpsCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css')
             </div>
         </div>
 
+        <!-- Bank Statement and Book balances, monitored separately (they are reconciled in Bank Reconciliation) -->
+        <div class="fims-table-panel" style="margin-top:14px;">
+            <div class="fims-panel-header">
+                <div class="fims-panel-title">Balance Monitoring</div>
+                <div style="display:flex;gap:6px;">
+                    <button type="button" class="fims-btn fims-btn-primary fims-btn-sm bm-tab-btn" data-bm="statement">Bank Statement Balance</button>
+                    <button type="button" class="fims-btn fims-btn-ghost fims-btn-sm bm-tab-btn" data-bm="book">Book Balance</button>
+                </div>
+            </div>
+            <div class="fims-table-wrap" id="bmStatementWrap">
+                <table class="fims-table" id="bmStatementTable">
+                    <thead><tr><th>Bank Account</th><th class="text-right">Statement Balance</th><th>Statement Date</th><th>Uploaded</th><th class="text-center">Entries</th><th class="text-center">Status</th></tr></thead>
+                    <tbody><tr class="fims-empty"><td colspan="6">Loading…</td></tr></tbody>
+                </table>
+            </div>
+            <div class="fims-table-wrap" id="bmBookWrap" style="display:none;">
+                <table class="fims-table" id="bmBookTable">
+                    <thead><tr><th>Bank Account</th><th>GL / SL Code</th><th class="text-right">Book Balance</th><th>As of</th><th class="text-center">Status</th></tr></thead>
+                    <tbody><tr class="fims-empty"><td colspan="5">Loading…</td></tr></tbody>
+                </table>
+            </div>
+        </div>
+
         <div style="display:flex;gap:14px;margin-top:14px;align-items:stretch;">
             <div class="fims-table-panel" style="flex:2 1 0;min-width:0;margin-top:0;display:flex;flex-direction:column;">
                 <div class="fims-panel-header">
@@ -698,7 +721,7 @@ html.afims-dark[data-bs-theme="dark"] .fims-treasury-dark:where(#cashPositionMod
                     loadUpdatesKpis();
                     loadUpdatesList();
                     loadActivityLog();
-                    loadSoaComparison();
+                    loadSoaComparison(); loadBalanceMonitoring();
                     loadSoaGroups();
                 }
             })
@@ -857,13 +880,64 @@ html.afims-dark[data-bs-theme="dark"] .fims-treasury-dark:where(#cashPositionMod
                 loadUpdatesKpis();
                 loadUpdatesList();
                 loadActivityLog();
-                loadSoaComparison();
+                loadSoaComparison(); loadBalanceMonitoring();
                 loadSoaGroups();
             })
             .finally(() => { btn.disabled = false; });
     });
 
-    function initUpdates() { loadUpdatesFilters(); loadUpdatesKpis(); loadUpdatesList(); loadActivityLog(); loadSoaComparison(); loadSoaGroups(); }
+    // ── Balance Monitoring: Bank Statement vs Book, two separate views (no figure from one feeds the other) ──
+    const BM_STALE_DAYS = 7;   // a statement older than this is flagged
+    function loadBalanceMonitoring() {
+        const stBody = document.querySelector('#bmStatementTable tbody');
+        const bkBody = document.querySelector('#bmBookTable tbody');
+        stBody.innerHTML = '<tr class="fims-empty"><td colspan="6">Loading…</td></tr>';
+        bkBody.innerHTML = '<tr class="fims-empty"><td colspan="5">Loading…</td></tr>';
+        const acct = r => escapeHtml(r.account_name) + '<br><span style="font-size:11px;color:var(--fims-text-subtle)">' + escapeHtml(r.bank_name || '') + (r.account_number ? ' · ' + escapeHtml(r.account_number) : '') + '</span>';
+        fetch(API + '/monitoring/statement', { headers: authHeaders() }).then(r => r.json()).then(function (json) {
+            const rows = (json && json.data) || [];
+            if (!rows.length) { stBody.innerHTML = '<tr class="fims-empty"><td colspan="6">No bank accounts.</td></tr>'; return; }
+            let total = 0;
+            stBody.innerHTML = rows.map(function (r) {
+                const has = r.statement_balance != null;
+                if (has) total += Number(r.statement_balance);
+                const old = has && Number(r.days_old) > BM_STALE_DAYS;
+                const badge = !has ? '<span class="fims-badge fims-badge-gray">No statement</span>'
+                    : old ? '<span class="fims-badge fims-badge-amber">' + Number(r.days_old) + ' days old</span>'
+                    : '<span class="fims-badge fims-badge-green">Current</span>';
+                return '<tr><td>' + acct(r) + '</td><td class="text-right">' + (has ? '<strong>' + peso(r.statement_balance) + '</strong>' : '—') + '</td>' +
+                    '<td>' + escapeHtml(r.statement_date ? String(r.statement_date).slice(0, 10) : '—') + '</td>' +
+                    '<td>' + escapeHtml(r.uploaded_at ? String(r.uploaded_at).slice(0, 16) : '—') + '</td>' +
+                    '<td class="text-center">' + (r.txn_count != null ? Number(r.txn_count).toLocaleString() : '—') + '</td>' +
+                    '<td class="text-center">' + badge + '</td></tr>';
+            }).join('') + '<tr style="font-weight:700;background:var(--fims-table-head-bg,#f4f6fb);"><td>Total per bank statements</td><td class="text-right">' + peso(total) + '</td><td colspan="4"></td></tr>';
+        }).catch(() => { stBody.innerHTML = '<tr class="fims-empty"><td colspan="6">Could not reach the server.</td></tr>'; });
+        fetch(API + '/monitoring/book', { headers: authHeaders() }).then(r => r.json()).then(function (json) {
+            const rows = (json && json.data) || [];
+            if (!rows.length) { bkBody.innerHTML = '<tr class="fims-empty"><td colspan="5">No bank accounts.</td></tr>'; return; }
+            let total = 0;
+            bkBody.innerHTML = rows.map(function (r) {
+                const has = r.book_balance != null;
+                if (has) total += Number(r.book_balance);
+                const badge = !r.gl_code ? '<span class="fims-badge fims-badge-gray">No GL account tagged</span>'
+                    : Number(r.book_balance) < 0 ? '<span class="fims-badge fims-badge-red">Negative</span>'
+                    : '<span class="fims-badge fims-badge-green">OK</span>';
+                return '<tr><td>' + acct(r) + '</td><td class="nha-mono">' + escapeHtml(r.gl_code || '—') + '</td>' +
+                    '<td class="text-right">' + (has ? '<strong>' + peso(r.book_balance) + '</strong>' : '—') + '</td>' +
+                    '<td>' + escapeHtml(r.as_of || '') + '</td><td class="text-center">' + badge + '</td></tr>';
+            }).join('') + '<tr style="font-weight:700;background:var(--fims-table-head-bg,#f4f6fb);"><td colspan="2">Total per books</td><td class="text-right">' + peso(total) + '</td><td colspan="2"></td></tr>';
+        }).catch(() => { bkBody.innerHTML = '<tr class="fims-empty"><td colspan="5">Could not reach the server.</td></tr>'; });
+    }
+    document.querySelectorAll('.bm-tab-btn').forEach(function (b) {
+        b.addEventListener('click', function () {
+            const which = this.dataset.bm;
+            document.querySelectorAll('.bm-tab-btn').forEach(function (x) { x.className = 'fims-btn fims-btn-sm bm-tab-btn ' + (x === b ? 'fims-btn-primary' : 'fims-btn-ghost'); });
+            document.getElementById('bmStatementWrap').style.display = which === 'statement' ? '' : 'none';
+            document.getElementById('bmBookWrap').style.display = which === 'book' ? '' : 'none';
+        });
+    });
+
+    function initUpdates() { loadUpdatesFilters(); loadUpdatesKpis(); loadUpdatesList(); loadActivityLog(); loadSoaComparison(); loadBalanceMonitoring(); loadSoaGroups(); }
 
     // ── Cash Position Entry modal — shared by two entry points,
     // openAddEntryModal() (a bank account with no entry yet) and

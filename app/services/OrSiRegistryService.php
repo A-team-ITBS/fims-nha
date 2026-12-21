@@ -182,4 +182,182 @@ class OrSiRegistryService
             return $this->err('Failed to save the series batch.');
         }
     }
+
+    // ── Issuance ───────────────────────────────────────────────────────────
+    // Tags a number range of a registered series to an Invoice Custodian (an Accountable Officer) and
+    // a Region. Splitting a big authorized range into smaller issued ranges happens HERE (split_size),
+    // not in the registry. LIBIS reads these rows to tag Accountable Officers.
+
+    private string $tableIssuance = 'fims.or_si_issuances';
+
+    public function getIssuances(array $params): string
+    {
+        $where = ['1=1'];
+        $seriesId = (int) ($params['series_id'] ?? 0);
+        if ($seriesId > 0) {
+            $where[] = "i.series_id = {$seriesId}";
+        }
+        $rcId = trim((string) ($params['rc_id'] ?? ''));
+        if ($rcId !== '') {
+            $where[] = 'i.rc_id = ' . $this->str($rcId);
+        }
+        $officerId = (int) ($params['custodian_officer_id'] ?? 0);
+        if ($officerId > 0) {
+            $where[] = "i.custodian_officer_id = {$officerId}";
+        }
+        $status = strtoupper(trim((string) ($params['status'] ?? '')));
+        if (in_array($status, ['ACTIVE', 'CANCELLED'], true)) {
+            $where[] = 'i.status = ' . $this->str($status);
+        }
+        $search = trim((string) ($params['search'] ?? ''));
+        if ($search !== '') {
+            $like = $this->str('%' . $search . '%');
+            $where[] = "(s.series_code ILIKE {$like} OR TRIM(CONCAT(ao.first_name, ' ', ao.last_name)) ILIKE {$like} OR rc.rc_name ILIKE {$like})";
+        }
+        $rows = App\ExecuteRowsAssociative(
+            "SELECT i.issuance_id, i.series_id, s.series_code, s.invoice_type, s.year_issued, i.issue_from, i.issue_to,
+                    (i.issue_to - i.issue_from + 1) AS quantity,
+                    i.custodian_officer_id,
+                    NULLIF(TRIM(CONCAT(ao.first_name, ' ', ao.middle_name, ' ', ao.last_name, ' ', ao.suffix)), '') AS custodian_name,
+                    i.rc_id, rc.rc_code, rc.rc_name, i.issued_date, i.remarks, i.status
+             FROM {$this->tableIssuance} i
+             JOIN {$this->table} s ON s.series_id = i.series_id
+             LEFT JOIN fims.accountable_officers ao ON ao.accountable_officer_id = i.custodian_officer_id
+             LEFT JOIN fims.responsibility_code rc ON rc.rc_id = i.rc_id
+             WHERE " . implode(' AND ', $where) . "
+             ORDER BY s.series_code, i.issue_from",
+            'DB'
+        ) ?: [];
+        foreach ($rows as &$r) {
+            $r['issue_from'] = (int) $r['issue_from'];
+            $r['issue_to'] = (int) $r['issue_to'];
+            $r['quantity'] = (int) $r['quantity'];
+        }
+        unset($r);
+
+        return $this->ok($rows);
+    }
+
+    /** Per series: how many numbers are issued (ACTIVE issuances), how many remain, and the first free number. */
+    public function getSeriesAvailability(array $params): string
+    {
+        $series = App\ExecuteRowsAssociative("SELECT series_id, series_code, invoice_type, year_issued, series_from, series_to FROM {$this->table} WHERE status = 'ACTIVE' ORDER BY year_issued DESC, series_code", 'DB') ?: [];
+        $issued = App\ExecuteRowsAssociative("SELECT series_id, issue_from, issue_to FROM {$this->tableIssuance} WHERE status = 'ACTIVE' ORDER BY series_id, issue_from", 'DB') ?: [];
+        $by = [];
+        foreach ($issued as $i) {
+            $by[(int) $i['series_id']][] = [(int) $i['issue_from'], (int) $i['issue_to']];
+        }
+        foreach ($series as &$s) {
+            $from = (int) $s['series_from'];
+            $to = (int) $s['series_to'];
+            $used = 0;
+            $next = $from;
+            foreach ($by[(int) $s['series_id']] ?? [] as [$a, $b]) {
+                $used += $b - $a + 1;
+                if ($a <= $next && $b >= $next) {
+                    $next = $b + 1;
+                }
+            }
+            $s['series_from'] = $from;
+            $s['series_to'] = $to;
+            $s['issued_count'] = $used;
+            $s['available_count'] = ($to - $from + 1) - $used;
+            $s['next_free'] = $next <= $to ? $next : null;
+        }
+        unset($s);
+
+        return $this->ok($series);
+    }
+
+    /** Tags issue_from–issue_to of a series to a custodian + region; split_size > 0 cuts the range into
+     *  consecutive issued ranges of that many numbers (each its own row), all to the same custodian/region. */
+    public function saveIssuance(array $data, int $userId): string
+    {
+        $seriesId = (int) ($data['series_id'] ?? 0);
+        $from = (string) ($data['issue_from'] ?? '');
+        $to = (string) ($data['issue_to'] ?? '');
+        $officerId = (int) ($data['custodian_officer_id'] ?? 0);
+        $rcId = trim((string) ($data['rc_id'] ?? ''));
+        $split = (int) ($data['split_size'] ?? 0);
+        $date = trim((string) ($data['issued_date'] ?? ''));
+        if ($seriesId <= 0 || !ctype_digit($from) || !ctype_digit($to)) {
+            return $this->err('Select a series and enter the range (From / To) to issue.');
+        }
+        $from = (int) $from;
+        $to = (int) $to;
+        if ($to < $from) {
+            return $this->err('Issue To must be greater than or equal to Issue From.');
+        }
+        if ($officerId <= 0 || !App\ExecuteRow("SELECT accountable_officer_id FROM fims.accountable_officers WHERE accountable_officer_id = {$officerId}", 'DB')) {
+            return $this->err('Select the Invoice Custodian.');
+        }
+        if ($rcId === '' || !App\ExecuteRow('SELECT rc_id FROM fims.responsibility_code WHERE rc_id = ' . $this->str($rcId), 'DB')) {
+            return $this->err('Select the Region.');
+        }
+        if ($date !== '' && !preg_match('/^\d{4}-\d{2}-\d{2}$/', $date)) {
+            return $this->err('Issued Date is not a valid date.');
+        }
+        $series = App\ExecuteRow("SELECT series_from, series_to, status, series_code FROM {$this->table} WHERE series_id = {$seriesId}", 'DB');
+        if (!$series) {
+            return $this->err('Series not found.', 404);
+        }
+        if ($series['status'] !== 'ACTIVE') {
+            return $this->err('Series ' . $series['series_code'] . ' is ' . $series['status'] . ' — only an Active series can be issued from.');
+        }
+        if ($from < (int) $series['series_from'] || $to > (int) $series['series_to']) {
+            return $this->err('The range must fall within the series (' . $series['series_from'] . '–' . $series['series_to'] . ').');
+        }
+        $clash = App\ExecuteRow(
+            "SELECT issue_from, issue_to FROM {$this->tableIssuance}
+             WHERE series_id = {$seriesId} AND status = 'ACTIVE' AND issue_from <= {$to} AND issue_to >= {$from} LIMIT 1",
+            'DB'
+        );
+        if ($clash) {
+            return $this->err('Part of that range is already issued (' . $clash['issue_from'] . '–' . $clash['issue_to'] . ').');
+        }
+
+        $chunks = [];
+        if ($split > 0 && $split < ($to - $from + 1)) {
+            for ($a = $from; $a <= $to; $a += $split) {
+                $chunks[] = [$a, min($a + $split - 1, $to)];
+            }
+        } else {
+            $chunks[] = [$from, $to];
+        }
+
+        App\Execute('BEGIN', 'DB');
+        try {
+            foreach ($chunks as [$a, $b]) {
+                App\Execute(
+                    "INSERT INTO {$this->tableIssuance} (series_id, issue_from, issue_to, custodian_officer_id, rc_id, issued_date, remarks, created_by)
+                     VALUES ({$seriesId}, {$a}, {$b}, {$officerId}, " . $this->str($rcId) . ', '
+                        . ($date !== '' ? $this->str($date) : 'CURRENT_DATE') . ', '
+                        . (trim((string) ($data['remarks'] ?? '')) !== '' ? $this->str($data['remarks']) : 'NULL') . ", {$userId})",
+                    'DB'
+                );
+            }
+            App\Execute('COMMIT', 'DB');
+        } catch (\Exception $e) {
+            App\Execute('ROLLBACK', 'DB');
+            App\LogError('OrSiRegistryService::saveIssuance ' . $e->getMessage());
+
+            return $this->err('Failed to save the issuance.');
+        }
+
+        return json_encode(['success' => true, 'message' => count($chunks) === 1 ? 'Issuance saved.' : count($chunks) . ' issuances saved.', 'data' => ['count' => count($chunks)]]);
+    }
+
+    public function cancelIssuance(int $id, int $userId): string
+    {
+        $row = App\ExecuteRow("SELECT status FROM {$this->tableIssuance} WHERE issuance_id = {$id}", 'DB');
+        if (!$row) {
+            return $this->err('Issuance not found.', 404);
+        }
+        if ($row['status'] === 'CANCELLED') {
+            return $this->err('This issuance is already cancelled.');
+        }
+        App\Execute("UPDATE {$this->tableIssuance} SET status = 'CANCELLED', cancelled_by = {$userId}, cancelled_at = CURRENT_TIMESTAMP WHERE issuance_id = {$id}", 'DB');
+
+        return json_encode(['success' => true, 'message' => 'Issuance cancelled — its numbers are available again.']);
+    }
 }

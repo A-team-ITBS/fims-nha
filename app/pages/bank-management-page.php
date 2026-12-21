@@ -218,7 +218,9 @@ $bamCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css')
                                 <option value="NON_DRAWING_SAVINGS">Non-Drawing Savings</option>
                                 <option value="TIME_DEPOSIT">Time Deposit</option>
                                 <option value="TRUST">Trust</option>
+                                <option value="__other__">Others / Custom…</option>
                             </select>
+                            <input type="text" class="fims-input" id="field-account-type-other" maxlength="30" placeholder="Specify account type" style="display:none;margin-top:6px;">
                         </div>
                         <div class="fims-form-group">
                             <label class="fims-label">Region / Office (Responsibility Center)</label>
@@ -924,6 +926,8 @@ html.afims-dark[data-bs-theme="dark"] .fims-treasury-dark:where(#bamModule) .fim
         document.getElementById('field-account-name').value = '';
         document.getElementById('field-account-number').value = '';
         document.getElementById('field-account-type').value = '';
+        document.getElementById('field-account-type-other').value = '';
+        document.getElementById('field-account-type-other').style.display = 'none';
         document.getElementById('field-rc-id').value = '';
         document.getElementById('field-gl-account-id').value = '';
         document.getElementById('field-gl-search').value = '';
@@ -968,6 +972,23 @@ html.afims-dark[data-bs-theme="dark"] .fims-treasury-dark:where(#bamModule) .fim
         return bankSelect.value === '__other__' ? bankInput.value.trim() : bankSelect.value;
     }
 
+    // Account Type: a fixed list, or Others / Custom… with the type typed in (stored as that text).
+    const accountTypeSel = document.getElementById('field-account-type');
+    const accountTypeOther = document.getElementById('field-account-type-other');
+    accountTypeSel.addEventListener('change', function () {
+        accountTypeOther.style.display = this.value === '__other__' ? '' : 'none';
+        if (this.value === '__other__') accountTypeOther.focus();
+    });
+    function setAccountTypeValue(v) {
+        const known = Array.from(accountTypeSel.options).some(o => o.value === v && v !== '__other__');
+        accountTypeSel.value = known || !v ? v : '__other__';
+        accountTypeOther.value = known || !v ? '' : v;
+        accountTypeOther.style.display = accountTypeSel.value === '__other__' ? '' : 'none';
+    }
+    function getAccountTypeValue() {
+        return accountTypeSel.value === '__other__' ? accountTypeOther.value.trim() : accountTypeSel.value;
+    }
+
     function openAccountModal(id) {
         clearAccountModal();
         if (!id) {
@@ -984,7 +1005,7 @@ html.afims-dark[data-bs-theme="dark"] .fims-treasury-dark:where(#bamModule) .fim
                 document.getElementById('field-bank-account-id').value = d.bank_account_id;
                 document.getElementById('field-account-name').value = d.account_name || '';
                 document.getElementById('field-account-number').value = d.account_number || '';
-                document.getElementById('field-account-type').value = d.account_type || '';
+                setAccountTypeValue(d.account_type || '');
                 document.getElementById('field-rc-id').value = d.rc_id || '';
                 if (d.coa_account_id) {
                     document.getElementById('field-gl-account-id').value = d.coa_account_id;
@@ -1021,7 +1042,7 @@ html.afims-dark[data-bs-theme="dark"] .fims-treasury-dark:where(#bamModule) .fim
         const payload = {
             account_name: document.getElementById('field-account-name').value.trim(),
             account_number: document.getElementById('field-account-number').value.trim(),
-            account_type: document.getElementById('field-account-type').value,
+            account_type: getAccountTypeValue(),
             rc_id: document.getElementById('field-rc-id').value,
             coa_account_id: document.getElementById('field-gl-account-id').value,
             sl_code: document.getElementById('field-sl-selected-code-value').value,

@@ -980,6 +980,12 @@ class FtlaService
             // which defaults to the first real step after DRAFT (no FOR_RM_APPROVAL gating
             // without real org data to route it through — see the class doc comment).
             $status = ($statusIn === 'DRAFT' || $statusIn === 'CANCELLED') ? $statusIn : 'FOR_REVIEW';
+            // Internal callers only (Fund Sweeping): the FTLA is just the record of a transfer that is
+            // already approved — the JEV, reviewed by Accounting, is what actually moves the books.
+            // Never reachable from the form's own payload, which sends only DRAFT / nothing.
+            if (!empty($body['record_only']) && $statusIn === 'APPROVED' && $transferType === 'SETTLEMENT_TO_MAIN') {
+                $status = 'APPROVED';
+            }
 
             $uid        = $userId > 0 ? (string) $userId : 'NULL';
             $preparedBy = !empty($body['prepared_by']) ? $this->intOrNull($body['prepared_by']) : $uid;
@@ -1212,7 +1218,6 @@ class FtlaService
         }
 
         $total     = array_sum(array_column($debitLines, 'amount'));
-        $glService = new GeneralLedgerService();
         $startId   = $this->getJevStatusIdByName('FOR_SECTION_CHIEF');
         if ($startId === null) {
             return ['success' => false, 'message' => "Status 'FOR_SECTION_CHIEF' is not configured in fims.settings_status for journal entry vouchers."];
@@ -1259,13 +1264,9 @@ class FtlaService
                 'DB'
             );
 
-            $posted = $glService->postJev($jevId, $userId);
-            if (!$posted['success']) {
-                App\Execute('ROLLBACK', 'DB');
-
-                return ['success' => false, 'message' => $posted['message']];
-            }
-
+            // NOT posted here: the JEV is left at FOR_SECTION_CHIEF so Accounting reviews it (Section
+            // Chief -> Division Manager -> Department Manager) and only that final approval posts it to
+            // the General Ledger (DisbursementVoucherService::changeJevStatus()), like every other transaction.
             App\Execute('COMMIT', 'DB');
         } catch (\Exception $e) {
             App\Execute('ROLLBACK', 'DB');
@@ -1375,12 +1376,7 @@ class FtlaService
                 $ins($codes[(int) $f['bank_account_id']], 0, (float) $f['amount'], "{$label} via {$cur['ftla_number']} — from {$fromDesc}");
             }
 
-            $posted = (new GeneralLedgerService())->postJev($jevId, $userId);
-            if (!$posted['success']) {
-                App\Execute('ROLLBACK', 'DB');
-
-                return ['success' => false, 'message' => $posted['message']];
-            }
+            // NOT posted here — left at FOR_SECTION_CHIEF for Accounting's review chain, which posts it.
             App\Execute('COMMIT', 'DB');
         } catch (\Exception $e) {
             App\Execute('ROLLBACK', 'DB');
@@ -1776,7 +1772,7 @@ class FtlaService
             if (!empty($postsJev)) {
                 if (!empty($jevResult['jev_id'])) {
                     $jevNo = App\ExecuteScalar("SELECT jev_no FROM {$this->tableJev} WHERE jev_id = " . (int) $jevResult['jev_id'], 'DB');
-                    $message .= $jevNo ? " Payment JEV {$jevNo} posted." : ' Payment JEV posted.';
+                    $message .= $jevNo ? " JEV {$jevNo} sent to Accounting for review — it posts to the ledger once approved." : ' JEV sent to Accounting for review.';
                 } elseif (($cur['transfer_type'] ?? '') === 'SETTLEMENT_TO_MAIN') {
                     $message .= ' Settlement to Main Depository — no JEV was needed.';
                 } else {
