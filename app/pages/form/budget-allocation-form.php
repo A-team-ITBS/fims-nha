@@ -2974,9 +2974,10 @@ include_once __DIR__.'/../readone/print-preview-readone.php';
 		// (e.g. the "Generate RFA/LAA" link from a CBA). Skipped entirely in edit mode — editing an existing record should
 		// never trigger the "generate RFA/LAA from parent CBA" autofill flow.
 		const _urlParams = new URLSearchParams(window.location.search);
+		// cbaModal.open(null, { parentCbaId }) presets the same way as ?type=RFA&parent_cba_id= (Administration Fee → Create RFA).
 		const _presetType = CBA_EDIT_MODE ? '' :
-			(CBA_ALLOWED_TYPES.length === 1 ? CBA_ALLOWED_TYPES[0] : (_urlParams.get('type') || '').toUpperCase());
-		const _presetCbaId = CBA_EDIT_MODE ? '' : (_urlParams.get('parent_cba_id') || '').trim();
+			(CBA_ALLOWED_TYPES.length === 1 ? CBA_ALLOWED_TYPES[0] : (CBA_OPEN_PARENT_CBA ? 'RFA' : (_urlParams.get('type') || '').toUpperCase()));
+		const _presetCbaId = CBA_EDIT_MODE ? '' : (CBA_OPEN_PARENT_CBA ? String(CBA_OPEN_PARENT_CBA) : (_urlParams.get('parent_cba_id') || '').trim());
 
 		if ((_presetType === 'CBA' || _presetType === 'RFA' || _presetType === 'LAA') &&
 			(!CBA_ALLOWED_TYPES.length || CBA_ALLOWED_TYPES.indexOf(_presetType) !== -1)) {
@@ -3059,6 +3060,8 @@ include_once __DIR__.'/../readone/print-preview-readone.php';
 				if (!cba || !PROJECT_BLOCKS.length) return;
 
 				await blockCbaSelect(PROJECT_BLOCKS[0].id, cba);
+				// The opener's Payee and Description win over the ones the parent CBA just filled in (cbaModal.open()'s parentCbaId).
+				if (CBA_OPEN_PARENT_CBA) cbaApplyOpenerPayeeAndDescription();
 			});
 		}
 		// ─────────────────────────────────────────────────────────────────
@@ -3084,15 +3087,28 @@ include_once __DIR__.'/../readone/print-preview-readone.php';
 			// person on fims.accountable_officers, not a row in fims.vendors. postToApi() sends an unmatched
 			// typed name as payee_name (vendor_id null), which is exactly what this is. If the name DOES
 			// happen to match a vendor on file, vendEnsure() resolves it to that vendor — also correct.
-			if (CBA_OPEN_PAYEE) {
-				var payeeEl = vendEl('vendor_search');
-				if (payeeEl) payeeEl.value = CBA_OPEN_PAYEE;
-			}
 			// Description, when the opener wrote one (the petty cash replenishment RFA) — the user can still edit it.
-			if (CBA_OPEN_DESCRIPTION) {
-				var descOpenEl = document.getElementById('project_description');
-				if (descOpenEl) descOpenEl.value = CBA_OPEN_DESCRIPTION;
+			cbaApplyOpenerPayeeAndDescription();
+		}
+	}
+
+	// The opener's Payee (cbaModal.open()'s payeeName) and Description, typed into the boxes a user would type into. Also re-run after a preset
+	// parent CBA (parentCbaId) has filled in its own vendor and description, so the opener's win: the vendor pick is cleared first, so the typed
+	// payee is sent as payee_name (or resolved to the vendor of that name by vendEnsure()).
+	function cbaApplyOpenerPayeeAndDescription() {
+		if (CBA_OPEN_PAYEE) {
+			var payeeEl = vendEl('vendor_search');
+			if (payeeEl && payeeEl.value !== CBA_OPEN_PAYEE) {
+				if (CBA_OPEN_PARENT_CBA) cbaClearVendor();
+				payeeEl.value = CBA_OPEN_PAYEE;
 			}
+		}
+		if (CBA_OPEN_DESCRIPTION) {
+			var descOpenEl = document.getElementById('project_description');
+			if (descOpenEl) descOpenEl.value = CBA_OPEN_DESCRIPTION;
+			// the "↻ Autofilled from CBA …" hint (cbaRecomputeDescriptionFromParents()) no longer describes this text
+			var descHintEl = document.getElementById('project_description_autofill_hint');
+			if (descHintEl && CBA_OPEN_PARENT_CBA) { descHintEl.style.display = 'none'; descHintEl.textContent = ''; }
 		}
 	}
 
@@ -6306,7 +6322,10 @@ include_once __DIR__.'/../readone/print-preview-readone.php';
 				// already known to exceed what's actually available. Skipped in edit mode: an existing saved
 				// record keeps its own historical Requested Amount instead of being overwritten by today's balance.
 				if (!CBA_EDIT_MODE) {
-					baaSetAmount(idx, 'requested', amt);
+					// ... unless the opener said how much each line of this preset parent CBA requests (cbaModal.open()'s lineAmounts)
+					var openerAmt = (CBA_OPEN_LINE_AMOUNTS && String(parentId) === String(CBA_OPEN_PARENT_CBA))
+						? (CBA_OPEN_LINE_AMOUNTS[String(rec.budget_line_item_id)] || 0) : null;
+					baaSetAmount(idx, 'requested', openerAmt !== null ? openerAmt : amt);
 					recomputeBaaTotals();
 				}
 				baaValidateRequestedAmount(idx);
@@ -7972,7 +7991,10 @@ include_once __DIR__.'/../readone/print-preview-readone.php';
 		if (!confirmed) return;
 		var decision = CBA_SUBMIT_DECISION;
 
-		var submitBtn = this.querySelector('button[type="submit"]');
+		// By id, not this.querySelector(): in modal mode cbaModal.open() moves the button bar (.form-actions) into #cba-modal-foot, OUTSIDE the
+		// <form> (the button submits it through form="cba_form"), so the form has no submit button among its own children and every modal Submit
+		// threw "Cannot set properties of null (setting 'disabled')" right after the confirmation — nothing was sent.
+		var submitBtn = document.getElementById('submit_cba_btn') || this.querySelector('button[type="submit"]');
 		submitBtn.disabled = true;
 		submitBtn.innerHTML = '<span>' + decision.busy + '&hellip;</span>';
 
@@ -8425,6 +8447,12 @@ include_once __DIR__.'/../readone/print-preview-readone.php';
 	var CBA_OPEN_NO_CHECKLIST = false;   // cbaModal.open(null, { hideChecklist: true }) — petty cash RFAs (establishing a fund / a replenishment) have no Requirements Checklist
 	var CBA_OPEN_COE_LINES = [];   // cbaModal.open(null, { directCoe, coeLines: [{ code, amount }] }) — one Direct COE block per account code (the petty cash replenishment RFA: the PCVs' expense accounts)
 	var CBA_OPEN_DESCRIPTION = '';   // cbaModal.open(null, { description }) — prefilled Description (e.g. the petty cash replenishment RFA)
+	// cbaModal.open(null, { parentCbaId, lineAmounts: [{ budget_line_item_id, amount }] }) — a new RFA that opens with ONE block on that parent
+	// CBA and, on its lines, these Requested Amounts instead of the CBA's whole Available Balance (a line not listed gets 0). The opener's Payee and
+	// Description are kept over the CBA's own (cbaAutofillHeaderFromParent() / cbaRecomputeDescriptionFromParents() would replace them).
+	// Administration Fee → FMD's "Create RFA": the billing's own CBA, the fee spread over its lines (AdminFeeService::rfaSeed()).
+	var CBA_OPEN_PARENT_CBA = 0;
+	var CBA_OPEN_LINE_AMOUNTS = null;   // { budget_line_item_id: amount } or null
 
 	function cbaResetState() {
 		cbaPvReset();   // the live preview pane starts empty too
@@ -8435,6 +8463,8 @@ include_once __DIR__.'/../readone/print-preview-readone.php';
 		CBA_OPEN_REQUESTED_AMOUNT = 0;
 		CBA_OPEN_PAYEE = '';
 		CBA_OPEN_DESCRIPTION = '';
+		CBA_OPEN_PARENT_CBA = 0;
+		CBA_OPEN_LINE_AMOUNTS = null;
 		CBA_OPEN_COE_LINES = [];
 		CBA_OPEN_NO_CHECKLIST = false;
 		var descHintReset = document.getElementById('project_description_autofill_hint');
@@ -8509,6 +8539,9 @@ include_once __DIR__.'/../readone/print-preview-readone.php';
 			//             registry's "Create RFA" asks for (pcf-page.php -> ?open=new&coe=1&amount=… ->
 			//             mrq_new()), the amount being the fund's own Authorized Amount. Both are ignored for
 			//             CBA, which seeds its own single block regardless.
+			// open(null, { parentCbaId, lineAmounts, payeeName, description })
+			//           — a new RFA on that parent CBA, its lines requesting lineAmounts (Administration Fee → Create RFA;
+			//             see CBA_OPEN_PARENT_CBA).
 			open: function(id, opts) {
 				var container = document.querySelector('.cba-form-container');
 				if (CBA_PRISTINE_HTML === null) CBA_PRISTINE_HTML = container.innerHTML; // first open: still untouched
@@ -8521,6 +8554,14 @@ include_once __DIR__.'/../readone/print-preview-readone.php';
 				CBA_OPEN_DESCRIPTION = (opts && typeof opts.description === 'string') ? opts.description.trim() : '';
 				CBA_OPEN_NO_CHECKLIST = !!(opts && opts.hideChecklist);
 				CBA_OPEN_COE_LINES = (opts && Array.isArray(opts.coeLines)) ? opts.coeLines.filter(function(l) { return l && l.code; }) : [];
+				CBA_OPEN_PARENT_CBA = (opts && Number(opts.parentCbaId) > 0) ? Number(opts.parentCbaId) : 0;
+				CBA_OPEN_LINE_AMOUNTS = null;
+				if (CBA_OPEN_PARENT_CBA && opts && Array.isArray(opts.lineAmounts)) {
+					CBA_OPEN_LINE_AMOUNTS = {};
+					opts.lineAmounts.forEach(function(l) {
+						if (l && Number(l.budget_line_item_id) > 0) CBA_OPEN_LINE_AMOUNTS[String(Number(l.budget_line_item_id))] = Number(l.amount) || 0;
+					});
+				}
 
 				// create or edit — decided here, before cbaBoot() reads it. The markup was just reset to the server's
 				// "create" rendering, so the edit-only parts are switched on (or left off) now.

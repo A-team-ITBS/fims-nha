@@ -313,8 +313,10 @@ class DisbursementVoucherService
         $fields['_remittanceId'] = ($remittanceId !== null && $remittanceId !== '' && ctype_digit((string) $remittanceId)) ? (int) $remittanceId : null;
 
         // An ADMIN FEE DV (Administration Fee → Collect Admin Fee → Create Admin Fee DV) collects the fee of ONE approved project billing for the
-        // NHA Corporate Fund, on the SAME RFA as the billing DV. The fee is not spent from that RFA: no balance check (checkAmountAgainstRfas),
-        // not counted in its paid amount (priorPaymentsForRfa) and the RFA's dv_id stays on the billing DV (linkRfas). Checked / linked by AdminFeeService.
+        // NHA Corporate Fund, on the RFA FMD raised for that fee (admin_fee_billings.rfa_allocation_id, Approved) — it draws from that RFA like any DV:
+        // balance check (checkAmountAgainstRfas), counted in its paid amount (priorPaymentsForRfa), the RFA's dv_id (linkRfas) — AdminFeeService::spendsFromSql().
+        // LEGACY: an Admin Fee DV made before FMD's RFA cites the billing DV's RFA and does not spend from it (no balance check, not counted, dv_id stays
+        // on the billing DV). Checked / linked by AdminFeeService (validateDvLink / syncDvLink).
         $adminFeeId = $body['admin_fee_id'] ?? null;
         $fields['_adminFeeId'] = ($adminFeeId !== null && $adminFeeId !== '' && ctype_digit((string) $adminFeeId)) ? (int) $adminFeeId : null;
 
@@ -842,7 +844,7 @@ class DisbursementVoucherService
              FROM {$this->table} dv
              LEFT JOIN {$this->tableSettingsStatus} st ON st.id = dv.status_id
              WHERE {$rfaId} = ANY(dv.rfa_allocation_ids){$exclude}
-               AND dv.admin_fee_id IS NULL   -- an Admin Fee DV cites its billing's RFA but does not spend from it
+               AND " . AdminFeeService::spendsFromSql('dv', (string) $rfaId) . "   -- an Admin Fee DV spends from FMD's RFA for its fee only (not a legacy one on the billing's RFA)
                AND COALESCE(st.name, '') NOT IN ('CANCELLED', 'REJECTED')",
             'DB'
         );
@@ -891,7 +893,7 @@ class DisbursementVoucherService
                     SELECT dv.dv_id FROM {$this->table} dv
                     LEFT JOIN {$this->tableSettingsStatus} st ON st.id = dv.status_id
                     WHERE a.allocation_id = ANY(dv.rfa_allocation_ids) AND COALESCE(st.name, '') NOT IN ('CANCELLED', 'REJECTED')
-                      AND dv.admin_fee_id IS NULL   -- an Admin Fee DV never becomes the RFA's dv_id (it stays on the billing DV)
+                      AND " . AdminFeeService::spendsFromSql('dv', 'a.allocation_id') . "   -- a legacy Admin Fee DV never becomes the billing RFA's dv_id; on FMD's RFA it does
                     ORDER BY dv.dv_id DESC LIMIT 1)
                  WHERE a.allocation_id IN ({$idList})",
                 'DB'
@@ -1174,7 +1176,7 @@ class DisbursementVoucherService
                 'DB'
             ) ?: [];
 
-            // Disbursement for the year: the gross of every other ACTIVE voucher (not CANCELLED / REJECTED, not an Admin Fee DV) that draws on an RFA
+            // Disbursement for the year: the gross of every other ACTIVE voucher (not CANCELLED / REJECTED, not a legacy Admin Fee DV on its billing's RFA) that draws on an RFA
             // / LAA with an obligation on these lines, spread like the COB sheet does it — over the RFAs / LAAs the voucher cites in proportion to
             // what each obligated (its converted earmarks), and over each one's lines the same way — so only the part that sits on THESE lines
             // counts and a voucher is never counted twice. Read from the vouchers' own rfa_allocation_ids, not budget_allocation.dv_id, which
@@ -1192,7 +1194,7 @@ class DisbursementVoucherService
                                          FROM unnest(dv.rfa_allocation_ids) AS c2(allocation_id)
                                          JOIN fims.budget_line_item_earmark e2 ON e2.allocation_id = c2.allocation_id AND e2.status = 'converted') tot
                   WHERE e.budget_line_item_id IN (" . implode(',', $lineIds) . ")
-                    AND dv.admin_fee_id IS NULL
+                    AND " . AdminFeeService::spendsFromSql('dv', 'cited.allocation_id') . "   -- an Admin Fee DV counts on FMD's RFA for its fee only
                     AND COALESCE(st.name, '') NOT IN ('CANCELLED', 'REJECTED'){$notThis}",
                 'DB'
             ), 2);
@@ -1494,7 +1496,10 @@ class DisbursementVoucherService
         if ($f['_payrollPeriodId'] && $f['_rfaRows']) {
             return $this->checkPayrollAgainstRfas($f, $excludeDvId);
         }
-        if ($f['_payrollPeriodId'] || $f['_remittanceId'] || $f['_dvRemit'] || $f['_adminFeeId'] || !$f['_rfaRows']) {
+        // An Admin Fee DV is checked against FMD's RFA for its fee like any DV; only a legacy one (its billing has no FMD RFA — the DV cites the
+        // billing DV's RFA, whose balance the fee never used) is not.
+        $legacyAdminFee = $f['_adminFeeId'] && !(new AdminFeeService())->usesFeeRfa((int) $f['_adminFeeId']);
+        if ($f['_payrollPeriodId'] || $f['_remittanceId'] || $f['_dvRemit'] || $legacyAdminFee || !$f['_rfaRows']) {
             return [[], null];
         }
         // A payroll RFA (Payroll Management → Create RFA) belongs to its month's payroll DV alone — it must be used up by it exactly.
@@ -3870,7 +3875,7 @@ class DisbursementVoucherService
                     SELECT dv.dv_id FROM {$this->table} dv
                     LEFT JOIN {$this->tableSettingsStatus} st ON st.id = dv.status_id
                     WHERE a.allocation_id = ANY(dv.rfa_allocation_ids) AND COALESCE(st.name, '') NOT IN ('CANCELLED', 'REJECTED')
-                      AND dv.admin_fee_id IS NULL   -- an Admin Fee DV never becomes the RFA's dv_id (it stays on the billing DV)
+                      AND " . AdminFeeService::spendsFromSql('dv', 'a.allocation_id') . "   -- a legacy Admin Fee DV never becomes the billing RFA's dv_id; on FMD's RFA it does
                     ORDER BY dv.dv_id DESC LIMIT 1)
                  WHERE a.dv_id = {$dvId}",
                 'DB'

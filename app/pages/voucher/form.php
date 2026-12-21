@@ -896,7 +896,9 @@ let vf_payrollPeriodId = null; // imported payroll month (payroll_period_id) thi
 let vf_payrollGovShare = 0;    // that month's government share: in its JEV (not in Amount / deductions / net) and drawn from its RFA
 let vf_remittanceId = null;    // payroll remittance this DV pays — the month's agencies (GSIS / BIR / …), one DV per month — Voucher?remittance={id} — or null (no RFA needed)
 let vf_adminFeeId = null;      // approved admin fee billing this DV collects the fee of — Administration Fee → Collect Admin Fee → Voucher?admin_fee={id} — or null.
-                               // Its RFA is the billing DV's RFA, selected for the user (not locked — another RFA can be picked); the fee does not use the RFA's balance (see vf_applyAdminFee()).
+                               // Its RFA is the one FMD raised for the fee (admin_fee_billings.rfa_allocation_id), locked; the fee uses its balance. A legacy Admin Fee DV
+                               // (made before FMD's RFA) has the billing DV's RFA, not locked, and the fee does not use its balance (see vf_applyAdminFee()).
+let vf_adminFeeRfaLocked = false;   // the Admin Fee DV's RFA chip cannot be removed nor another RFA searched (dv-data / admin_fee says rfa_locked)
 let vf_dvRemitVendors = [];   // the vendors the month's open withholding came from (new Remittance DV only) — the select under the claimant
 let vf_dvRemit = null;       // {period, type}: a month's EWT / Withholding VAT / Penalty Tax this DV pays to BIR — Remittance List "Remit" → Voucher?remit_period=YYYY-MM&remit_type={type} — or null (no RFA needed)
 let vf_payrollMonths = [];     // imported payroll months a DV can be prepared from (GET payroll-management/available)
@@ -1059,6 +1061,7 @@ function vf_reset() {
     vf_payrollGovShare = 0;
     vf_remittanceId = null;
     vf_adminFeeId = null;
+    vf_adminFeeRfaLocked = false;
     $vf('vf-rfa-col').style.display = '';
     $vf('vf-rfa-breakdown').style.display = '';
     vf_dvRemit = null;
@@ -1540,7 +1543,7 @@ function vf_renderRfaChips() {
         return `<div class="vf-rfa-chip">
             <div class="vf-rfa-chip-hdr">
                 <strong>${vf_esc(r.allocation_number)}</strong>
-                <button type="button" class="vf-rfa-chip-remove" title="Remove" onclick="vf_removeRfa('${id}')">&times;</button>
+                ${vf_adminFeeRfaLocked ? '' : `<button type="button" class="vf-rfa-chip-remove" title="Remove" onclick="vf_removeRfa('${id}')">&times;</button>`}
             </div>
             <dl class="vf-rfa-chip-dl">
                 <div><dt>Department</dt><dd>${vf_esc(r.department_name) || 'Unassigned'}</dd></div>
@@ -1565,8 +1568,8 @@ let vf_renderedGross = 0;    // gross the table was last rendered/summed to; vf_
 
 function vf_rfaBreakdownRows() {
     const rows = [];
-    // An Admin Fee DV: ONE account line = the fee (editable — saving updates the billing's fee), on the selected RFA (the billing DV's by default; the fee does not
-    // use the RFA's balance). Its account is the entry's debit (Account Code, from AdminFeeService::entryFor()), not a spread over the RFA's lines.
+    // An Admin Fee DV: ONE account line = the fee (editable — saving updates the billing's fee), on the selected RFA (FMD's RFA for the fee, locked, whose balance
+    // it uses; a legacy DV: the billing DV's, whose balance it does not). Its account is the entry's debit (Account Code, from AdminFeeService::entryFor()), not a spread over the RFA's lines.
     if (vf_adminFeeId) {
         const r = vf_rfas[vf_selectedRfaIds[0]];
         const code = $vf('vf-account-code').value.trim();
@@ -3130,7 +3133,7 @@ function vf_applyRemittance(d) {
 /**
  * Administration Fee's "Create Admin Fee DV" (Voucher?admin_fee={id}, read when this form loads — see the end of this script): a new DV
  * collecting the admin fee of ONE approved project billing for the NHA Corporate Fund — GET admin-fee/dv-data/{id}: claimant, particulars,
- * account, amount (= the fee), the entry (Dr 5-02-14-990 Assistance/Subsidies/Contribution-Others, Cr 4-02-02-340 Management Fees) and the billing DV's RFA.
+ * account, amount (= the fee), the entry (AdminFeeService::entryFor()) and the RFA FMD raised for the fee (Approved; locked — rfa_locked).
  */
 async function vf_openForAdminFee(adminFeeId) {
     await vf_open(0);
@@ -3145,7 +3148,7 @@ async function vf_openForAdminFee(adminFeeId) {
     }
 }
 
-/** Fills the form like a remittance (claimant, particulars, amount, entry), then selects the billing DV's RFA (not locked). */
+/** Fills the form like a remittance (claimant, particulars, amount, entry), then selects FMD's RFA for the fee (locked; a legacy DV: the billing DV's RFA, not locked). */
 async function vf_applyAdminFee(d) {
     vf_adminFeeId = Number(d.admin_fee_id);
     vf_fillRemittance(d);   // claimant / particulars / amount / entry lines / card; hides vendor, deductions (and the RFA column — shown again below)
@@ -3156,10 +3159,13 @@ async function vf_applyAdminFee(d) {
 }
 
 /**
- * The Admin Fee DV's RFA: the billing DV's own RFA(s), picked for the user like any other redirect (Voucher?po= / ?rfa=) — not locked: the
- * chip can be removed and another RFA searched. The fee does not use the RFA's balance, so the balance checks are left out for this DV.
+ * The Admin Fee DV's RFA: the RFA FMD raised for the fee (d.rfa_locked — AdminFeeService::dvCard()): locked, the chip cannot be removed nor
+ * another RFA searched, and the fee is checked against its balance (the server refuses any other RFA — validateDvLink()). A LEGACY Admin Fee
+ * DV (made before FMD's RFA, no rfa_locked) has the billing DV's own RFA(s), picked for the user like Voucher?po= / ?rfa= — not locked, and the
+ * fee does not use its balance.
  */
 async function vf_selectAdminFeeRfa(ids, d) {
+    vf_adminFeeRfaLocked = !!d?.rfa_locked;
     const qs = vf_id ? `?exclude_dv_id=${vf_id}` : '';
     const rows = await Promise.all(ids.map(id => vf_getJson(`voucher/rfa/read/${id}${qs}`).then(j => j.data).catch(() => null)));
     rows.filter(Boolean).forEach(r => { vf_rfas[r.allocation_id] = r; });
@@ -3183,8 +3189,8 @@ async function vf_selectAdminFeeRfa(ids, d) {
     $vf('vf-sec-b-note').style.display = 'none';      // "amounts are filled in from the RFAs" does not apply: the amount is the fee
     $vf('vf-claimant-title').textContent = 'Claimant & RFA';
     $vf('vf-claimant-grid').classList.remove('vf-remit-on');
-    $vf('vf-rfa-search').disabled = false;   // not locked: the billing DV's RFA is only picked for the user, like Voucher?po= / ?rfa=
-    $vf('vf-rfa-search').placeholder = 'Search RFA number or reference no…';
+    $vf('vf-rfa-search').disabled = vf_adminFeeRfaLocked;   // FMD's RFA is locked; a legacy DV's billing RFA is only picked for the user, like Voucher?po= / ?rfa=
+    $vf('vf-rfa-search').placeholder = vf_adminFeeRfaLocked ? 'Locked — FMD\'s RFA for this admin fee' : 'Search RFA number or reference no…';
     $vf('vf-rfa-note').textContent = d?.rfa_note || '(the billing DV\'s RFA is selected; the fee does not use its balance)';
     $vf('vf-dept-project').value = [...new Set(rows.filter(Boolean).map(r => r.department_name).filter(Boolean))].join('; ');
     vf_renderRfaChips();
@@ -3449,13 +3455,13 @@ function vf_validate() {
     // (persistJournalEntry() allows that for this pre-fill path); Accounting picks the Book when it
     // saves the Journal Entry at the FOR_ACCOUNTING stage, where it is required.
     // a remittance DV pays deductions the payroll DV's RFA already obligated — no RFA of its own
-    check(vf_remittanceId || vf_dvRemit || vf_selectedRfaIds.length > 0, 'rfa', vf_adminFeeId ? 'The billing DV has no RFA.' : 'At least one RFA is required.');
+    check(vf_remittanceId || vf_dvRemit || vf_selectedRfaIds.length > 0, 'rfa', vf_adminFeeId ? 'The Admin Fee DV has no RFA (FMD\'s RFA for the fee could not be loaded).' : 'At least one RFA is required.');
     check(!!$vf('vf-claimant').value.trim(), 'claimant', 'Payee Name is required.');
     check(!!$vf('vf-particulars').value.trim(), 'particulars', 'Particulars is required.');
     check((vf_numVal($vf('vf-gross').value)) > 0, 'gross', 'Amount must be greater than zero.');
     // Same ceiling the server enforces: a manual DV can't draw more than its RFA(s) have left (RFAs with no
     // known budget are ignored; payroll/remittance DVs take their amount from their own import).
-    if (!vf_payrollPeriodId && !vf_remittanceId && !vf_dvRemit && !vf_adminFeeId) {   // an Admin Fee DV does not use its RFA's balance
+    if (!vf_payrollPeriodId && !vf_remittanceId && !vf_dvRemit && (!vf_adminFeeId || vf_adminFeeRfaLocked)) {   // an Admin Fee DV uses FMD's RFA's balance (a legacy one on the billing's RFA does not)
         const known = vf_selectedRfaIds.map(id => vf_rfas[id]).filter(r => r && Number(r.budget_amount) > 0);
         const remaining = known.reduce((s, r) => s + (Number(r.remaining_balance) || 0), 0);
         if (known.length && vf_numVal($vf('vf-gross').value) - remaining > 0.005) {

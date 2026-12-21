@@ -340,7 +340,15 @@ A record takes ONE CIP / WIP account entry at most (other accounts may be added 
 ### admin_fee.php (`AdminFeeService`, tables `fims.admin_fee_rates` / `fims.admin_fee_billings`; pages `app/pages/admin-fee-page.php`, `app/pages/admin-fee-rates-page.php`)
 - `GET|POST /admin-fee/rates`, `PUT|DELETE /admin-fee/rates/{id}` - the admin fee rate (one Active); writes: Accounting (RC 012) and superadmin.
 - `GET /admin-fee/billings`, `GET /admin-fee/available-dvs`, `POST /admin-fee/billings`, `DELETE /admin-fee/billings/{id}`, `POST /admin-fee/billings/submit` (Accounting),
-  `POST /admin-fee/billings/{id}/decide`, `POST /admin-fee/billings/return` (FMD, RC 013), `GET /admin-fee/dv-data/{id}` (the Admin Fee DV form fill).
+  `POST /admin-fee/billings/{id}/decide`, `POST /admin-fee/billings/return` (FMD, RC 013), `GET /admin-fee/dv-data/{id}` (the Admin Fee DV form fill —
+  needs the billing's FMD RFA to be Approved; the DV is locked to it).
+- `PATCH /admin-fee/billings/{id}/rfa {allocation_id}` - FMD (RC 013) / superadmin: link the RFA just raised for an APPROVED billing's fee
+  (called by `memo-req-page.php` `mrq_onMemoSaved()` after the Admin Fee page's "Create RFA" → `RfaLaaMemoRequestPage?open=new&…&afee={id}`);
+  403 for anyone else; refused when the billing is not APPROVED, already has a live Admin Fee DV / FTLA memo / RFA, or the allocation is not a live
+  RFA or already pays another billing (`AdminFeeService::linkRfa()`).
+- `GET /admin-fee/billings/{id}/rfa-seed` - FMD / superadmin: what "Create RFA" opens the RFA form with — the billing's parent CBA and the fee
+  spread over its budget lines (`{parent_cba_id, parent_cba_number, lines: [{budget_line_item_id, amount}], fee_amount, note}`, `AdminFeeService::rfaSeed()`);
+  `parent_cba_id` only when the caller's office can see that CBA (same office scope as `GET /budget_allocation/all`), else null + `note`; 403 for non-FMD.
 - `GET /admin-fee/schedule?program_code=&sub_program_code=&from=YYYY-MM&to=YYYY-MM` - the Administration Fee Schedule of one fund for a period (read-only;
   default this quarter, at most 24 months). `GET /admin-fee/schedule/export` - the same as an .xlsx (`{success, filename, mime, data}` base64), extra params
   `expenses` (ignored while `AdminFeeService::SHOW_ADMIN_EXPENSES` is false — hidden for now), `prepared_name|position`, `reviewed_name|position`, `certified_name|position`; the page's "Export Schedule (.xlsx)" button calls it.

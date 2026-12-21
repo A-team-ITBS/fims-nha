@@ -8,10 +8,14 @@ namespace PHPMaker2024\FIMS;
  *   1. Accounting: "Select Billing DVs" → the picked DVs are added as DRAFT rows; the fee is computed at once (billing amount x the Active rate).
  *   2. Accounting: "Submit all to FMD" → every DRAFT row goes FOR_FMD (For FMD Approval).
  *   3. FMD: Approve / Disapprove each row, then "Submit all" → back to Accounting as APPROVED / DISAPPROVED (a disapproved row can be removed).
+ *   3b. FMD: "Create RFA" on an APPROVED row (af_createRfa) → the RFA/LAA Memo Request page (RfaLaaMemoRequestPage?open=new&cba=&cbalines=&payee=&desc=&afee=<id>)
+ *       opens its New RFA form filled in (one block on the billing's own CBA, the fee spread over its budget lines — GET /admin-fee/billings/{id}/rfa-seed;
+ *       payee NHA Corporate Fund); once saved it is linked to the row
+ *       (memo-req-page.php mrq_onMemoSaved() → PATCH /admin-fee/billings/{id}/rfa → AdminFeeService::linkRfa()) and goes through the memo review chain.
  *   4. Accounting: "Collect Admin Fee" → tick APPROVED rows, then
- *      - "Create Admin Fee DV" (exactly ONE row — one DV per billing, so it matches the billing's RFA) redirects to the Disbursement Voucher page
- *        (Voucher?admin_fee=<id>), whose New Disbursement Voucher form opens filled in (payee NHA Corporate Fund, the billing DV's RFA selected — not locked, it can be changed;
- *        the fee does not use the RFA's balance);
+ *      - "Create Admin Fee DV" (exactly ONE row, whose RFA from FMD is Approved — one DV per billing) redirects to the Disbursement Voucher page
+ *        (Voucher?admin_fee=<id>), whose New Disbursement Voucher form opens filled in (payee NHA Corporate Fund, FMD's RFA locked — the fee uses its balance;
+ *        an older Admin Fee DV made before FMD's RFA keeps the billing DV's RFA and does not use its balance);
  *        the row shows "In DV" while the DV runs its chain and "Collected" once it is released. A cancelled / deleted DV frees it.
  *      - "Create FTLA Request Memo" (one or more rows) redirects to CheckDisbursementVoucherPage?ftla_request=1&amount=&particulars=&subject=&type=ADMIN_FEE_FUND_TRANSFER[&rfa=]
  *        — its "FTLA Preparation" tab opens with the FTLA Request Memo filled in, to Submit to Treasury (saved as a
@@ -49,7 +53,7 @@ $_af_api = preg_match('~/api$~', $_af_api) ? $_af_api : $_af_api . '/api';
         </div>
         <div>
             <h1 class="app-page-title">Administration Fee</h1>
-            <p class="app-page-subtitle">Pick the released project billings, check the computed fee, send them to FMD for approval, then create the Admin Fee DV.</p>
+            <p class="app-page-subtitle">Pick the released project billings, check the computed fee, send them to FMD for approval and its RFA, then create the Admin Fee DV.</p>
         </div>
         <div class="app-page-header-actions">
             <button id="af-refresh" type="button" class="nha-btn-hdr" title="Refresh">
@@ -187,11 +191,11 @@ $_af_api = preg_match('~/api$~', $_af_api) ? $_af_api : $_af_api . '/api';
             </div>
             <div class="nha-modal-body">
                 <p class="u-text-sm u-text-muted" style="margin:0 0 12px;">Tick the approved billings, then choose how to collect their admin fee for the <b>NHA Corporate Fund</b> (paid from the project's fund):<br>
-                    <b>Create Admin Fee DV</b> — tick <b>one</b> billing (one DV per billing, so it matches its RFA): opens the Disbursement Voucher page with the new DV filled in, the billing's RFA selected (you can change it; the fee does not use its balance), for you to check and save.<br>
+                    <b>Create Admin Fee DV</b> — tick <b>one</b> billing whose RFA from FMD is <b>Approved</b> (one DV per billing): opens the Disbursement Voucher page with the new DV filled in, on that RFA (locked; the fee uses its balance), for you to check and save.<br>
                     <b>Create FTLA Request Memo</b> — tick one or more: opens the FTLA page with the memo asking Treasury for the fund transfer, filled in for you to submit to Treasury and print.</p>
                 <div class="nha-tbl-scroll">
                     <table class="nha-tbl">
-                        <thead><tr><th class="af-chk"><input type="checkbox" id="af-d-all" title="Select all"></th><th>DV Number</th><th>RFA No.</th><th>Date</th><th>Program / Project</th><th class="u-text-right">Billing Amount</th><th class="u-text-right">Admin Fee</th></tr></thead>
+                        <thead><tr><th class="af-chk"><input type="checkbox" id="af-d-all" title="Select all"></th><th>DV Number</th><th>RFA No. (FMD)</th><th>Date</th><th>Program / Project</th><th class="u-text-right">Billing Amount</th><th class="u-text-right">Admin Fee</th></tr></thead>
                         <tbody id="af-d-tbody"></tbody>
                     </table>
                 </div>
@@ -287,6 +291,9 @@ const AF_API = <?= json_encode($_af_api) ?> + '/admin-fee';
 // ?ftla_request=1&amount=&particulars=&subject=[&rfa=] switches to that tab and opens the FTLA Request Memo filled in
 const AF_FTLA = <?= json_encode(GetUrl('CheckDisbursementVoucherPage')) ?>;
 const AF_VOUCHER = <?= json_encode(GetUrl('Voucher')) ?>; // DV Processing → Disbursement Voucher: ?admin_fee=<id> (new Admin Fee DV of one billing), ?dv=<dv_id> (view)
+// RFA/LAA Memo Request page: FMD's "Create RFA" → ?open=new&coe=1&amount=&payee=&desc=&afee=<id> opens its form filled in; once the RFA is saved
+// memo-req-page.php's mrq_onMemoSaved() links it to the billing (PATCH /admin-fee/billings/{id}/rfa → AdminFeeService::linkRfa())
+const AF_RFA_PAGE = <?= json_encode(GetUrl('RfaLaaMemoRequestPage')) ?>;
 const af = { rows: [], perms: {}, rate: null, avail: [], picked: new Set(), dvPick: new Set(), funds: [], timer: null, programsLoaded: false, page: 1 };
 const AF_PAGE_SIZE = 15;   // rows per page of the main table (the TOTAL row counts every filtered row, not only the page)
 const $af = id => document.getElementById(id);
@@ -318,8 +325,20 @@ const af_feeDv = r => {
     }
     return '';
 };
+// The RFA FMD raised for an APPROVED row's fee (fee_rfa_id: admin_fee_billings.rfa_allocation_id, not deleted). The Admin Fee DV cites it once it is Approved.
+const af_rfaApproved = r => !!r.fee_rfa_id && r.fee_rfa_status === 'Approved';
+const af_feeRfa = r => {
+    if (r.status !== 'APPROVED') return '';
+    if (r.fee_rfa_id) {
+        return `<div class="u-text-xs u-mt-4"><span class="nha-bdg nha-bdg-${af_rfaApproved(r) ? 'green' : 'amber'}">RFA</span>
+            <span class="nha-mono">${af_esc(r.fee_rfa_number)}</span> <span class="u-text-muted">· ${af_esc(r.fee_rfa_status || 'no status')}</span></div>`;
+    }
+    return r.disbursement_voucher_id || af_inMemo(r) ? '' : `<div class="u-text-xs u-text-muted u-mt-4">Awaiting FMD's RFA</div>`;
+};
 // APPROVED rows still to collect: no live Admin Fee DV and no live FTLA Request Memo
 const af_freeApproved = () => af.rows.filter(x => x.status === 'APPROVED' && !x.disbursement_voucher_id && !af_inMemo(x));
+// FMD: an APPROVED row still to collect that has no RFA for its fee yet → "Create RFA"
+const af_needsRfa = r => r.status === 'APPROVED' && !r.disbursement_voucher_id && !af_inMemo(r) && !r.fee_rfa_id;
 const af_project = r => `<b>${af_esc(r.program_code || '')}</b> ${af_esc(r.program_name || '')}
     <div class="u-text-xs u-text-muted">${af_esc(r.project_name || r.project_code || '—')}${r.more_projects ? ` · +${r.more_projects} more` : ''}</div>`;
 
@@ -400,7 +419,7 @@ async function af_load() {
             af_showNoData(e.message);   // never leave the table on "Loading…"
             throw e;                    // af_busy shows the error as a toast
         }
-        af.rows = r.data; af.perms = r.permissions || {}; af.rate = r.rate;
+        af.rows = r.data; af.perms = r.permissions || {}; af.rate = r.rate; af.payee = r.payee || 'NHA Corporate Fund';
         $af('af-pick').hidden = !af.perms.accounting;
         const drafts = af.rows.filter(x => x.status === 'DRAFT');
         $af('af-submit').hidden = !af.perms.accounting || !drafts.length;
@@ -512,10 +531,11 @@ function af_render() {
     tb.querySelectorAll('[data-remove]').forEach(b => b.addEventListener('click', () => af_remove(b.dataset.remove)));
     tb.querySelectorAll('[data-decide]').forEach(b => b.addEventListener('click', () => af_decide(b.dataset.id, b.dataset.decide)));
     tb.querySelectorAll('[data-open-dv]').forEach(b => b.addEventListener('click', () => { window.location.href = `${AF_VOUCHER}?dv=${Number(b.dataset.openDv)}`; }));
+    tb.querySelectorAll('[data-create-rfa]').forEach(b => b.addEventListener('click', () => af_createRfa(b.dataset.createRfa)));
 }
 // Status: a FOR_FMD row also shows FMD's pending decision (not yet sent back); a decided row shows FMD's remarks
 function af_statusCell(r) {
-    let html = af_status(r.status) + af_feeDv(r);
+    let html = af_status(r.status) + af_feeDv(r) + af_feeRfa(r);
     if (r.status === 'FOR_FMD' && r.fmd_decision) {
         html += `<div class="u-text-xs ${r.fmd_decision === 'APPROVED' ? 'u-text-success' : 'u-text-danger'} u-font-bold" style="margin-top:4px;">
             ${r.fmd_decision === 'APPROVED' ? '✓ Approved' : '✗ Disapproved'} <span class="u-text-muted u-font-normal">— not yet submitted</span></div>`;
@@ -525,7 +545,7 @@ function af_statusCell(r) {
     }
     return html;
 }
-// Actions by role: Accounting removes a draft / disapproved row; FMD approves / disapproves a FOR_FMD row (or undoes its decision)
+// Actions by role: Accounting removes a draft / disapproved row; FMD approves / disapproves a FOR_FMD row (or undoes its decision) and raises the RFA of an APPROVED row's fee
 function af_actions(r) {
     const id = r.admin_fee_id, out = [];
     if (af.perms.accounting && (r.status === 'DRAFT' || r.status === 'DISAPPROVED')) {
@@ -533,6 +553,9 @@ function af_actions(r) {
     }
     if (r.disbursement_voucher_id) {
         out.push(`<button type="button" class="nha-btn-act view" data-open-dv="${r.disbursement_voucher_id}" title="Open the Admin Fee DV">Open DV</button>`);
+    }
+    if (af.perms.fmd && af_needsRfa(r)) {
+        out.push(`<button type="button" class="nha-btn-act" data-create-rfa="${id}" title="Raise the RFA for this admin fee (opens the RFA/LAA Memo Request form filled in)">Create RFA</button>`);
     }
     if (af.perms.fmd && r.status === 'FOR_FMD') {
         if (!r.fmd_decision) {
@@ -578,6 +601,36 @@ async function af_returnAll() {
         await af_load();
     });
 }
+/* ── FMD: raise the RFA of an APPROVED billing's fee ──
+   Same handoff as Petty Cash Fund → Create RFA: the RFA/LAA Memo Request page opens its New RFA form on arrival (memo-req-page.php
+   mrq_openFromUrl()). The fee is paid from the project's fund, so the form opens with ONE block on the billing's own parent CBA and the fee
+   spread over that CBA's budget lines like the billing's RFA (GET /admin-fee/billings/{id}/rfa-seed → ?cba=&cbalines=), plus the payee
+   (NHA Corporate Fund) and the description; FMD checks it and submits it for review. The form follows the login: the billing's CBA is preset only
+   when the user's office can see it (its CBA list is office-scoped). When it belongs to another office, or the billing's RFA drew from no CBA or
+   from several, the form opens straight away with one COE Account block holding the fee (?coe=1&amount=) — a direct draw from the office's own
+   approved COE budget line, no CBA needed — and the user picks the account (no message box; the seed's note is not shown). ?afee= makes that page link the saved RFA to this
+   billing (mrq_onMemoSaved() → PATCH /admin-fee/billings/{id}/rfa). The Admin Fee DV is made on that RFA once it is Approved. */
+async function af_createRfa(id) {
+    const r = af.rows.find(x => String(x.admin_fee_id) === String(id));
+    if (!r) return;
+    let seed = null;
+    await af_busy(async () => { seed = (await af_req('GET', `billings/${r.admin_fee_id}/rfa-seed`)).data; });
+    if (!seed) return;   // af_busy showed the error
+    const desc = `Administration fee (${af_pct(r.rate)}) on project billing DV ${r.dv_no}`
+        + (r.rfa_number ? `, RFA No. ${r.rfa_number}` : '') + `, billing amount ₱${af_money(r.gross_amount)}.`;
+    const q = new URLSearchParams({ open: 'new', payee: af.payee || 'NHA Corporate Fund', desc, afee: String(r.admin_fee_id) });
+    // no CBA the user can see (seed.note says why — not shown, user request): the form opens straight away with ONE COE Account block (a direct
+    // draw from the office's own approved COE budget line, no CBA / project) holding the fee; the user picks the account (e.g. FMD's 5-02-99-990)
+    if (seed.parent_cba_id) {
+        q.set('cba', String(seed.parent_cba_id));
+        q.set('cbalines', JSON.stringify(seed.lines || []));
+    } else {
+        q.set('coe', '1');
+        q.set('amount', Number(seed.fee_amount ?? r.fee_amount).toFixed(2));
+    }
+    window.location.href = `${AF_RFA_PAGE}?${q}`;
+}
+
 async function af_remove(id) {
     const r = af.rows.find(x => String(x.admin_fee_id) === String(id));
     if (!(await af_confirm('Remove billing?', `DV ${r.dv_no} is removed from the table and can be picked again later.`))) return;
@@ -613,7 +666,7 @@ function af_renderDv() {
     $af('af-d-tbody').innerHTML = rows.map(r => `<tr class="af-pick-row${af.dvPick.has(r.admin_fee_id) ? ' picked' : ''}" data-id="${r.admin_fee_id}">
         <td class="af-chk"><input type="checkbox" ${af.dvPick.has(r.admin_fee_id) ? 'checked' : ''} aria-label="Include DV ${af_esc(r.dv_no)}"></td>
         <td><span class="nha-mono">${af_esc(r.dv_no)}</span><div class="u-text-xs u-text-muted">${af_esc(r.claimant_name || '')}</div></td>
-        <td class="af-nowrap">${r.rfa_number ? `<span class="nha-mono">${af_esc(r.rfa_number)}</span>` : '<span class="u-text-muted">—</span>'}</td>
+        <td class="af-nowrap">${af_dvRfaCell(r)}</td>
         <td class="af-nowrap">${af_date(r.released_at)}</td>
         <td>${af_project(r)}</td>
         <td class="af-num">${af_money(r.gross_amount)}</td>
@@ -632,14 +685,32 @@ function af_renderDv() {
     $af('af-d-go').disabled = !sel.length;                  // the DV: exactly one billing — more than one shows an alert (af_continueDv)
     $af('af-d-go').title = 'Opens the Disbursement Voucher page with the Admin Fee DV of the ticked billing filled in (one billing per DV)';
 }
+// The Collect modal's RFA column: FMD's RFA for the fee (the DV's RFA) with its status, the billing DV's own RFA beneath it
+function af_dvRfaCell(r) {
+    const fmd = r.fee_rfa_id
+        ? `<span class="nha-mono">${af_esc(r.fee_rfa_number)}</span> <span class="u-text-xs ${af_rfaApproved(r) ? 'u-text-success' : 'u-text-muted'}">${af_esc(r.fee_rfa_status || '')}</span>`
+        : '<span class="u-text-xs u-text-muted">Awaiting FMD\'s RFA</span>';
+    return fmd + (r.rfa_number ? `<div class="u-text-xs u-text-muted" title="The billing DV's RFA">Billing: ${af_esc(r.rfa_number)}</div>` : '');
+}
 function af_continueDv() {
-    const ids = af_freeApproved().filter(r => af.dvPick.has(r.admin_fee_id)).map(r => r.admin_fee_id);
+    const picked = af_freeApproved().filter(r => af.dvPick.has(r.admin_fee_id));
+    const ids = picked.map(r => r.admin_fee_id);
     if (!ids.length) return;
-    if (ids.length > 1) {
-        const msg = `You ticked ${ids.length} billings. An Admin Fee DV is for one billing only, so it matches its RFA — tick just one. `
-            + '(To request the fund transfer for several billings, use Create FTLA Request Memo.)';
-        if (window.Swal) Swal.fire({ icon: 'warning', title: 'Select only one billing', text: msg, confirmButtonText: 'OK' });
+    const warn = (title, msg) => {
+        if (window.Swal) Swal.fire({ icon: 'warning', title, text: msg, confirmButtonText: 'OK' });
         else window.alert(msg);
+    };
+    if (ids.length > 1) {
+        warn('Select only one billing', `You ticked ${ids.length} billings. An Admin Fee DV is for one billing only, on the RFA FMD raised for its fee — tick just one. `
+            + '(To request the fund transfer for several billings, use Create FTLA Request Memo.)');
+        return;
+    }
+    // the DV cites FMD's RFA for the fee, so it can only be made once that RFA is Approved (AdminFeeService::validateDvLink() says the same)
+    const r = picked[0];
+    if (!af_rfaApproved(r)) {
+        warn('RFA not ready', r.fee_rfa_id
+            ? `FMD's RFA ${r.fee_rfa_number} for billing DV ${r.dv_no} is not Approved yet (now: ${r.fee_rfa_status || 'no status'}). The Admin Fee DV can be made once it is.`
+            : `FMD has not created the RFA for billing DV ${r.dv_no}'s admin fee yet. FMD creates it on this page ("Create RFA"); the Admin Fee DV can be made once it is Approved.`);
         return;
     }
     // the Disbursement Voucher page opens its New Disbursement Voucher form filled in for this billing (voucher.php → vf_openForAdminFee)
@@ -660,8 +731,9 @@ function af_requestMemo() {
         for_title: 'Treasury Department Manager', thru_title: 'Accounting Division Manager', sig_title: 'Accounting Section Chief',
         // the billings it requests: linked when the memo is submitted, so they leave this Collect Admin Fee list (AdminFeeService::linkMemo())
         admin_fee_ids: rows.map(r => r.admin_fee_id).join(',') });
-    // the memo has one RFA No. field: filled only when every ticked billing has the same RFA (otherwise the user picks it)
-    const rfas = [...new Set(rows.map(r => r.rfa_number || ''))];
+    // the memo has one RFA No. field: filled only when every ticked billing has the same RFA (otherwise the user picks it) — FMD's RFA for the fee
+    // when the billing has one, else the billing DV's RFA
+    const rfas = [...new Set(rows.map(r => (r.fee_rfa_id ? r.fee_rfa_number : r.rfa_number) || ''))];
     if (rfas.length === 1 && rfas[0]) q.set('rfa', rfas[0]);
     window.location.href = `${AF_FTLA}?${q}`;
 }

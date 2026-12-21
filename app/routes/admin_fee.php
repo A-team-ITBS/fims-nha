@@ -80,7 +80,19 @@ $app->post('/admin-fee/billings/return', function ($request, $response) use ($Ad
     return $afeeReply($response, $AdminFeeService->submitToAccounting($afeeUser($request)));
 })->add($accessMiddleware)->add($jwtMiddleware);
 
-//   GET    /admin-fee/dv-data/{id}   Accounting: the Voucher form's fill for the Admin Fee DV of one APPROVED billing (one DV per billing / RFA)
+//   PATCH  /admin-fee/billings/{id}/rfa      FMD: {allocation_id} — the RFA just raised for an APPROVED billing's fee ("Create RFA" → RFA/LAA Memo
+//                                            Request page ?afee={id} → memo-req-page.php mrq_onMemoSaved()); the Admin Fee DV must cite it (403 for non-FMD)
+$app->patch('/admin-fee/billings/{id:[0-9]+}/rfa', function ($request, $response, $args) use ($AdminFeeService, $afeeReply, $afeeBody) {
+    return $afeeReply($response, $AdminFeeService->linkRfa((int) $args['id'], $afeeBody($request)));
+})->add($accessMiddleware)->add($jwtMiddleware);
+
+//   GET    /admin-fee/billings/{id}/rfa-seed FMD: what "Create RFA" opens the RFA form with — the billing's parent CBA and the fee spread over its
+//                                            budget lines ({parent_cba_id, parent_cba_number, lines: [{budget_line_item_id, amount}], note}); 403 for non-FMD
+$app->get('/admin-fee/billings/{id:[0-9]+}/rfa-seed', function ($request, $response, $args) use ($AdminFeeService, $afeeReply) {
+    return $afeeReply($response, $AdminFeeService->rfaSeed((int) $args['id']));
+})->add($accessMiddleware)->add($jwtMiddleware);
+
+//   GET    /admin-fee/dv-data/{id}   Accounting: the Voucher form's fill for the Admin Fee DV of one APPROVED billing (one DV per billing, on FMD's Approved RFA)
 $app->get('/admin-fee/dv-data/{id:[0-9]+}', function ($request, $response, $args) use ($AdminFeeService, $afeeReply) {
     return $afeeReply($response, $AdminFeeService->dvData((int) $args['id']));
 })->add($accessMiddleware)->add($jwtMiddleware);

@@ -701,7 +701,7 @@ class BudgetAllocationService
              FROM fims.disbursement_vouchers dv
              LEFT JOIN {$this->tableStatus} st ON st.id = dv.status_id
              WHERE {$allocationId} = ANY(dv.rfa_allocation_ids)
-               AND dv.admin_fee_id IS NULL
+               AND " . AdminFeeService::spendsFromSql('dv', (string) $allocationId) . "   -- an Admin Fee DV counts on FMD's RFA for its fee only
                AND COALESCE(st.name, '') NOT IN ('CANCELLED', 'REJECTED')",
             'DB'
         ) ?? 0);
@@ -1187,7 +1187,7 @@ class BudgetAllocationService
                     FROM fims.disbursement_vouchers dv
                     LEFT JOIN {$this->tableStatus} st ON st.id = dv.status_id
                     WHERE a.allocation_id = ANY(dv.rfa_allocation_ids)
-                      AND dv.admin_fee_id IS NULL
+                      AND " . AdminFeeService::spendsFromSql('dv', 'a.allocation_id') . "   -- an Admin Fee DV counts on FMD's RFA for its fee only
                       AND COALESCE(st.name, '') NOT IN ('CANCELLED', 'REJECTED')
                 ), 0)";
     }
@@ -1494,6 +1494,12 @@ class BudgetAllocationService
             // LAA/RFA/CBA are all fims.budget_allocation rows (allocation_type tells them apart) —
             // one shared log entry per decision, regardless of type.
             GlobalService::logStatusChange('budget_allocation', $id, $targetName, $userId, $decision === 'return' ? $remarks : null);
+
+            // An RFA FMD raised for an admin fee (Administration Fees → Create RFA): tell Accounting it can now create the Admin Fee DV.
+            // Does nothing for any other request; never throws.
+            if ($isFinal && strtoupper(trim((string) ($row['allocation_type'] ?? ''))) === 'RFA') {
+                (new AdminFeeService())->notifyRfaApproved($id, $userId);
+            }
 
             if ($decision === 'return') {
                 $message = isset(self::REVIEW_STEPS[$targetName])

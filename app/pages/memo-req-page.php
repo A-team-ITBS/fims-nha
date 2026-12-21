@@ -404,7 +404,8 @@ async function mrq_bootstrapLoad() {
 //   ?open=<allocation id>   that request, loaded for editing (e.g. Payroll Management → Create RFA, which
 //                           creates the Draft RFA server-side first and then links to it)
 //   ?open=new               a blank form (e.g. Petty Cash Fund → Create RFA, which has no RFA of its own
-//                           to continue — the user fills it in here)
+//                           to continue — the user fills it in here; Administration Fee → FMD's Create RFA, with &afee= and
+//                           &cba=&cbalines= — the billing's own CBA and the fee per budget line)
 // The parameter is dropped from the address either way, so a refresh doesn't reopen the form.
 function mrq_openFromUrl() {
     const url  = new URL(window.location.href);
@@ -428,7 +429,17 @@ function mrq_openFromUrl() {
     mrq_pendingPcfId = Number(url.searchParams.get('pcf')) || null;
     // ?pcr=: the petty cash REPLENISHMENT this RFA is raised for (Petty Cash Voucher tab -> Replenish -> Create RFA); written onto it once the RFA saves.
     mrq_pendingPcrId = Number(url.searchParams.get('pcr')) || null;
+    // ?afee=: the admin fee BILLING this RFA is raised for (Administration Fee → FMD's Create RFA); linked to it once the RFA saves.
+    mrq_pendingAfeeId = Number(url.searchParams.get('afee')) || null;
+    // ?cba= (+ ?cbalines= JSON [{ budget_line_item_id, amount }]): open the new RFA with one block on that parent CBA, its lines requesting those
+    // amounts (Administration Fee → Create RFA: the billing's own CBA, the fee spread over its lines — AdminFeeService::rfaSeed()).
+    const parentCbaId = Number(url.searchParams.get('cba')) || 0;
+    let lineAmounts = [];
+    try { lineAmounts = JSON.parse(url.searchParams.get('cbalines') || '[]'); } catch (_) { lineAmounts = []; }
     url.searchParams.delete('pcr');
+    url.searchParams.delete('afee');
+    url.searchParams.delete('cba');
+    url.searchParams.delete('cbalines');
     url.searchParams.delete('open');
     url.searchParams.delete('coe');
     url.searchParams.delete('amount');
@@ -438,8 +449,15 @@ function mrq_openFromUrl() {
     url.searchParams.delete('coelines');
     history.replaceState(null, '', url);
     if (want === 'new') {
-        // A petty cash RFA (?pcf= establishing a fund, ?pcr= replenishing one) has no Requirements Checklist to fill in.
-        mrq_new(coe ? { directCoe: true, requestedAmount: amount, payeeName: payee, description: desc, coeLines: Array.isArray(coeLines) ? coeLines : [], hideChecklist: !!(mrq_pendingPcfId || mrq_pendingPcrId) } : undefined);
+        // A petty cash RFA (?pcf= establishing a fund, ?pcr= replenishing one) and an admin fee RFA (?afee=) have no Requirements Checklist to fill in.
+        const hideChecklist = !!(mrq_pendingPcfId || mrq_pendingPcrId || mrq_pendingAfeeId);
+        if (coe) {
+            mrq_new({ directCoe: true, requestedAmount: amount, payeeName: payee, description: desc, coeLines: Array.isArray(coeLines) ? coeLines : [], hideChecklist });
+        } else if (parentCbaId || payee || desc || hideChecklist) {
+            mrq_new({ parentCbaId, lineAmounts: Array.isArray(lineAmounts) ? lineAmounts : [], payeeName: payee, description: desc, hideChecklist });
+        } else {
+            mrq_new();
+        }
     } else {
         mrq_edit(id);
     }
@@ -806,6 +824,7 @@ function mrq_goTo(page) { if (page >= 1) { mrq_page = page; mrq_load(); } }
    can never be attached to a fund it has nothing to do with. */
 let mrq_pendingPcfId = null;
 let mrq_pendingPcrId = null;   // the petty cash replenishment this RFA is raised for (?pcr=)
+let mrq_pendingAfeeId = null;  // the admin fee billing this RFA is raised for (?afee=, Administration Fee → FMD's Create RFA)
 
 /* Called by the form modal after a successful save (budget-allocation-form.php's cbaAfterSave()). The
    form itself knows nothing about petty cash — this is where that knowledge lives.
@@ -819,8 +838,24 @@ let mrq_pendingPcrId = null;   // the petty cash replenishment this RFA is raise
 async function mrq_onMemoSaved({ allocationId, edit }) {
     const pcfId = mrq_pendingPcfId;
     const pcrId = mrq_pendingPcrId;
+    const afeeId = mrq_pendingAfeeId;
     mrq_pendingPcfId = null;
     mrq_pendingPcrId = null;
+    mrq_pendingAfeeId = null;
+    // Administration Fee: the RFA FMD just raised for an approved billing's fee — PATCH /admin-fee/billings/{id}/rfa (AdminFeeService::linkRfa(),
+    // FMD / superadmin only). The Admin Fee DV is made on this RFA once it is Approved.
+    if (afeeId && allocationId && !edit) {
+        try {
+            await mrq_request(`${MRQ_BASE}/admin-fee/billings/${encodeURIComponent(afeeId)}/rfa`, {
+                method : 'PATCH',
+                headers: { 'Content-Type': 'application/json' },
+                body   : JSON.stringify({ allocation_id: allocationId }),
+            });
+            mrq_toast('Linked to the admin fee billing.', 'success');
+        } catch (e) {
+            mrq_toast(`The RFA was saved, but it could not be linked to the admin fee billing: ${e.message}`, 'warning');
+        }
+    }
     if (pcrId && allocationId && !edit) {
         try {
             await mrq_request(`${MRQ_BASE}/petty-cash-vouchers/replenishments/${encodeURIComponent(pcrId)}/rfa`, {

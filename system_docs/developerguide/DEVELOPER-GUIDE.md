@@ -1314,13 +1314,45 @@ collected from the **NHA Corporate Fund** through an Admin Fee DV.
 3. **FMD** — Approve / Disapprove each row (disapprove needs remarks; **Undo** until sent). The choice is held in `fmd_decision`;
    **Submit all to Accounting** (only when every FOR_FMD row is decided) sets `status = fmd_decision` → **APPROVED** / **DISAPPROVED**.
    Accounting can Remove a DISAPPROVED row so its DV can be picked again.
-4. **Collect Admin Fee** (Accounting, APPROVED rows without a live DV; the modal shows each row's RFA No.) — two options:
-   - **Create Admin Fee DV** — exactly **one** ticked row (one DV per billing, so it matches the billing's RFA; several ticked → an alert).
+3b. **Create RFA** (FMD, 2026-12-21) — an APPROVED row with no live Admin Fee DV, no live FTLA memo and no RFA yet (`af_needsRfa()`) gets the
+   row action **Create RFA** (`af_createRfa()`). The fee is paid from the project's fund, so it first asks `GET /admin-fee/billings/{id}/rfa-seed`
+   (`AdminFeeService::rfaSeed()`, FMD only): the billing's **parent CBA** — the one CBA the billing DV's RFA block(s) drew from
+   (`budget_allocation_project.parent_allocation_id`) — and the fee spread over that CBA's budget lines in the proportion the billing's RFA requested
+   them (60 / 40 → ₱1,800 / ₱1,200 of ₱3,000; rounding remainder on the largest line). **It follows the login** (user decision 2026-12-21): the CBA is
+   preset only when the logged-in user's office can see it — the same office scope as the form's CBA list `GET /budget_allocation/all`
+   (`GlobalService::resolveBudgetReqRcFilter()` → `requesting_rc_id` in the user's office and the offices under it; superadmin / no office: every CBA).
+   The list is never widened, so for an FMD user the billing's CBA (another office's) is not preset: the form opens straight away (no message box;
+   the seed's `note` is not shown) with ONE **COE Account** block holding the fee (`?coe=1&amount=<fee>` → `cbaModal.open(null, {directCoe, requestedAmount})`,
+   the Petty Cash path): a direct draw from the office's own approved COE budget line — no CBA, since a CBA is project-based (CO) — and FMD picks the
+   account (test data: FMD's BP-002, 5-02-99-990, created under an FMD login since a budget takes the office from its creator). Otherwise it redirects to
+   `RfaLaaMemoRequestPage?open=new&cba=<id>&cbalines=[{budget_line_item_id, amount}]&payee=<NHA Corporate Fund>&desc=…&afee=<id>` — the same handoff as
+   Petty Cash Fund → Create RFA: `memo-req-page.php` `mrq_openFromUrl()` → `window.cbaModal.open(null, {parentCbaId, lineAmounts, payeeName, description,
+   hideChecklist})`. The shared `form/budget-allocation-form.php` (2026-12-21, opt-in options): `parentCbaId` presets the type RFA and one block on that
+   parent CBA like `?type=RFA&parent_cba_id=` (`cbaBoot()`), `lineAmounts` replaces the default "Requested Amount = the CBA's whole Available Balance"
+   on that CBA's lines (`baaRefreshCbaAmount()`, a line not listed gets 0), and the opener's payee / description are re-applied after the CBA's own
+   autofill (`cbaApplyOpenerPayeeAndDescription()`; the "Autofilled from CBA" hint is hidden). No Requirements Checklist. When the billing's RFA drew from
+   no CBA or several, or one the user's office can't see, the form opens with the COE Account block holding the fee. FMD checks it and submits it (For Review → the memo
+   review chain → Approved); the requesting office is FMD's own RC.
+   **Fix (2026-12-21), every memo-request modal:** Submit threw "Cannot set properties of null (setting 'disabled')" after the confirmation and sent
+   nothing, because `cbaModal.open()` moves the button bar into `#cba-modal-foot`, outside the `<form>` (since commit dbafa29f, 2026-12-17), and
+   `cbaOnSubmit()` looked the button up with `this.querySelector()`. It now uses `document.getElementById('submit_cba_btn')`. On save `mrq_onMemoSaved()` calls `PATCH /admin-fee/billings/{id}/rfa`
+   (`AdminFeeService::linkRfa()`: FMD / superadmin only, row APPROVED, no live DV / memo / RFA yet, the allocation a live RFA not linked to another
+   billing) → `admin_fee_billings.rfa_allocation_id` (migration `02 - alter_table/109`, partial unique index = one RFA per billing; a deleted RFA
+   counts as none, so FMD can raise a new one). The row's status cell shows **RFA no. · status**, or *Awaiting FMD's RFA* (`af_feeRfa()`).
+   **Notification (2026-12-21):** when that RFA gets its final approval, `BudgetAllocationService::process()` (after the COMMIT, RFA only) calls
+   `AdminFeeService::notifyRfaApproved($id, $userId)`: if the RFA is a billing's `rfa_allocation_id` and the billing is still APPROVED with no live
+   Admin Fee DV and no live FTLA memo, every active Accounting user (RC 012, `NotificationService::toRc()`) gets "Admin fee RFA approved: «RFA no.»"
+   — "FMD's RFA … for the admin fee of billing DV … (₱fee) is Approved. Open Administration Fees → Collect Admin Fee to create the Admin Fee DV." —
+   linking to `AdminFeePage`; the approver is left out, `event_key` `afee_rfa_approved:<allocation_id>`. Never throws, never blocks the approval.
+4. **Collect Admin Fee** (Accounting, APPROVED rows without a live DV; the modal's **RFA No. (FMD)** column shows FMD's RFA and its status, the billing DV's RFA beneath) — two options:
+   - **Create Admin Fee DV** — exactly **one** ticked row whose RFA from FMD is **Approved** (several ticked, or the RFA missing / not Approved → an alert, `af_continueDv()`).
      Redirects to `Voucher?admin_fee=<id>`. `voucher/form.php` reads the parameter itself (`vf_bootAdminFee()` at the end of its script →
      `vf_openForAdminFee(id)`; `voucher.php` is unchanged) and fills the New DV form from `GET /admin-fee/dv-data/{id}`: payee
-     **V-SB-005 NHA Corporate Fund** (locked, with its address / TIN), amount = the fee (editable), particulars naming the billing DV and RFA, the
-     **billing DV's RFA pre-selected** as a normal chip — not locked, it can be removed or another RFA searched (`vf_selectAdminFeeRfa()`; `AdminFeeService::validateDvLink()` no longer requires the billing's RFA), the **Book** = the billing DV's book, section B = **one account line**
-     (the entry's debit account, on the billing's RFA, amount = the fee, editable — `vf_rfaBreakdownRows()`); deductions can be added.
+     **V-SB-005 NHA Corporate Fund** (locked, with its address / TIN), amount = the fee (editable), particulars naming the billing DV and RFA,
+     **FMD's RFA for the fee, locked** (`dv-data` `rfa_locked` → `vf_selectAdminFeeRfa()` sets `vf_adminFeeRfaLocked`: no remove button on the chip,
+     the RFA search disabled; the form's own ceiling check applies), the **Book** = the billing DV's book, section B = **one account line**
+     (the entry's debit account, on that RFA, amount = the fee, editable — `vf_rfaBreakdownRows()`); deductions can be added.
+     A **legacy** Admin Fee DV (made before 2026-12-21, its billing has no FMD RFA) keeps the billing DV's RFA, not locked, and the fee does not use its balance.
      Saving with another amount sets the billing's `fee_amount` to it (trust / subsidy kept in proportion — `syncDvLink($dvId, $id, $amount)`).
      **Entry (CPA-approved 2026-12-02) — one source of truth.** `AdminFeeService::entryFor($id, $amount, $deductions)` builds it once:
      Dr the billing DV's account (`app_settings.admin_fee_debit_account` = `BILLING`, e.g. 1-04-03-020 Work-in-Process) /
@@ -1337,7 +1369,7 @@ collected from the **NHA Corporate Fund** through an Admin Fee DV.
      `subsidy_fee`) and the DV card. The row then shows **In DV**, and **Collected** once the DV is `RELEASED`.
    - **Create FTLA Request Memo** — one or more ticked rows. Redirects to
      `CheckDisbursementVoucherPage?ftla_request=1&amount=&particulars=&subject=&type=ADMIN_FEE_FUND_TRANSFER[&rfa=]`
-     (`rfa` only when every ticked billing has the same RFA). That page embeds `ftla-page.php` as its **FTLA Preparation** tab;
+     (`rfa` only when every ticked billing has the same RFA — FMD's RFA for the fee when the billing has one, else the billing DV's). That page embeds `ftla-page.php` as its **FTLA Preparation** tab;
      `ftlreq_openFromUrl()` clicks that tab (`#cpTabNav [data-cp-tab="ftla"]`, a no-op on the standalone `FtlaPage`), then
      `ftlreq_open(prefill)` → `ftlreq_selectRfa()` opens the memo filled in. The memo can be saved — see **FTLA Request Memo** below.
      The link also carries `admin_fee_ids`; **Submit to Treasury** links those billings in the same transaction
@@ -1378,26 +1410,34 @@ collected from the **NHA Corporate Fund** through an Admin Fee DV.
 - Links: `disbursement_vouchers.admin_fee_id` (FK → `admin_fee_billings`, added in migration 57) marks an Admin Fee DV and keeps its billing
   even after a cancel (history, so no unique index); `admin_fee_billings.disbursement_voucher_id` is the billing's **live** DV.
 - `DisbursementVoucherService` reads `admin_fee_id` from the body (`$fields['_adminFeeId']`); `AdminFeeService::validateDvLink()` in
-  `create()` / `update()` (row APPROVED, not in another live DV, not in a live FTLA memo, the DV's RFAs = the billing DV's `rfa_allocation_ids`);
+  `create()` / `update()` (row APPROVED, not in another live DV, not in a live FTLA memo, FMD's RFA exists and is **Approved**, the DV's RFAs = exactly
+  `[rfa_allocation_id]`; a legacy billing editing its own existing DV with no FMD RFA passes as before);
   `syncDvLink($dvId, $id, $amount)` after the insert / update (sets both links; a DV amount different from the fee becomes the billing's
   `fee_amount`, `trust_fee` / `subsidy_fee` scaled in proportion); `releaseDv()` on cancel and delete; `forDv()` in `fetchById()` (`$row['admin_fee']`,
   restored by `vf_loadExisting()` with the RFA kept locked).
-- **The fee does not use the RFA** (the billing usually used all of it): `checkAmountAgainstRfas()` skips the balance check,
-  `priorPaymentsForRfa()` leaves Admin Fee DVs out of the RFA's paid amount, and `linkRfas()` / the delete re-derive skip them so the RFA's
-  `budget_allocation.dv_id` (read by COB, BUR, FTLA, check processing) stays on the billing DV.
+- **The fee uses FMD's RFA** (2026-12-21): the Admin Fee DV draws from it like any DV. Every RFA balance sum filters with
+  `AdminFeeService::spendsFromSql($dv, $rfaExpr)` = `admin_fee_id IS NULL OR <rfa> = the billing's rfa_allocation_id` instead of the old bare
+  `admin_fee_id IS NULL`: `priorPaymentsForRfa()` (→ `rfaBalances()`, the DV / FTLA RFA pickers, the ceiling), `linkRfas()` and the delete
+  re-derive (so FMD's RFA's `budget_allocation.dv_id` becomes the Admin Fee DV), the line-item disbursement sum in the DV's RFA detail, and
+  `BudgetAllocationService::markRfaFullyUtilized()` / `rfaDisbursedTotalSql()`. `checkAmountAgainstRfas()` checks the amount against FMD's RFA
+  (`usesFeeRfa()`); only a **legacy** Admin Fee DV (on the billing DV's RFA, no FMD RFA) is still skipped and left out of that RFA's paid amount
+  and `dv_id`. `ProjectCostingService` / `PettyCashFundService` still leave every Admin Fee DV out (not project cost, not petty cash).
 
 **API**
 
 ```
 GET    /admin-fee/rates                      rates + permissions
 POST   /admin-fee/rates   PUT /admin-fee/rates/{id}       add / edit a rate (Accounting)
-GET    /admin-fee/billings                   the table: rows (+ the Admin Fee DV no. / status), totals, Active rate, permissions
+GET    /admin-fee/billings                   the table: rows (+ the Admin Fee DV no. / status, FMD's RFA fee_rfa_id / fee_rfa_number / fee_rfa_status), totals, Active rate, permissions, payee
 GET    /admin-fee/available-dvs              Select Billing DVs (?search=&program_code=&released_from=&released_to=)
 POST   /admin-fee/billings                   add DRAFT rows {dv_ids}           DELETE /admin-fee/billings/{id}   remove (DRAFT / DISAPPROVED)
 POST   /admin-fee/billings/submit            Accounting: every DRAFT → FOR_FMD
 POST   /admin-fee/billings/{id}/decide       FMD: {decision: APPROVED | DISAPPROVED | '' (undo), remarks}
 POST   /admin-fee/billings/return            FMD: every FOR_FMD row decided → APPROVED / DISAPPROVED
-GET    /admin-fee/dv-data/{id}               the Admin Fee DV form fill for one APPROVED billing, incl. rfa_allocation_ids (Accounting)
+PATCH  /admin-fee/billings/{id}/rfa         FMD: {allocation_id} — link the RFA just raised for an APPROVED billing's fee (memo-req-page.php ?afee=); 403 for others
+GET    /admin-fee/billings/{id}/rfa-seed    FMD: what Create RFA opens the form with — {parent_cba_id, parent_cba_number, lines: [{budget_line_item_id, amount}], fee_amount, note};
+                                             parent_cba_id only when the caller's office can see that CBA; 403 for others
+GET    /admin-fee/dv-data/{id}               the Admin Fee DV form fill for one APPROVED billing with an Approved FMD RFA: rfa_allocation_ids = [that RFA], rfa_locked (Accounting)
 GET    /admin-fee/schedule                   read-only Administration Fee Schedule of one fund for a period (?program_code=&sub_program_code=
                                              &from=YYYY-MM&to=YYYY-MM; default this quarter, max 24 months) — plan AFEE-SCHED-1210, see below
 GET    /admin-fee/schedule/export            the same schedule as an .xlsx download, JSON {success, filename, mime, data base64}; extra

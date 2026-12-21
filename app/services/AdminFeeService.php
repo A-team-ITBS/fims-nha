@@ -13,6 +13,8 @@ use PHPMaker2024\FIMS as App;
  *   Billings   fims.admin_fee_billings: one row per released project-billing DV — DRAFT → FOR_FMD → APPROVED / DISAPPROVED. The status is
  *              status_id → fims.settings_status (status_for 'admin_fee_billings', looked up by status_code — see sid()); the API returns the code as
  *              `status` and the display name as `status_name`. user_id = the Accounting user who added the row.
+ *   FMD's RFA  an APPROVED billing gets the RFA FMD raises for its fee (admin_fee_billings.rfa_allocation_id, linkRfa()); the Admin Fee DV cites
+ *              it once it is Approved and draws from its balance (validateDvLink(), spendsFromSql()).
  *   Payee      the Admin Fee DV pays the vendor named "NHA Corporate Fund".
  */
 class AdminFeeService
@@ -225,13 +227,16 @@ class AdminFeeService
             $rows = App\ExecuteRows(
                 "SELECT b.*, bs.status_code AS status, bs.name AS status_name, dv.dv_no, dv.fiscal_yr, dv.claimant_name, dv.particulars, p.program_name, pj.project_name, rc.rc_name,
                         fdv.dv_no AS fee_dv_no, fst.name AS fee_dv_status, {$this->rfaSql()} AS rfa_number,
-                        ft.fund_transfer_id AS memo_fund_transfer_id, ft.ftla_number AS memo_ftla_no, ft.status AS memo_ftla_status
+                        ft.fund_transfer_id AS memo_fund_transfer_id, ft.ftla_number AS memo_ftla_no, ft.status AS memo_ftla_status,
+                        fa.allocation_id AS fee_rfa_id, {$this->rfaNoSql('fa')} AS fee_rfa_number, fas.name AS fee_rfa_status
                    FROM {$this->tBill} b
                    JOIN {$this->tSt} bs ON bs.id = b.status_id
                    JOIN {$this->tDv} dv ON dv.dv_id = b.dv_id
                    LEFT JOIN {$this->tDv} fdv ON fdv.dv_id = b.disbursement_voucher_id
                    LEFT JOIN {$this->tSt} fst ON fst.id = fdv.status_id
                    LEFT JOIN {$this->tFt} ft ON ft.fund_transfer_id = b.fund_transfer_id AND ft.status <> 'CANCELLED'   -- its live FTLA Request Memo
+                   LEFT JOIN {$this->tAlloc} fa ON fa.allocation_id = b.rfa_allocation_id AND fa.deleted_at IS NULL     -- the RFA FMD raised for the fee (linkRfa())
+                   LEFT JOIN {$this->tSt} fas ON fas.id = fa.status_id
                    LEFT JOIN {$this->tProgram} p ON p.program_code = b.program_code
                    LEFT JOIN {$this->tProject} pj ON pj.project_code = b.project_code
                    LEFT JOIN {$this->tRc} rc ON rc.rc_id = b.rc_id
@@ -240,7 +245,8 @@ class AdminFeeService
             return ['success' => true, 'data' => $rows, 'totals' => [
                 'gross_amount' => round(array_sum(array_column($rows, 'gross_amount')), 2),
                 'fee_amount'   => round(array_sum(array_column($rows, 'fee_amount')), 2),
-            ], 'rate' => $this->activeRate(), 'permissions' => $this->permissions()];
+            ], 'rate' => $this->activeRate(), 'permissions' => $this->permissions(),
+                'payee' => $this->payee()['vendor_name']];   // FMD's "Create RFA" fills it in as the RFA's Payee
         } catch (\Throwable $e) {
             App\LogError('AdminFeeService::billings ' . $e->getMessage());
 
@@ -394,12 +400,233 @@ class AdminFeeService
     }
 
     // ═══ The Admin Fee DV ═════════════════════════════════════════════════════════════════
-    // One Admin Fee DV per APPROVED billing, on the SAME RFA as the billing DV (disbursement_vouchers.rfa_allocation_ids of the billing DV). Links:
+    // One Admin Fee DV per APPROVED billing, on the RFA FMD raised for the fee (admin_fee_billings.rfa_allocation_id — "Create RFA" on the Admin Fee
+    // page → RFA/LAA Memo Request page → linkRfa()), once that RFA is Approved. Links:
+    //   admin_fee_billings.rfa_allocation_id       FMD's RFA for the fee (migration 02 - alter_table/109); a deleted RFA counts as none
     //   disbursement_vouchers.admin_fee_id         the billing this DV collects the fee of — kept on a cancelled DV (history)
     //   admin_fee_billings.disbursement_voucher_id the billing's live Admin Fee DV — cleared when that DV is cancelled / deleted
-    // DisbursementVoucherService treats an Admin Fee DV's RFA specially: no balance check, not counted in the RFA's paid amount (the fee is not
-    // spent from the RFA: Dr 5-02-14-990, Cr 4-02-02-340 Management Fees), and the RFA's budget_allocation.dv_id ("latest DV") stays
-    // on the billing DV.
+    // The Admin Fee DV draws from FMD's RFA like any DV (balance check, counted in its paid amount, it becomes the RFA's dv_id) — see spendsFromSql().
+    // LEGACY: an Admin Fee DV made before FMD's RFA existed cites the billing DV's RFA and does not use its balance; such a billing (no
+    // rfa_allocation_id, already in a DV) keeps that rule when its DV is edited.
+
+    /**
+     * SQL condition for DisbursementVoucherService / BudgetAllocationService's RFA balance sums: DV alias $dv counts against the RFA whose id is
+     * the SQL expression $rfaExpr. Every DV does, except an Admin Fee DV citing an RFA that is not its billing's FMD RFA (a legacy Admin Fee DV on
+     * the billing DV's RFA, which never used that RFA's balance).
+     */
+    public static function spendsFromSql(string $dv, string $rfaExpr): string
+    {
+        return "({$dv}.admin_fee_id IS NULL OR {$rfaExpr} = (SELECT afb.rfa_allocation_id FROM fims.admin_fee_billings afb WHERE afb.admin_fee_id = {$dv}.admin_fee_id))";
+    }
+
+    /** DisbursementVoucherService::checkAmountAgainstRfas(): true when billing $id has an FMD RFA, so its Admin Fee DV is checked against that RFA's balance. */
+    public function usesFeeRfa(int $id): bool
+    {
+        return $id > 0 && (int) App\ExecuteScalar("SELECT COUNT(*) FROM {$this->tBill} b JOIN {$this->tAlloc} a ON a.allocation_id = b.rfa_allocation_id AND a.deleted_at IS NULL
+                                                   WHERE b.admin_fee_id = {$id}", 'DB') > 0;
+    }
+
+    /** SQL: the printed number of the RFA alias $a (its allocation number, else its request reference, else "#id"). */
+    private function rfaNoSql(string $a): string
+    {
+        return "COALESCE(NULLIF(TRIM({$a}.allocation_number), ''), NULLIF(TRIM({$a}.request_referrence_no), ''), '#' || {$a}.allocation_id)";
+    }
+
+    /** Billing $id's live FMD RFA: [allocation_id, rfa_number, status_name], or null when it has none (or it was deleted). */
+    private function feeRfa(int $id): ?array
+    {
+        $r = App\ExecuteRow("SELECT a.allocation_id, {$this->rfaNoSql('a')} AS rfa_number, st.name AS status_name
+                               FROM {$this->tBill} b
+                               JOIN {$this->tAlloc} a ON a.allocation_id = b.rfa_allocation_id AND a.deleted_at IS NULL
+                               LEFT JOIN {$this->tSt} st ON st.id = a.status_id
+                              WHERE b.admin_fee_id = {$id}", 'DB');
+
+        return $r ? ['allocation_id' => (int) $r['allocation_id'], 'rfa_number' => (string) $r['rfa_number'], 'status_name' => (string) ($r['status_name'] ?? '')] : null;
+    }
+
+    /**
+     * FMD: billing $id's fee is requested by the RFA body.allocation_id, just created on the RFA/LAA Memo Request page (memo-req-page.php
+     * mrq_onMemoSaved(), arriving with ?afee=<id> from the Admin Fee page's "Create RFA"). The billing must be APPROVED, with no live Admin Fee DV,
+     * no live FTLA Request Memo and no live FMD RFA yet; the allocation must be a live RFA not linked to another billing.
+     */
+    public function linkRfa(int $id, array $body): array
+    {
+        if ($err = $this->authorize([self::RC_FMD], 'Only FMD staff can raise the RFA of an admin fee.')) {
+            return $err;
+        }
+        $allocId = (int) ($body['allocation_id'] ?? 0);
+        if ($id <= 0 || $allocId <= 0) {
+            return ['success' => false, 'message' => 'Say which billing and which RFA to link.'];
+        }
+        try {
+            $r = App\ExecuteRow("SELECT b.admin_fee_id, {$this->codeOf()} AS status, b.disbursement_voucher_id, dv.dv_no, ft.ftla_number AS memo_ftla_no
+                                   FROM {$this->tBill} b JOIN {$this->tDv} dv ON dv.dv_id = b.dv_id
+                                   LEFT JOIN {$this->tFt} ft ON ft.fund_transfer_id = b.fund_transfer_id AND ft.status <> 'CANCELLED'
+                                  WHERE b.admin_fee_id = {$id}", 'DB');
+            if (!$r) {
+                return ['success' => false, 'httpCode' => 404, 'message' => 'The billing no longer exists — reload the Administration Fee page.'];
+            }
+            if ($r['status'] !== 'APPROVED') {
+                return ['success' => false, 'message' => "Billing DV {$r['dv_no']} is not approved by FMD, so it cannot have an RFA yet."];
+            }
+            if ($r['disbursement_voucher_id']) {
+                return ['success' => false, 'message' => "Billing DV {$r['dv_no']} already has its Admin Fee DV."];
+            }
+            if ($r['memo_ftla_no']) {
+                return ['success' => false, 'message' => "Billing DV {$r['dv_no']}'s fee is already requested by FTLA Request Memo {$r['memo_ftla_no']}."];
+            }
+            if ($have = $this->feeRfa($id)) {
+                return ['success' => false, 'message' => "Billing DV {$r['dv_no']} already has RFA {$have['rfa_number']}."];
+            }
+            $a = App\ExecuteRow("SELECT a.allocation_id, UPPER(COALESCE(a.allocation_type, '')) AS type, {$this->rfaNoSql('a')} AS rfa_number,
+                                        (SELECT x.dv_no FROM {$this->tBill} o JOIN {$this->tDv} x ON x.dv_id = o.dv_id WHERE o.rfa_allocation_id = a.allocation_id AND o.admin_fee_id <> {$id} LIMIT 1) AS other_dv_no
+                                   FROM {$this->tAlloc} a WHERE a.allocation_id = {$allocId} AND a.deleted_at IS NULL", 'DB');
+            if (!$a || $a['type'] !== 'RFA') {
+                return ['success' => false, 'message' => 'That request is not an RFA (or it was deleted).'];
+            }
+            if ($a['other_dv_no']) {
+                return ['success' => false, 'message' => "RFA {$a['rfa_number']} already pays the admin fee of billing DV {$a['other_dv_no']}."];
+            }
+            App\Execute("UPDATE {$this->tBill} SET rfa_allocation_id = {$allocId}, updated_at = CURRENT_TIMESTAMP WHERE admin_fee_id = {$id}", 'DB');
+
+            return ['success' => true, 'message' => "RFA {$a['rfa_number']} is linked to billing DV {$r['dv_no']}.", 'data' => ['admin_fee_id' => $id, 'allocation_id' => $allocId]];
+        } catch (\Throwable $e) {
+            App\LogError('AdminFeeService::linkRfa ' . $e->getMessage());
+
+            return ['success' => false, 'message' => 'Failed to link the RFA to the billing.'];
+        }
+    }
+
+    /**
+     * FMD's "Create RFA" (admin-fee-page.php af_createRfa): what the new RFA should draw from. The fee is paid from the project's fund, so the RFA
+     * opens with ONE block on the billing's own parent CBA — the CBA the billing DV's RFA(s) drew from (budget_allocation_project.parent_allocation_id)
+     * — and the fee spread over that CBA's budget lines in the same proportion as the billing's RFA requested them (e.g. 60 / 40 → ₱1,800 / ₱1,200
+     * of ₱3,000), the remainder of the rounding on the largest line — but ONLY when the logged-in user's office can see that CBA (the same office
+     * scope as the form's CBA list, GET /budget_allocation/all: GlobalService::resolveBudgetReqRcFilter() → requesting_rc_id in the user's office
+     * and the offices under it; a superadmin / a user without an office sees every CBA). The user's decision (2026-12-21): the form follows the
+     * login, it is never widened. When the CBA belongs to another office, or the billing's RFA(s) drew from no CBA or from several, parent_cba_id
+     * is null and `note` says why and how much to request: the form then opens without a block and the user picks one of their office's CBAs.
+     * @return array{success: bool, data?: array{parent_cba_id: ?int, parent_cba_number: ?string, lines: list<array{budget_line_item_id: int, amount: float}>, note: string}}
+     */
+    public function rfaSeed(int $id): array
+    {
+        if ($err = $this->authorize([self::RC_FMD], 'Only FMD staff can raise the RFA of an admin fee.')) {
+            return $err;
+        }
+        try {
+            $b = App\ExecuteRow("SELECT b.admin_fee_id, b.fee_amount, dv.dv_no FROM {$this->tBill} b JOIN {$this->tDv} dv ON dv.dv_id = b.dv_id WHERE b.admin_fee_id = {$id}", 'DB');
+            if (!$b) {
+                return ['success' => false, 'httpCode' => 404, 'message' => 'The billing no longer exists — reload the Administration Fee page.'];
+            }
+            $blocks = App\ExecuteRows("SELECT p.parent_allocation_id, p.line_transaction
+                                         FROM {$this->tBill} b
+                                         JOIN {$this->tDv} d ON d.dv_id = b.dv_id
+                                         JOIN {$this->tAllocPj} p ON p.allocation_id = ANY(d.rfa_allocation_ids) AND p.deleted_at IS NULL
+                                        WHERE b.admin_fee_id = {$id}", 'DB') ?: [];
+            $parents = array_values(array_unique(array_filter(array_map(fn ($r) => (int) ($r['parent_allocation_id'] ?? 0), $blocks))));
+            $feeText = '₱' . number_format((float) $b['fee_amount'], 2);
+            $pick = " Pick one of your office's approved CBAs (+ Add New CBA) and request {$feeText}.";
+            $none = fn (string $note) => ['success' => true, 'data' => ['parent_cba_id' => null, 'parent_cba_number' => null, 'lines' => [],
+                'fee_amount' => round((float) $b['fee_amount'], 2), 'note' => $note]];
+            if (count($parents) !== 1) {
+                return $none(($parents
+                    ? "Billing DV {$b['dv_no']}'s RFA draws from " . count($parents) . ' CBAs.'
+                    : "Billing DV {$b['dv_no']}'s RFA draws from no CBA.") . $pick);
+            }
+            $cba = App\ExecuteRow("SELECT a.allocation_id, {$this->rfaNoSql('a')} AS number, a.requesting_rc_id FROM {$this->tAlloc} a
+                                    WHERE a.allocation_id = {$parents[0]} AND a.deleted_at IS NULL AND UPPER(COALESCE(a.allocation_type, '')) = 'CBA'", 'DB');
+            if (!$cba) {
+                return $none("Billing DV {$b['dv_no']}'s CBA no longer exists." . $pick);
+            }
+            // the form's CBA list is office-scoped (GET /budget_allocation/all) — preset the CBA only when this user can see it there
+            $rcFilter = GlobalService::resolveBudgetReqRcFilter(GlobalService::getUserRcScope(), []);
+            if ($rcFilter !== '' && !in_array(trim((string) ($cba['requesting_rc_id'] ?? '')), GlobalService::getRcIdsInScope($rcFilter) ?: [$rcFilter], true)) {
+                return $none("Billing DV {$b['dv_no']}'s CBA ({$cba['number']}) belongs to another office, so you can't charge the fee to it." . $pick);
+            }
+            // weights: what the billing's RFA requested on each of that CBA's budget lines
+            $weights = [];
+            foreach ($blocks as $blk) {
+                if ((int) ($blk['parent_allocation_id'] ?? 0) !== $parents[0]) {
+                    continue;
+                }
+                $lines = json_decode((string) $blk['line_transaction'], true) ?: [];
+                foreach (array_is_list($lines) ? $lines : [$lines] as $l) {
+                    $li = (int) ($l['budget_line_item_id'] ?? 0);
+                    $amt = (float) ($l['requested_amount'] ?? $l['allocated_amount'] ?? 0);
+                    if ($li > 0 && $amt > 0) {
+                        $weights[$li] = ($weights[$li] ?? 0) + $amt;
+                    }
+                }
+            }
+            $fee = round((float) $b['fee_amount'], 2);
+            $total = array_sum($weights);
+            $out = [];
+            if ($total > 0 && $fee > 0) {
+                foreach ($weights as $li => $w) {
+                    $out[$li] = floor($fee * $w / $total * 100) / 100;
+                }
+                arsort($weights);
+                $big = array_key_first($weights);
+                $out[$big] = round($out[$big] + $fee - array_sum($out), 2);   // the rounding remainder on the largest line
+            }
+
+            return ['success' => true, 'data' => [
+                'parent_cba_id'     => (int) $cba['allocation_id'],
+                'parent_cba_number' => (string) $cba['number'],
+                'lines'             => array_map(fn ($li) => ['budget_line_item_id' => $li, 'amount' => round($out[$li], 2)], array_keys($out)),
+                'fee_amount'        => $fee,
+                'note'              => '',
+            ]];
+        } catch (\Throwable $e) {
+            App\LogError("AdminFeeService::rfaSeed({$id}) " . $e->getMessage());
+
+            return ['success' => false, 'message' => "Could not read the billing's CBA."];
+        }
+    }
+
+    /**
+     * BudgetAllocationService::process(), after the final approval is committed: when RFA $allocationId is FMD's RFA for an admin fee
+     * (admin_fee_billings.rfa_allocation_id) and that billing is still waiting for its Admin Fee DV (APPROVED, no live DV, no live FTLA memo),
+     * tell Accounting (every active user of RC_ACCOUNTING — the office that creates the DV, see authorize()) that the DV can be made now.
+     * The approver is left out; event_key makes a repeat harmless. Never throws and never blocks the approval. Returns how many were notified.
+     */
+    public function notifyRfaApproved(int $allocationId, ?int $senderId = null): int
+    {
+        try {
+            if ($allocationId <= 0) {
+                return 0;
+            }
+            $r = App\ExecuteRow("SELECT b.admin_fee_id, b.fee_amount, dv.dv_no, {$this->rfaNoSql('a')} AS rfa_number
+                                   FROM {$this->tBill} b
+                                   JOIN {$this->tDv} dv ON dv.dv_id = b.dv_id
+                                   JOIN {$this->tAlloc} a ON a.allocation_id = b.rfa_allocation_id AND a.deleted_at IS NULL
+                                   LEFT JOIN {$this->tFt} ft ON ft.fund_transfer_id = b.fund_transfer_id AND ft.status <> 'CANCELLED'
+                                  WHERE b.rfa_allocation_id = {$allocationId} AND b.status_id = {$this->sid('APPROVED')}
+                                    AND b.disbursement_voucher_id IS NULL AND ft.fund_transfer_id IS NULL", 'DB');
+            if (!$r) {
+                return 0;   // not an admin fee RFA, or its billing is already being collected
+            }
+            try {
+                $link = (string) App\GetUrl('AdminFeePage');
+            } catch (\Throwable $e) {
+                $link = 'AdminFeePage';
+            }
+            $link = '/' . ltrim($link, '/');
+            $fee  = number_format((float) $r['fee_amount'], 2);
+
+            return NotificationService::toRc(self::RC_ACCOUNTING, "Admin fee RFA approved: {$r['rfa_number']}",
+                "FMD's RFA {$r['rfa_number']} for the admin fee of billing DV {$r['dv_no']} (₱{$fee}) is Approved. "
+                . 'Open Administration Fees → Collect Admin Fee to create the Admin Fee DV.',
+                $link, [
+                    'sender_id' => $senderId && $senderId > 0 ? $senderId : null,
+                    'event_key' => "afee_rfa_approved:{$allocationId}",
+                ]);
+        } catch (\Throwable $e) {
+            App\LogError("AdminFeeService::notifyRfaApproved({$allocationId}) " . $e->getMessage());
+
+            return 0;
+        }
+    }
 
     /** SQL: the RFA ids of the billing row (alias b) — the RFAs its billing DV draws from (rfa_allocation_ids). */
     private function rfaIdsSql(string $alias = 'b'): string
@@ -423,7 +650,7 @@ class AdminFeeService
         return $ids;
     }
 
-    /** The Voucher form's fill for the Admin Fee DV of one APPROVED billing: payee, particulars, amount, the entry and the billing's RFA. */
+    /** The Voucher form's fill for the Admin Fee DV of one APPROVED billing: payee, particulars, amount, the entry and FMD's RFA for the fee. */
     public function dvData(int $id): array
     {
         if ($err = $this->authorize([self::RC_ACCOUNTING], 'Only Accounting Department staff can create the Admin Fee DV.')) {
@@ -434,6 +661,8 @@ class AdminFeeService
         }
         $r = App\ExecuteRow("SELECT b.*, dv.dv_no, {$this->rfaSql()} AS rfa_number FROM {$this->tBill} b JOIN {$this->tDv} dv ON dv.dv_id = b.dv_id
                               WHERE b.admin_fee_id = {$id}", 'DB');
+        $feeRfa = $this->feeRfa($id);   // validateDvLink() made sure it exists and is Approved
+        $r['fee_rfa_number'] = $feeRfa['rfa_number'] ?? null;
         $fee   = round((float) $r['fee_amount'], 2);
         $trust = round((float) $r['trust_fee'], 2);
         $sub   = round($fee - $trust, 2);
@@ -443,14 +672,14 @@ class AdminFeeService
 
         return ['success' => true, 'data' => [
             'admin_fee_id'       => (int) $r['admin_fee_id'],
-            'rfa_allocation_ids' => $this->billingRfaIds($id),
+            'rfa_allocation_ids' => $feeRfa ? [$feeRfa['allocation_id']] : $this->billingRfaIds($id),
             'vendor_id'          => $payee['vendor_id'] ? (int) $payee['vendor_id'] : null,   // NHA Corporate Fund (V-SB-005), with its address / TIN
             'claimant_name'      => $payee['vendor_name'],
             'claimant_address'   => $payee['address'],
             'employee_no_tin'    => $payee['tin'],
             'particulars'        => "Administration fee ({$rate}) on project billing DV {$r['dv_no']}"
                 . ($r['rfa_number'] ? ", RFA No. {$r['rfa_number']}" : '') . ', billing amount ₱' . number_format((float) $r['gross_amount'], 2) . '.',
-            'account_code'       => $entry['account_code'],   // section B's one account line (the fee, on the billing's RFA — pre-selected, not locked)
+            'account_code'       => $entry['account_code'],   // section B's one account line (the fee, on FMD's RFA — locked)
             'gross_amount'       => $fee,
             'lines'              => $entry['lines'],
             'book_id'            => $entry['book_id'],
@@ -458,9 +687,26 @@ class AdminFeeService
         ] + $this->dvCard($r, $fee, $trust, $sub)];
     }
 
-    /** What the Voucher form shows for an Admin Fee DV (the billing row $r: dv_no, rfa_number). */
+    /**
+     * What the Voucher form shows for an Admin Fee DV (the billing row $r: dv_no, rfa_number = the billing DV's RFA, fee_rfa_number = FMD's RFA
+     * for the fee). With FMD's RFA the DV is locked to it (rfa_locked) and draws from its balance; without it (a legacy DV) the billing DV's RFA.
+     */
     private function dvCard(array $r, float $fee, float $trust, float $sub): array
     {
+        if (!empty($r['fee_rfa_number'])) {
+            $rfa = "RFA No. {$r['fee_rfa_number']}";
+
+            return [
+                'option_label'   => 'Administration Fee — NHA Corporate Fund',
+                'card_type'      => "Administration Fee — billing DV {$r['dv_no']} (FMD's {$rfa})",
+                'card_detail'    => 'Trust part ₱' . number_format($trust, 2) . ' · Subsidy part ₱' . number_format($sub, 2) . ' · Total ₱' . number_format($fee, 2),
+                'card_ref'       => "From the Administration Fee page — on the {$rfa} FMD raised for this fee; the fee uses its balance",
+                'rfa_note'       => "(FMD's RFA for this admin fee — locked; the DV draws from its balance)",
+                'rfa_number'     => $r['fee_rfa_number'],
+                'billing_dv_no'  => $r['dv_no'],
+                'rfa_locked'     => true,
+            ];
+        }
         $rfa = $r['rfa_number'] ? "RFA No. {$r['rfa_number']}" : 'no RFA found';
 
         return [
@@ -476,8 +722,10 @@ class AdminFeeService
 
     /**
      * DisbursementVoucherService::create()/update(): error text, or null when DV $dvId may collect the fee of billing $id (APPROVED, not in
-     * another live DV). $rfaIds (the DV's RFAs) are not checked against the billing DV's — the RFA is only pre-selected, not locked.
-     * $gross may differ from the fee: saving updates the fee (syncDvLink()).
+     * another live DV, not in a live FTLA memo) — on the RFA FMD raised for the fee, once that RFA is Approved: $rfaIds (the DV's RFAs, null =
+     * not checked, as dvData() does) must be exactly that RFA. LEGACY: the billing's own Admin Fee DV made before FMD's RFA existed ($dvId is
+     * already its DV, no FMD RFA) keeps the old rule — any RFA, picked for the user from the billing DV.
+     * $gross may differ from the fee: saving updates the fee (syncDvLink()); the RFA's balance is checked by DisbursementVoucherService.
      */
     public function validateDvLink(int $id, int $dvId = 0, ?float $gross = null, ?array $rfaIds = null): ?string
     {
@@ -501,8 +749,24 @@ class AdminFeeService
         if ($r['memo_ftla_no']) {
             return "This billing's fee is already requested from Treasury by FTLA Request Memo {$r['memo_ftla_no']} — cancel that FTLA first.";
         }
-        // The RFA is not locked: the form picks the billing DV's RFA for the user (dvData()), who may change it. Any approved RFA is accepted
-        // (DisbursementVoucherService checks that one is picked and Approved); the fee still does not use its balance.
+        $feeRfa = $this->feeRfa($id);
+        if (!$feeRfa) {
+            if ($dvId > 0 && (int) $r['disbursement_voucher_id'] === $dvId) {
+                return null;   // legacy Admin Fee DV (made before FMD's RFA): any RFA, the fee does not use its balance
+            }
+
+            return 'FMD has not raised the RFA for this admin fee yet — FMD creates it on the Administration Fee page ("Create RFA"), and the Admin Fee DV is made once it is Approved.';
+        }
+        if ($feeRfa['status_name'] !== 'Approved') {
+            return "FMD's RFA {$feeRfa['rfa_number']} for this admin fee is not Approved yet (now: " . ($feeRfa['status_name'] ?: 'no status')
+                . ') — the Admin Fee DV can be made once it is.';
+        }
+        if ($rfaIds !== null) {
+            $ids = array_values(array_unique(array_map('intval', $rfaIds)));
+            if ($ids !== [$feeRfa['allocation_id']]) {
+                return "The Admin Fee DV must cite FMD's RFA {$feeRfa['rfa_number']} for this admin fee, and only that RFA.";
+            }
+        }
 
         return null;
     }
@@ -540,7 +804,10 @@ class AdminFeeService
     public function forDv(int $dvId): ?array
     {
         try {
-            $r = App\ExecuteRow("SELECT b.admin_fee_id, b.fee_amount, b.trust_fee, bdv.dv_no, {$this->rfaSql()} AS rfa_number
+            // fee_rfa_number: FMD's RFA for the fee, when this DV cites it (a legacy Admin Fee DV on the billing DV's RFA has none)
+            $r = App\ExecuteRow("SELECT b.admin_fee_id, b.fee_amount, b.trust_fee, bdv.dv_no, {$this->rfaSql()} AS rfa_number,
+                                        (SELECT {$this->rfaNoSql('fa')} FROM {$this->tAlloc} fa
+                                          WHERE fa.allocation_id = b.rfa_allocation_id AND fa.allocation_id = ANY(d.rfa_allocation_ids)) AS fee_rfa_number
                                    FROM {$this->tDv} d
                                    JOIN {$this->tBill} b ON b.admin_fee_id = d.admin_fee_id
                                    JOIN {$this->tDv} bdv ON bdv.dv_id = b.dv_id
