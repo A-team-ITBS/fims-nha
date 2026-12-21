@@ -490,7 +490,12 @@ async function vr_loadPreview(dv) {
             method: 'POST', credentials: 'same-origin', headers,
             body: JSON.stringify(Object.assign({}, prp_dvPayload(dv), { format: 'pdf', part: vr_dvPart(), preview: true })),   // the viewer's own print
         });
-        const json = await res.json().catch(() => ({}));
+        const raw  = await res.text();
+        let json   = {};
+        try { json = JSON.parse(raw); } catch (_) {
+            // not JSON — usually a PHP warning/fatal printed into the response; show its start so it can be diagnosed
+            throw new Error(`Server returned a non-JSON response (${res.status}): ` + raw.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 200));
+        }
         if (!res.ok || !json.success || !(json.data || Array.isArray(json.pages))) throw new Error(json.message || `Request failed (${res.status}).`);
         if (seq !== vr_previewSeq) return;
         // page images (like the RFA preview — no PDF viewer controls, the zoom in the pane's header); else the PDF
