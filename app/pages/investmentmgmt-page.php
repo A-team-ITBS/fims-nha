@@ -5,7 +5,7 @@ namespace PHPMaker2024\FIMS;
 $currentYear     = date('Y');
 $currentUserName = CurrentUserName();
 ?>
-<link rel="stylesheet" href="/_shared/css/fims-treasury.css?v=10">
+<link rel="stylesheet" href="/_shared/css/nha-fims.css?v=<?= @filemtime(dirname(__DIR__, 2) . '/_shared/css/nha-fims.css') ?>" />
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/datatables/1.10.21/css/jquery.dataTables.min.css">
 <script>
 window._invDtReady = new Promise(function (resolve) {
@@ -23,19 +23,14 @@ window._invDtReady = new Promise(function (resolve) {
 });
 </script>
 
-<div class="fims-wrap" id="investmentmgmt-wrap">
+<div class="fims-wrap fims-treasury fims-treasury-dark" id="investmentmgmt-wrap">
 
-  <!-- Page Header -->
-  <div class="fims-page-header fims-header-indigo">
-    <div class="fims-page-header-bubbles"></div>
-    <div class="fims-page-header-content">
-      <div class="fims-page-header-icon"><i class="fas fa-landmark"></i></div>
-      <div class="fims-page-header-text">
-        <div class="fims-page-header-title">Investment Account Management</div>
-      </div>
-      <div class="fims-page-header-actions">
-        <span style="font-size:.8rem;color:rgba(255,255,255,.75);margin-right:10px;"><i class="fas fa-user" style="margin-right:5px;"></i><?= htmlspecialchars($currentUserName) ?></span>
-      </div>
+  <!-- Page Header: same banner as the other modules (app-page-header, styled by _shared/css/nha-fims.css) -->
+  <div class="app-page-header">
+    <div class="app-page-header-icon"><i class="fas fa-landmark"></i></div>
+    <div>
+      <h1 class="app-page-title">Investment Account Management</h1>
+      <p class="app-page-subtitle">Placements, interest, maturities, forecasts and reports</p>
     </div>
   </div>
 
@@ -1105,7 +1100,7 @@ window._invDtReady = new Promise(function (resolve) {
 
 <script>
 (function(){
-var _base = '<?php echo GetUrl("api"); ?>';
+var _base = '/api';
 var _bankAccounts = [], _fundSources = [], _allInvestments = [];
 
 var _pg = { sched:1, plac:1, placConf:1, intlog:1, rptlog:1 };
@@ -1193,13 +1188,13 @@ function gdriveLink(url){
 
 function apiFetch(url, params){
   var qs = params ? '?'+new URLSearchParams(params).toString() : '';
-  return fetch(_base+url+qs, {headers:{'Authorization':'Bearer '+(ew.API_JWT_TOKEN||'')}}).then(function(r){return r.json();});
+  return fetch(_base+url+qs, {headers:{'X-Requested-With':'XMLHttpRequest','X-Authorization':'Bearer '+(ew.API_JWT_TOKEN||'')}}).then(function(r){return r.json();});
 }
 
 function apiPost(url, body, method){
   return fetch(_base+url, {
     method: method||'POST',
-    headers:{'Content-Type':'application/json','Authorization':'Bearer '+(ew.API_JWT_TOKEN||'')},
+    headers:{'Content-Type':'application/json','X-Requested-With':'XMLHttpRequest','X-Authorization':'Bearer '+(ew.API_JWT_TOKEN||'')},
     body: JSON.stringify(body)
   }).then(function(r){return r.json();});
 }
