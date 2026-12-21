@@ -131,12 +131,12 @@ $fbCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css');
                     <thead>
                         <tr>
                             <th>Region</th><th>Officer / Type</th><th>Bond No. / Risk No.</th>
-                            <th class="text-right">Approved Amount</th><th>Effectivity</th><th>Expiration</th>
+                            <th class="text-right">Approved Accountability</th><th class="text-right">Approved Bond</th><th>Effectivity</th><th>Expiration</th>
                             <th class="text-center">Days Left</th><th>Last CL Issued</th><th>Note</th>
                             <th class="text-center">Status</th>
                         </tr>
                     </thead>
-                    <tbody><tr class="fims-empty"><td colspan="10">Loading…</td></tr></tbody>
+                    <tbody><tr class="fims-empty"><td colspan="11">Loading…</td></tr></tbody>
                 </table>
             </div>
         </div>
@@ -199,7 +199,11 @@ $fbCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css');
                     <div class="fims-form-group"><label class="fims-label">Middle Name</label><input type="text" class="fims-input" id="fbNewOfficerMiddleName"></div>
                     <div class="fims-form-group"><label class="fims-label">Last Name <span class="text-danger">*</span></label><input type="text" class="fims-input" id="fbNewOfficerLastName"></div>
                     <div class="fims-form-group"><label class="fims-label">Suffix</label><input type="text" class="fims-input" id="fbNewOfficerSuffix" placeholder="Jr., III..."></div>
-                    <div class="fims-form-group"><label class="fims-label">Position</label><input type="text" class="fims-input" id="fbNewOfficerPosition"></div>
+                    <div class="fims-form-group"><label class="fims-label">Designation(s)</label>
+                        <input type="hidden" id="fbNewOfficerPosition">
+                        <div style="display:flex;gap:6px;"><input type="text" class="fims-input" id="fbNewOfficerDesigInput" placeholder="e.g. Collecting Officer — Enter to add" maxlength="100"><button type="button" class="fims-btn fims-btn-ghost fims-btn-sm" id="fbNewOfficerDesigAdd">Add</button></div>
+                        <div id="fbNewOfficerDesigList" style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px;"></div>
+                        <small style="color:var(--fims-text-subtle)">An officer can hold more than one designation.</small></div>
                     <div class="fims-form-group"><label class="fims-label">Officer Type <span class="text-danger">*</span></label>
                         <select class="fims-select" id="fbNewOfficerType">
                             <option value="COLLECTING_OFFICER">Collecting Officer</option>
@@ -267,9 +271,9 @@ $fbCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css');
                 <div class="fims-table-wrap mt-2">
                     <table class="fims-table fb-cl-officers-table" id="fbClOfficersTable">
                         <thead>
-                            <tr><th>Officer</th><th style="width:200px">New Risk No. (BTr)</th><th class="text-right" style="width:180px">Approved Bond Amount</th><th style="width:210px">New Listing</th><th class="text-center" style="width:48px"></th></tr>
+                            <tr><th>Officer</th><th style="width:200px">New Risk No. (BTr)</th><th class="text-right" style="width:190px">Approved Amount of Accountability</th><th class="text-right" style="width:180px">Approved Amount of Bond</th><th style="width:210px">New Listing</th><th class="text-center" style="width:48px"></th></tr>
                         </thead>
-                        <tbody><tr class="fims-empty"><td colspan="5">No officers added yet.</td></tr></tbody>
+                        <tbody><tr class="fims-empty"><td colspan="6">No officers added yet.</td></tr></tbody>
                     </table>
                 </div>
 
@@ -297,9 +301,9 @@ $fbCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css');
             <div class="fims-table-wrap">
                 <table class="fims-table" id="fbRegisterTable">
                     <thead>
-                        <tr><th>CL No.</th><th>CL Date</th><th>Region</th><th>Accountable Officer</th><th>Risk No.</th><th>Effectivity</th><th>Expiration</th><th class="text-right">Approved Amount</th><th class="text-center" style="width:70px"></th></tr>
+                        <tr><th>CL No.</th><th>CL Date</th><th>Region</th><th>Accountable Officer</th><th>Risk No.</th><th>Effectivity</th><th>Expiration</th><th class="text-right">Approved Accountability</th><th class="text-right">Approved Bond</th><th class="text-center" style="width:70px"></th></tr>
                     </thead>
-                    <tbody><tr class="fims-empty"><td colspan="9">No records.</td></tr></tbody>
+                    <tbody><tr class="fims-empty"><td colspan="10">No records.</td></tr></tbody>
                 </table>
             </div>
         </div>
@@ -327,10 +331,10 @@ $fbCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css');
                     <thead>
                         <tr>
                             <th>Officer</th><th>Region</th><th>Bond No.</th><th>Risk No.</th>
-                            <th class="text-right">Approved Amount</th><th>Effectivity</th><th>Expiration</th><th>Closed By</th>
+                            <th class="text-right">Approved Accountability</th><th class="text-right">Approved Bond</th><th>Effectivity</th><th>Expiration</th><th>Closed By</th>
                         </tr>
                     </thead>
-                    <tbody><tr class="fims-empty"><td colspan="8">No records.</td></tr></tbody>
+                    <tbody><tr class="fims-empty"><td colspan="9">No records.</td></tr></tbody>
                 </table>
             </div>
         </div>
@@ -801,7 +805,7 @@ $fbCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css');
                     if (!o.officer_name_guess) return;
                     if (o.officer_matches && o.officer_matches.length === 1) {
                         const match = o.officer_matches[0];
-                        fbExtractedOfficerData[match.officer_id] = { risk_no: o.risk_no, approved_bond_amount: o.approved_bond_amount };
+                        fbExtractedOfficerData[match.officer_id] = { risk_no: o.risk_no, approved_bond_amount: o.approved_bond_amount, approved_accountability_amount: o.approved_accountability_amount };
                         addOfficerToDraftCl(match.officer_id, match.employee_name, o.position_title_guess, null);
                         autoAdded++;
                     } else if (o.officer_matches && o.officer_matches.length > 1) {
@@ -834,7 +838,7 @@ $fbCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css');
                             const n = needsAttention[parseInt(this.dataset.pickIdx, 10)];
                             const match = n.candidates.find(c => String(c.officer_id) === this.dataset.pickOfficer);
                             if (!match) return;
-                            fbExtractedOfficerData[match.officer_id] = { risk_no: n.officer.risk_no, approved_bond_amount: n.officer.approved_bond_amount };
+                            fbExtractedOfficerData[match.officer_id] = { risk_no: n.officer.risk_no, approved_bond_amount: n.officer.approved_bond_amount, approved_accountability_amount: n.officer.approved_accountability_amount };
                             addOfficerToDraftCl(match.officer_id, match.employee_name, n.officer.position_title_guess, this.closest('div').parentElement);
                         });
                     });
@@ -878,6 +882,32 @@ $fbCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css');
     initFbUpload('fbNewOfficerOoFileInput', 'fbNewOfficerOoFileUrl', 'fbNewOfficerOoFileStatus');
 
     initAmountInput(document.getElementById('fbNewOfficerAccountability'));
+
+    // Multiple designations: chips, kept in the hidden #fbNewOfficerPosition as "A; B" (the form's
+    // single position_title column), so everything that reads the position keeps working.
+    let fbDesignations = [];
+    function fbRenderDesignations() {
+        document.getElementById('fbNewOfficerPosition').value = fbDesignations.join('; ');
+        document.getElementById('fbNewOfficerDesigList').innerHTML = fbDesignations.map(function (d, i) {
+            return '<span class="fims-badge fims-badge-blue" style="display:inline-flex;align-items:center;gap:6px;">' + escapeHtml(d) +
+                '<button type="button" data-desig-remove="' + i + '" title="Remove" style="background:none;border:0;cursor:pointer;color:inherit;padding:0;">&times;</button></span>';
+        }).join('');
+    }
+    function fbAddDesignation() {
+        const inp = document.getElementById('fbNewOfficerDesigInput');
+        const v = inp.value.trim().replace(/;/g, ',');
+        if (!v) return;
+        if (!fbDesignations.some(d => d.toLowerCase() === v.toLowerCase())) fbDesignations.push(v);
+        inp.value = '';
+        fbRenderDesignations();
+    }
+    function fbResetDesignations() { fbDesignations = []; document.getElementById('fbNewOfficerDesigInput').value = ''; fbRenderDesignations(); }
+    document.getElementById('fbNewOfficerDesigAdd').addEventListener('click', fbAddDesignation);
+    document.getElementById('fbNewOfficerDesigInput').addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); fbAddDesignation(); } });
+    document.getElementById('fbNewOfficerDesigList').addEventListener('click', function (e) {
+        const b = e.target.closest('[data-desig-remove]');
+        if (b) { fbDesignations.splice(parseInt(b.dataset.desigRemove, 10), 1); fbRenderDesignations(); }
+    });
     document.querySelectorAll('#fbModule [data-close]').forEach(function (btn) {
         btn.addEventListener('click', function () { closeModal(this.dataset.close); });
     });
@@ -932,7 +962,7 @@ $fbCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css');
     }
     function loadDashboard() {
         const tbody = document.querySelector('#fbListingTable tbody');
-        tbody.innerHTML = '<tr class="fims-empty"><td colspan="10">Loading…</td></tr>';
+        tbody.innerHTML = '<tr class="fims-empty"><td colspan="11">Loading…</td></tr>';
         fetch(API + '/dashboard?' + buildDashParams().toString(), { headers: authHeaders() })
             .then(r => r.json())
             .then(function (json) {
@@ -943,7 +973,7 @@ $fbCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css');
                 });
                 const rows = d.listings || [];
                 if (!rows.length) {
-                    tbody.innerHTML = '<tr class="fims-empty"><td colspan="10">No records.</td></tr>';
+                    tbody.innerHTML = '<tr class="fims-empty"><td colspan="11">No records.</td></tr>';
                     return;
                 }
                 tbody.innerHTML = rows.map(function (r) {
@@ -956,6 +986,7 @@ $fbCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css');
                         '<td>' + escapeHtml(r.rc_name || '—') + '</td>' +
                         '<td>' + escapeHtml(r.employee_name) + '<br><span style="font-size:11px;color:var(--fims-text-subtle)">' + escapeHtml(r.position_title || r.officer_type || '') + '</span></td>' +
                         '<td>' + escapeHtml(r.bond_no || '—') + (r.risk_no ? '<br><span style="font-size:11px;color:var(--fims-text-subtle)">Risk: ' + escapeHtml(r.risk_no) + '</span>' : '') + '</td>' +
+                        '<td class="text-right">' + (r.approved_accountability_amount ? peso(r.approved_accountability_amount) : '—') + '</td>' +
                         '<td class="text-right">' + (r.approved_bond_amount ? peso(r.approved_bond_amount) : '—') + '</td>' +
                         '<td>' + escapeHtml(r.effectivity_date || '—') + '</td>' +
                         '<td>' + escapeHtml(r.expiration_date || '—') + '</td>' +
@@ -969,7 +1000,7 @@ $fbCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css');
                     a.addEventListener('click', function (e) { e.preventDefault(); openClSummary(this.dataset.viewCl); });
                 });
             })
-            .catch(() => { tbody.innerHTML = '<tr class="fims-empty"><td colspan="10">Could not reach the server.</td></tr>'; });
+            .catch(() => { tbody.innerHTML = '<tr class="fims-empty"><td colspan="11">Could not reach the server.</td></tr>'; });
     }
     document.querySelectorAll('.fb-kpi-tile').forEach(function (tile) {
         tile.addEventListener('click', function () {
@@ -1010,9 +1041,9 @@ $fbCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css');
                     '<div class="col-md-6"><strong>Posted at:</strong> ' + escapeHtml(cl.posted_at || 'Not yet posted') + '</div>' +
                     '<div class="col-md-12"><strong>Total approved amount:</strong> ' + peso(cl.total_approved_amount) + '</div>' +
                     '</div>' +
-                    '<div class="fims-table-wrap mt-2"><table class="fims-table"><thead><tr><th>Officer</th><th>New Risk No.</th><th class="text-right">Approved Amount</th></tr></thead><tbody>' +
+                    '<div class="fims-table-wrap mt-2"><table class="fims-table"><thead><tr><th>Officer</th><th>New Risk No.</th><th class="text-right">Approved Amount of Accountability</th><th class="text-right">Approved Amount of Bond</th></tr></thead><tbody>' +
                     (cl.officers || []).map(function (o) {
-                        return '<tr><td>' + escapeHtml(o.employee_name) + '</td><td>' + escapeHtml(o.new_risk_no || '—') + '</td><td class="text-right">' + peso(o.approved_bond_amount) + '</td></tr>';
+                        return '<tr><td>' + escapeHtml(o.employee_name) + '</td><td>' + escapeHtml(o.new_risk_no || '—') + '</td><td class="text-right">' + (o.approved_accountability_amount ? peso(o.approved_accountability_amount) : '—') + '</td><td class="text-right">' + peso(o.approved_bond_amount) + '</td></tr>';
                     }).join('') + '</tbody></table></div>';
                 openModal('m-cl-summary');
             })
@@ -1112,6 +1143,7 @@ $fbCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css');
         submitApplication();
     });
     function submitNewOfficer() {
+        fbAddDesignation(); // a designation typed but not yet added still counts
         const btn = document.getElementById('fbNewOfficerBtn');
         const payload = {
             first_name: document.getElementById('fbNewOfficerFirstName').value.trim(),
@@ -1134,6 +1166,7 @@ $fbCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css');
                 if (json.success) {
                     ['fbNewOfficerFirstName', 'fbNewOfficerMiddleName', 'fbNewOfficerLastName', 'fbNewOfficerSuffix', 'fbNewOfficerPosition', 'fbNewOfficerAccountability', 'fbNewOfficerOoFileUrl', 'fbNewOfficerOoFileInput'].forEach(id => { document.getElementById(id).value = ''; });
                     document.getElementById('fbNewOfficerOoFileStatus').textContent = '';
+                    fbResetDesignations();
                 }
             })
             .catch(function () { btn.disabled = false; toast('Could not reach the server.', true); });
@@ -1205,13 +1238,17 @@ $fbCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css');
                 return '<tr>' +
                     '<td><div class="fb-cl-officer-name">' + escapeHtml(o.employee_name) + '</div><div class="fb-cl-officer-sub">' + escapeHtml(o.position_title || '') + '</div></td>' +
                     '<td><input type="text" class="fims-input fims-input-sm fb-cl-risk-no" placeholder="e.g. RISK-2026-0001" value="' + escapeHtml(o.new_risk_no || '') + '" data-idx="' + idx + '"></td>' +
+                    '<td><input type="text" inputmode="decimal" class="fims-input fims-input-sm text-right fb-cl-acct-amount" placeholder="0.00" value="' + formatAmountDisplay(o.approved_accountability_amount || '') + '" data-idx="' + idx + '"></td>' +
                     '<td><input type="text" inputmode="decimal" class="fims-input fims-input-sm text-right fb-cl-amount" placeholder="0.00" value="' + formatAmountDisplay(o.approved_bond_amount || '') + '" data-idx="' + idx + '"></td>' +
                     '<td><div class="fb-cl-new-listing-range">' + newRange + '</div></td>' +
                     '<td class="text-center"><button type="button" class="fb-cl-remove-btn" title="Remove" data-remove-idx="' + idx + '"><i class="fas fa-trash"></i></button></td>' +
                     '</tr>';
             }).join('')
-            : '<tr class="fims-empty"><td colspan="5">No officers added yet.</td></tr>';
-        tbody.querySelectorAll('.fb-cl-amount').forEach(initAmountInput);
+            : '<tr class="fims-empty"><td colspan="6">No officers added yet.</td></tr>';
+        tbody.querySelectorAll('.fb-cl-amount, .fb-cl-acct-amount').forEach(initAmountInput);
+        tbody.querySelectorAll('.fb-cl-acct-amount').forEach(function (input) {
+            input.addEventListener('change', function () { fbClOfficers[this.dataset.idx].approved_accountability_amount = parseAmountValue(this.value); });
+        });
         tbody.querySelectorAll('.fb-cl-risk-no').forEach(function (input) {
             input.addEventListener('change', function () { fbClOfficers[this.dataset.idx].new_risk_no = this.value.trim(); refreshClPostSummary(); });
         });
@@ -1243,6 +1280,7 @@ $fbCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css');
             position_title: positionTitle,
             new_risk_no: extracted.risk_no || '',
             approved_bond_amount: extracted.approved_bond_amount || 0,
+            approved_accountability_amount: extracted.approved_accountability_amount || 0,
         });
         renderClOfficers();
         // Already on the letter now — drop it from the candidates list so
@@ -1261,7 +1299,7 @@ $fbCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css');
             rc_id: document.getElementById('fbClRegion').value,
             new_effectivity_date: document.getElementById('fbClEffectivity').value,
             scanned_file_url: document.getElementById('fbClFileUrl').value.trim(),
-            officers: fbClOfficers.map(o => ({ officer_id: o.officer_id, new_risk_no: o.new_risk_no, approved_bond_amount: o.approved_bond_amount })),
+            officers: fbClOfficers.map(o => ({ officer_id: o.officer_id, new_risk_no: o.new_risk_no, approved_bond_amount: o.approved_bond_amount, approved_accountability_amount: o.approved_accountability_amount || null })),
         };
         btn.disabled = true;
         fetch(API + '/cl/post-direct', { method: 'POST', headers: jsonHeaders(), body: JSON.stringify(payload) })
@@ -1310,13 +1348,14 @@ $fbCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css');
             .then(function (json) {
                 const rows = (json && json.data) ? json.data : [];
                 const tbody = document.querySelector('#fbRegisterTable tbody');
-                if (!rows.length) { tbody.innerHTML = '<tr class="fims-empty"><td colspan="9">No records.</td></tr>'; return; }
+                if (!rows.length) { tbody.innerHTML = '<tr class="fims-empty"><td colspan="10">No records.</td></tr>'; return; }
                 tbody.innerHTML = rows.map(function (r) {
                     return '<tr>' +
                         '<td>' + escapeHtml(r.cl_number) + '</td><td>' + escapeHtml(r.cl_date || '') + '</td>' +
                         '<td>' + escapeHtml(r.rc_name || '') + '</td><td>' + escapeHtml(r.employee_name || '') + '</td>' +
                         '<td>' + escapeHtml(r.new_risk_no || '') + '</td><td>' + escapeHtml(r.new_effectivity_date || '') + '</td>' +
                         '<td>' + escapeHtml(r.new_expiration_date || '') + '</td>' +
+                        '<td class="text-right">' + (r.approved_accountability_amount ? peso(r.approved_accountability_amount) : '—') + '</td>' +
                         '<td class="text-right">' + peso(r.approved_bond_amount) + '</td>' +
                         '<td class="text-center"><button type="button" class="fims-btn fims-btn-ghost fims-btn-sm" data-view-cl="' + r.cl_id + '">View</button></td>' +
                         '</tr>';
@@ -1367,12 +1406,12 @@ $fbCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css');
         if (region) params.set('region', region);
         if (search) params.set('search', search);
         const tbody = document.querySelector('#fbHistoryTable tbody');
-        tbody.innerHTML = '<tr class="fims-empty"><td colspan="8">Loading…</td></tr>';
+        tbody.innerHTML = '<tr class="fims-empty"><td colspan="9">Loading…</td></tr>';
         fetch(API + '/history?' + params.toString(), { headers: authHeaders() })
             .then(r => r.json())
             .then(function (json) {
                 const rows = (json && json.data) ? json.data : [];
-                if (!rows.length) { tbody.innerHTML = '<tr class="fims-empty"><td colspan="8">No records.</td></tr>'; return; }
+                if (!rows.length) { tbody.innerHTML = '<tr class="fims-empty"><td colspan="9">No records.</td></tr>'; return; }
                 tbody.innerHTML = rows.map(function (r) {
                     const closedBy = r.closed_by_cl_id
                         ? '<a href="#" data-view-cl="' + r.closed_by_cl_id + '">Closed by ' + escapeHtml(r.closed_by_cl_number || ('CL #' + r.closed_by_cl_id)) + '</a>'
@@ -1381,6 +1420,7 @@ $fbCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css');
                         '<td>' + escapeHtml(r.employee_name) + '<br><span style="font-size:11px;color:var(--fims-text-subtle)">' + escapeHtml(r.position_title || '') + '</span></td>' +
                         '<td>' + escapeHtml(r.rc_name || '') + '</td>' +
                         '<td>' + escapeHtml(r.bond_no || '—') + '</td><td>' + escapeHtml(r.risk_no || '—') + '</td>' +
+                        '<td class="text-right">' + (r.approved_accountability_amount ? peso(r.approved_accountability_amount) : '—') + '</td>' +
                         '<td class="text-right">' + (r.approved_bond_amount ? peso(r.approved_bond_amount) : '—') + '</td>' +
                         '<td>' + escapeHtml(r.effectivity_date || '—') + '</td><td>' + escapeHtml(r.expiration_date || '—') + '</td>' +
                         '<td>' + closedBy + '</td></tr>';
@@ -1389,7 +1429,7 @@ $fbCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css');
                     a.addEventListener('click', function (e) { e.preventDefault(); openClSummary(this.dataset.viewCl); });
                 });
             })
-            .catch(() => { tbody.innerHTML = '<tr class="fims-empty"><td colspan="8">Could not reach the server.</td></tr>'; });
+            .catch(() => { tbody.innerHTML = '<tr class="fims-empty"><td colspan="9">Could not reach the server.</td></tr>'; });
     }
     document.getElementById('fbHistFilterBtn')?.addEventListener('click', loadHistory);
     document.getElementById('fbHistSearch')?.addEventListener('keydown', function (e) { if (e.key === 'Enter') loadHistory(); });
