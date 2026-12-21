@@ -2,10 +2,12 @@
 namespace PHPMaker2024\FIMS;
 @session_start();
 
-// Index of Payment (utilities) — per-utility-account billing tracker: Type of Utilities / Project /
-// Application Number / SI Number / Customer Account No. / TIN No. header, then one row per billing
-// period with DV#, previous/present reading, current/other charges, withholding tax (2% FT / 2% EWT /
-// 5% VAT), net amount, remarks. Withholding tax is read live from the linked DV's ATC lines — see
+// Index of Payment (utilities) — per-vendor billing history: a utility company is a
+// fims.vendors row (vendor_type = 'SERVICE_PROVIDER'); every DV paid to it is read as a
+// line of its billing history (DV#/date/particulars/dept-project, gross, withholding tax
+// 2% FT / 2% EWT / 5% VAT, net amount). No utility-account table — there is no UI anywhere
+// yet to maintain account-level metadata (customer account no., meter readings), so none of
+// that is modeled. Withholding tax is read live from the DV's ATC lines — see
 // IndexOfPaymentService.php. Read-only. Served via GET /IndexOfPaymentPage.
 $_ip_api = rtrim((string) Config('API.FIMS_URL'), '/');
 $_ip_api = preg_match('~/api$~', $_ip_api) ? $_ip_api : $_ip_api . '/api';
@@ -42,8 +44,8 @@ $_ip_api = preg_match('~/api$~', $_ip_api) ? $_ip_api : $_ip_api . '/api';
         </div>
         <div>
             <h1 class="app-page-title">Index of Payment</h1>
-            <p class="app-page-subtitle">Per-utility-account billing tracker — DV#, billing period, meter readings, current/other charges,
-                withholding tax (2% FT / 2% EWT / 5% VAT), and net amount; withholding tax is read live from the paying DV.</p>
+            <p class="app-page-subtitle">Per-utility-vendor billing history — DV#, date, department/project, particulars,
+                withholding tax (2% FT / 2% EWT / 5% VAT), and net amount; withholding tax is read live from each DV's ATC lines.</p>
         </div>
         <div class="app-page-header-actions">
             <button id="ip-refresh" type="button" class="nha-btn-hdr" title="Refresh">
@@ -62,8 +64,8 @@ $_ip_api = preg_match('~/api$~', $_ip_api) ? $_ip_api : $_ip_api . '/api';
     <div class="nha-filters no-print" style="display:flex; align-items:flex-end; gap:12px;">
         <div class="nha-filter-row" style="flex:1;">
             <div class="nha-filter-group" style="min-width:320px;">
-                <label class="nha-filter-label" for="ip-filter-account">Utility Account</label>
-                <select id="ip-filter-account" class="nha-filter-select"></select>
+                <label class="nha-filter-label" for="ip-filter-vendor">Utility Vendor</label>
+                <select id="ip-filter-vendor" class="nha-filter-select"></select>
             </div>
         </div>
         <button id="ip-print" type="button" class="nha-btn-hdr" title="Print or export the report" style="white-space:nowrap;">
@@ -78,7 +80,7 @@ $_ip_api = preg_match('~/api$~', $_ip_api) ? $_ip_api : $_ip_api . '/api';
         <button type="button" role="menuitem" class="nha-pop-item" data-format="xlsx"><strong>Excel</strong><small>Download (.xlsx)</small></button>
     </div>
 
-    <div id="ip-empty" class="nha-fs-note" style="display:none; padding:24px; text-align:center; color:#888;">No utility account selected, or the account has no bills yet.</div>
+    <div id="ip-empty" class="nha-fs-note" style="display:none; padding:24px; text-align:center; color:#888;">No utility vendor selected, or the vendor has no DVs yet.</div>
 
     <div id="ip-content" style="display:none;">
 
@@ -89,7 +91,7 @@ $_ip_api = preg_match('~/api$~', $_ip_api) ? $_ip_api : $_ip_api . '/api';
                 <td class="nha-fs-title nha-fs-lh-c">
                     <div>NATIONAL HOUSING AUTHORITY</div>
                     <div>INDEX OF PAYMENT</div>
-                    <div id="ip-title-account">&mdash;</div>
+                    <div id="ip-title-vendor">&mdash;</div>
                 </td>
                 <td class="nha-fs-lh-r">
                     <img src="/_shared/images/letterhead/pambansang-pabahay.png" alt="" class="nha-fs-lh-seal">
@@ -98,14 +100,9 @@ $_ip_api = preg_match('~/api$~', $_ip_api) ? $_ip_api : $_ip_api . '/api';
             </tr></table>
         </div>
 
-        <!-- ── ACCOUNT HEADER ───────────────────────────────── -->
+        <!-- ── VENDOR HEADER ────────────────────────────────── -->
         <table class="ip-header">
-            <tr><th>Type of Utilities</th><td id="ip-h-type">&mdash;</td></tr>
-            <tr><th>Utility Company</th><td id="ip-h-vendor">&mdash;</td></tr>
-            <tr><th>Name of Project / Department</th><td id="ip-h-project">&mdash;</td></tr>
-            <tr><th>Application Number</th><td id="ip-h-app">&mdash;</td></tr>
-            <tr><th>SI Number</th><td id="ip-h-si">&mdash;</td></tr>
-            <tr><th>Customer Account No.</th><td id="ip-h-account">&mdash;</td></tr>
+            <tr><th>Utility Vendor</th><td id="ip-h-vendor">&mdash;</td></tr>
             <tr><th>TIN No.</th><td id="ip-h-tin">&mdash;</td></tr>
         </table>
 
@@ -115,23 +112,19 @@ $_ip_api = preg_match('~/api$~', $_ip_api) ? $_ip_api : $_ip_api . '/api';
                 <table class="nha-tbl fims-report-table">
                     <thead>
                         <tr>
-                            <th rowspan="2" style="vertical-align:bottom;">DV#</th>
-                            <th colspan="2" class="text-center">Billing Period</th>
-                            <th rowspan="2" style="vertical-align:bottom;">Previous Reading</th>
-                            <th rowspan="2" style="vertical-align:bottom;">Present Reading</th>
-                            <th rowspan="2" class="text-end" style="vertical-align:bottom;">Current Charges</th>
-                            <th rowspan="2" class="text-end" style="vertical-align:bottom;">Other Charges</th>
-                            <th colspan="3" class="text-center">Withholding Tax</th>
-                            <th rowspan="2" class="text-end" style="vertical-align:bottom;">Net Amount</th>
-                            <th rowspan="2" style="vertical-align:bottom;">Remarks</th>
-                        </tr>
-                        <tr>
-                            <th>From</th><th>To</th>
-                            <th>2% FT</th><th>2% EWT</th><th>5% VAT</th>
+                            <th style="vertical-align:bottom;">DV#</th>
+                            <th style="vertical-align:bottom;">Date</th>
+                            <th style="vertical-align:bottom;">Department / Project</th>
+                            <th style="vertical-align:bottom;">Particulars</th>
+                            <th class="text-end" style="vertical-align:bottom;">Gross</th>
+                            <th class="text-end" style="vertical-align:bottom;">2% FT</th>
+                            <th class="text-end" style="vertical-align:bottom;">2% EWT</th>
+                            <th class="text-end" style="vertical-align:bottom;">5% VAT</th>
+                            <th class="text-end" style="vertical-align:bottom;">Net Amount</th>
                         </tr>
                     </thead>
                     <tbody id="ip-tbody">
-                        <tr><td colspan="11"><div class="nha-loader"><div class="nha-spinner-sm"></div> Loading…</div></td></tr>
+                        <tr><td colspan="9"><div class="nha-loader"><div class="nha-spinner-sm"></div> Loading…</div></td></tr>
                     </tbody>
                 </table>
             </div>
@@ -146,9 +139,9 @@ $_ip_api = preg_match('~/api$~', $_ip_api) ? $_ip_api : $_ip_api . '/api';
    INDEX OF PAYMENT   prefix: ip_
 ═══════════════════════════════════════════════════════════════ */
 
-const IP_BASE         = <?= json_encode($_ip_api) ?>;
-const IP_API          = IP_BASE + '/index_of_payment';
-const IP_ACCOUNTS_API = IP_BASE + '/index_of_payment/accounts';
+const IP_BASE        = <?= json_encode($_ip_api) ?>;
+const IP_API         = IP_BASE + '/index_of_payment';
+const IP_VENDORS_API = IP_BASE + '/index_of_payment/vendors';
 
 let ip_lastData = null;
 
@@ -170,11 +163,6 @@ function ip_fmt(v) {
     return n < 0 ? '(' + s + ')' : s;
 }
 
-function ip_num(v) {
-    if (v === null || v === undefined || v === '') return '';
-    return Number(v).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-}
-
 function ip_date(v) {
     if (!v) return '';
     const d = new Date(v);
@@ -183,15 +171,15 @@ function ip_date(v) {
 }
 
 async function ip_boot() {
-    await ip_loadAccounts();
+    await ip_loadVendors();
     ip_bindEvents();
-    if ($ip('ip-filter-account').value) ip_load();
+    if ($ip('ip-filter-vendor').value) ip_load();
 }
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', ip_boot);
 else ip_boot();
 
 function ip_bindEvents() {
-    $ip('ip-filter-account').addEventListener('change', ip_load);
+    $ip('ip-filter-vendor').addEventListener('change', ip_load);
     $ip('ip-refresh').addEventListener('click', ip_load);
 
     // Print / Export popup menu
@@ -216,34 +204,34 @@ function ip_bindEvents() {
     });
 }
 
-async function ip_loadAccounts() {
-    const sel = $ip('ip-filter-account');
+async function ip_loadVendors() {
+    const sel = $ip('ip-filter-vendor');
     try {
-        const res = await ip_authFetch(IP_ACCOUNTS_API);
+        const res = await ip_authFetch(IP_VENDORS_API);
         const json = await res.json();
-        if (!json.success) throw new Error(json.message || 'Failed to load utility accounts');
+        if (!json.success) throw new Error(json.message || 'Failed to load utility vendors');
         const rows = json.data || [];
-        sel.innerHTML = '<option value="">Select a utility account…</option>' +
-            rows.map(r => `<option value="${r.utility_account_id}">${r.utility_type} — ${r.customer_account_no || r.project_name || r.vendor_name}</option>`).join('');
+        sel.innerHTML = '<option value="">Select a utility vendor…</option>' +
+            rows.map(r => `<option value="${r.vendor_id}">${r.vendor_name}</option>`).join('');
     } catch (e) {
-        sel.innerHTML = '<option value="">Failed to load utility accounts</option>';
+        sel.innerHTML = '<option value="">Failed to load utility vendors</option>';
     }
 }
 
 async function ip_load() {
     ip_hideError();
-    const accountId = $ip('ip-filter-account').value;
-    if (!accountId) {
+    const vendorId = $ip('ip-filter-vendor').value;
+    if (!vendorId) {
         $ip('ip-content').style.display = 'none';
         $ip('ip-empty').style.display = 'block';
         return;
     }
     $ip('ip-empty').style.display = 'none';
     $ip('ip-content').style.display = 'block';
-    $ip('ip-tbody').innerHTML = '<tr><td colspan="11"><div class="nha-loader"><div class="nha-spinner-sm"></div> Loading…</div></td></tr>';
+    $ip('ip-tbody').innerHTML = '<tr><td colspan="9"><div class="nha-loader"><div class="nha-spinner-sm"></div> Loading…</div></td></tr>';
 
     try {
-        const res = await ip_authFetch(IP_API + '?utility_account_id=' + encodeURIComponent(accountId));
+        const res = await ip_authFetch(IP_API + '?vendor_id=' + encodeURIComponent(vendorId));
         const json = await res.json();
         if (!json.success) throw new Error(json.message || 'Request failed');
         ip_lastData = json.data;
@@ -258,59 +246,39 @@ async function ip_load() {
 /* Shared by the on-screen table, the print document and the Excel export. */
 function ip_buildRowsHTML(d) {
     const t = d.totals;
-    let rows = (d.bills || []).map(b => {
-        if (b.is_bill_deposit) {
-            return `<tr style="font-style:italic; color:#555;">
-                <td></td>
-                <td class="text-center ip-code">${ip_date(b.billing_period_from)}</td>
-                <td class="text-center ip-code">${ip_date(b.billing_period_to)}</td>
-                <td colspan="8">BILL DEPOSIT${b.remarks ? ' — ' + b.remarks : ''}</td>
-            </tr>`;
-        }
-        return `<tr>
-            <td class="ip-code">${b.dv_no || ''}</td>
-            <td class="text-center ip-code">${ip_date(b.billing_period_from)}</td>
-            <td class="text-center ip-code">${ip_date(b.billing_period_to)}</td>
-            <td class="ip-amt">${ip_num(b.previous_reading)}</td>
-            <td class="ip-amt">${ip_num(b.present_reading)}</td>
-            <td class="ip-amt">${ip_fmt(b.current_charges)}</td>
-            <td class="ip-amt">${ip_fmt(b.other_charges)}</td>
-            <td class="ip-amt">${ip_fmt(b.ft)}</td>
-            <td class="ip-amt">${ip_fmt(b.ewt)}</td>
-            <td class="ip-amt">${ip_fmt(b.vat)}</td>
-            <td class="ip-amt">${ip_fmt(b.net)}</td>
-            <td>${b.remarks || ''}</td>
-        </tr>`;
-    }).join('');
+    let rows = (d.bills || []).map(b => `<tr>
+        <td class="ip-code">${b.dv_no || ''}</td>
+        <td class="ip-code">${ip_date(b.dv_date)}</td>
+        <td>${b.dept_project || ''}</td>
+        <td>${b.particulars || ''}</td>
+        <td class="ip-amt">${ip_fmt(b.gross)}</td>
+        <td class="ip-amt">${ip_fmt(b.ft)}</td>
+        <td class="ip-amt">${ip_fmt(b.ewt)}</td>
+        <td class="ip-amt">${ip_fmt(b.vat)}</td>
+        <td class="ip-amt">${ip_fmt(b.net)}</td>
+    </tr>`).join('');
 
     if (!d.bills || !d.bills.length) {
-        rows = '<tr><td colspan="11" class="text-center" style="color:#999;">No bills recorded yet.</td></tr>';
+        rows = '<tr><td colspan="9" class="text-center" style="color:#999;">No DVs recorded yet.</td></tr>';
     } else {
         rows += `<tr class="ip-total fims-rt-subtotal" style="font-weight:700; border-top:2px solid #333;">
-            <td colspan="5">TOTAL</td>
-            <td class="ip-amt">${ip_fmt(t.current_charges)}</td>
-            <td class="ip-amt">${ip_fmt(t.other_charges)}</td>
+            <td colspan="4">TOTAL</td>
+            <td class="ip-amt">${ip_fmt(t.gross)}</td>
             <td class="ip-amt">${ip_fmt(t.ft)}</td>
             <td class="ip-amt">${ip_fmt(t.ewt)}</td>
             <td class="ip-amt">${ip_fmt(t.vat)}</td>
             <td class="ip-amt">${ip_fmt(t.net)}</td>
-            <td></td>
         </tr>`;
     }
     return rows;
 }
 
 function ip_render(d) {
-    const a = d.account;
+    const v = d.vendor;
 
-    $ip('ip-h-type').textContent = a.utility_type || '—';
-    $ip('ip-h-vendor').textContent = a.vendor_name || '—';
-    $ip('ip-h-project').textContent = a.project_name || '—';
-    $ip('ip-h-app').textContent = a.application_number || '—';
-    $ip('ip-h-si').textContent = a.si_number || '—';
-    $ip('ip-h-account').textContent = a.customer_account_no || '—';
-    $ip('ip-h-tin').textContent = a.tin_no || '—';
-    $ip('ip-title-account').textContent = (a.utility_type || '') + ' — ' + (a.customer_account_no || a.project_name || '');
+    $ip('ip-h-vendor').textContent = v.vendor_name || '—';
+    $ip('ip-h-tin').textContent = v.tin || '—';
+    $ip('ip-title-vendor').textContent = (v.vendor_name || '').toUpperCase();
 
     $ip('ip-tbody').innerHTML = ip_buildRowsHTML(d);
 }
@@ -321,22 +289,13 @@ function ip_hideError() { $ip('ip-error').style.display = 'none'; }
 /* ── Print / PDF: render a self-contained document in a hidden iframe and print it ── */
 const IP_TABLE_HEADER_HTML = `
     <tr>
-        <th rowspan="2">DV#</th>
-        <th colspan="2">Billing Period</th>
-        <th rowspan="2">Previous Reading</th>
-        <th rowspan="2">Present Reading</th>
-        <th rowspan="2">Current Charges</th>
-        <th rowspan="2">Other Charges</th>
-        <th colspan="3">Withholding Tax</th>
-        <th rowspan="2">Net Amount</th>
-        <th rowspan="2">Remarks</th>
-    </tr>
-    <tr><th>From</th><th>To</th><th>2% FT</th><th>2% EWT</th><th>5% VAT</th></tr>`;
+        <th>DV#</th><th>Date</th><th>Department / Project</th><th>Particulars</th>
+        <th>Gross</th><th>2% FT</th><th>2% EWT</th><th>5% VAT</th><th>Net Amount</th>
+    </tr>`;
 
 function ip_buildPrintHTML(d) {
-    const a = d.account;
-    const title = (a.utility_type || '') + ' — ' + (a.customer_account_no || a.project_name || '');
-    return `<!doctype html><html><head><meta charset="utf-8"><title>Index of Payment ${a.customer_account_no || ''}</title>
+    const v = d.vendor;
+    return `<!doctype html><html><head><meta charset="utf-8"><title>Index of Payment ${v.vendor_name || ''}</title>
     <style>
         @page { size: landscape; margin: 10mm; }
         * { box-sizing: border-box; }
@@ -353,7 +312,6 @@ function ip_buildPrintHTML(d) {
         table.t th, table.t td { border:1px solid #000; padding:3px 6px; vertical-align:middle; white-space:nowrap; }
         table.t thead th { text-align:center; font-weight:700; }
         table.t td.ip-amt { text-align:right; }
-        table.t td.text-center { text-align:center; }
         tr.ip-total td { font-weight:700; }
     </style></head><body>
     <div class="lh">
@@ -361,18 +319,13 @@ function ip_buildPrintHTML(d) {
         <div class="c">
             <div class="t1">NATIONAL HOUSING AUTHORITY</div>
             <div class="t1">INDEX OF PAYMENT</div>
-            <div>${title}</div>
+            <div>${(v.vendor_name || '').toUpperCase()}</div>
         </div>
         <div class="seals"><img src="/_shared/images/letterhead/pambansang-pabahay.png" alt=""><img src="/_shared/images/letterhead/bagong-pilipinas.png" alt=""></div>
     </div>
     <table class="info">
-        <tr><th>Type of Utilities</th><td>${a.utility_type || '—'}</td></tr>
-        <tr><th>Utility Company</th><td>${a.vendor_name || '—'}</td></tr>
-        <tr><th>Name of Project / Department</th><td>${a.project_name || '—'}</td></tr>
-        <tr><th>Application Number</th><td>${a.application_number || '—'}</td></tr>
-        <tr><th>SI Number</th><td>${a.si_number || '—'}</td></tr>
-        <tr><th>Customer Account No.</th><td>${a.customer_account_no || '—'}</td></tr>
-        <tr><th>TIN No.</th><td>${a.tin_no || '—'}</td></tr>
+        <tr><th>Utility Vendor</th><td>${v.vendor_name || '—'}</td></tr>
+        <tr><th>TIN No.</th><td>${v.tin || '—'}</td></tr>
     </table>
     <table class="t"><thead>${IP_TABLE_HEADER_HTML}</thead><tbody>${ip_buildRowsHTML(d)}</tbody></table>
     </body></html>`;
@@ -400,18 +353,17 @@ function ip_printDocument() {
     setTimeout(go, 1500); // safety fallback if an image never resolves
 }
 
-/* ── Excel export (client-side, ExcelJS) — mirrors the manual spreadsheet's layout ── */
+/* ── Excel export (client-side, ExcelJS) ── */
 async function ip_exportExcel() {
     if (!ip_lastData || typeof ExcelJS === 'undefined') { window.print(); return; }
     const d = ip_lastData;
-    const a = d.account;
+    const v = d.vendor;
     const t = d.totals;
     const wb = new ExcelJS.Workbook();
     const ws = wb.addWorksheet('Index of Payment');
     ws.columns = [
-        { width: 16 }, { width: 13 }, { width: 13 }, { width: 14 }, { width: 14 },
-        { width: 14 }, { width: 13 }, { width: 11 }, { width: 11 }, { width: 11 },
-        { width: 14 }, { width: 22 },
+        { width: 16 }, { width: 13 }, { width: 28 }, { width: 36 },
+        { width: 14 }, { width: 11 }, { width: 11 }, { width: 11 }, { width: 14 },
     ];
     const numFmt = '#,##0.00;(#,##0.00)';
     const thin = { style: 'thin', color: { argb: 'FF000000' } };
@@ -419,72 +371,41 @@ async function ip_exportExcel() {
 
     const centerTitle = (text, bold = true) => {
         const row = ws.addRow([text]);
-        ws.mergeCells(`A${row.number}:L${row.number}`);
+        ws.mergeCells(`A${row.number}:I${row.number}`);
         row.getCell(1).alignment = { horizontal: 'center' };
         row.getCell(1).font = { bold, size: 11 };
         return row;
     };
     centerTitle('NATIONAL HOUSING AUTHORITY');
     centerTitle('INDEX OF PAYMENT');
+    centerTitle((v.vendor_name || '').toUpperCase(), false);
     ws.addRow([]);
 
-    // ── Account header ──
-    const infoRows = [
-        ['Type of Utilities', a.utility_type || ''],
-        ['Utility Company', a.vendor_name || ''],
-        ['Name of Project / Department', a.project_name || ''],
-        ['Application Number', a.application_number || ''],
-        ['SI Number', a.si_number || ''],
-        ['Customer Account No.', a.customer_account_no || ''],
-        ['TIN No.', a.tin_no || ''],
-    ];
-    infoRows.forEach(([label, val]) => {
-        const row = ws.addRow([label, val]);
-        row.getCell(1).font = { bold: true };
-    });
-    ws.addRow([]);
-
-    // ── Header (two rows, merged) ──
-    const h1 = ws.addRow(['DV#', 'Billing Period', '', 'Previous Reading', 'Present Reading', 'Current Charges', 'Other Charges', 'Withholding Tax', '', '', 'Net Amount', 'Remarks']);
-    const h2 = ws.addRow(['', 'From', 'To', '', '', '', '', '2% FT', '2% EWT', '5% VAT', '', '']);
-    const r1 = h1.number, r2 = h2.number;
-    ['A', 'D', 'E', 'F', 'G', 'K', 'L'].forEach(col => ws.mergeCells(`${col}${r1}:${col}${r2}`));
-    ws.mergeCells(`B${r1}:C${r1}`);
-    ws.mergeCells(`H${r1}:J${r1}`);
-    [h1, h2].forEach(h => h.eachCell(c => {
+    const h1 = ws.addRow(['DV#', 'Date', 'Department / Project', 'Particulars', 'Gross', '2% FT', '2% EWT', '5% VAT', 'Net Amount']);
+    h1.eachCell(c => {
         c.font = { bold: true, size: 10, color: { argb: 'FFFFFFFF' } };
         c.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
         c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF000E3E' } };
-    }));
-
-    // ── Data rows ──
-    (d.bills || []).forEach(b => {
-        if (b.is_bill_deposit) {
-            const row = ws.addRow(['', b.billing_period_from || '', b.billing_period_to || '', 'BILL DEPOSIT' + (b.remarks ? ' — ' + b.remarks : '')]);
-            row.font = { italic: true };
-            return;
-        }
-        const row = ws.addRow([
-            b.dv_no || '', b.billing_period_from || '', b.billing_period_to || '',
-            b.previous_reading, b.present_reading, b.current_charges, b.other_charges,
-            b.ft, b.ewt, b.vat, b.net, b.remarks || '',
-        ]);
-        [4, 5, 6, 7, 8, 9, 10, 11].forEach(col => { const cell = row.getCell(col); if (typeof cell.value === 'number') cell.numFmt = numFmt; });
     });
 
-    const total = ws.addRow(['TOTAL', '', '', '', '', t.current_charges, t.other_charges, t.ft, t.ewt, t.vat, t.net, '']);
-    total.font = { bold: true };
-    [6, 7, 8, 9, 10, 11].forEach(col => { total.getCell(col).numFmt = numFmt; });
+    (d.bills || []).forEach(b => {
+        const row = ws.addRow([b.dv_no || '', b.dv_date || '', b.dept_project || '', b.particulars || '', b.gross, b.ft, b.ewt, b.vat, b.net]);
+        [5, 6, 7, 8, 9].forEach(col => { const cell = row.getCell(col); if (typeof cell.value === 'number') cell.numFmt = numFmt; });
+    });
 
-    for (let r = r1; r <= total.number; r++) {
-        for (let col = 1; col <= 12; col++) ws.getCell(r, col).border = boxAll;
+    const total = ws.addRow(['TOTAL', '', '', '', t.gross, t.ft, t.ewt, t.vat, t.net]);
+    total.font = { bold: true };
+    [5, 6, 7, 8, 9].forEach(col => { total.getCell(col).numFmt = numFmt; });
+
+    for (let r = h1.number; r <= total.number; r++) {
+        for (let col = 1; col <= 9; col++) ws.getCell(r, col).border = boxAll;
     }
 
     const buf = await wb.xlsx.writeBuffer();
     const blob = new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
     const link = document.createElement('a');
     link.href = URL.createObjectURL(blob);
-    link.download = `IndexOfPayment_${(a.customer_account_no || a.utility_type || '').replace(/\s+/g, '_')}.xlsx`;
+    link.download = `IndexOfPayment_${(v.vendor_name || '').replace(/\s+/g, '_')}.xlsx`;
     link.click();
     URL.revokeObjectURL(link.href);
 }

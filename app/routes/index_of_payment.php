@@ -8,27 +8,27 @@ use PHPMaker2024\FIMS\Service\IndexOfPaymentService;
 // See IndexOfPaymentService.php for how each figure is derived.
 $IndexOfPaymentService = new IndexOfPaymentService();
 
-// GET /index_of_payment/accounts — list of utility accounts for the picker
-$app->get('/index_of_payment/accounts', function ($request, $response, $args) use ($IndexOfPaymentService) {
+// GET /index_of_payment/vendors — list of utility (SERVICE_PROVIDER) vendors for the picker
+$app->get('/index_of_payment/vendors', function ($request, $response, $args) use ($IndexOfPaymentService) {
     try {
-        $result = $IndexOfPaymentService->fetchUtilityAccounts();
+        $result = $IndexOfPaymentService->fetchUtilityVendors();
 
         return $response->withJson($result, $result['success'] ? 200 : 500);
     } catch (\Exception $e) {
-        LogError('GET /index_of_payment/accounts ' . $e->getMessage());
+        LogError('GET /index_of_payment/vendors ' . $e->getMessage());
 
         return $response->withJson(['success' => false, 'message' => 'Internal server error'], 500);
     }
 })->add($accessMiddleware)->add($jwtMiddleware);
 
-// GET /index_of_payment?utility_account_id=1
+// GET /index_of_payment?vendor_id=1
 $app->get('/index_of_payment', function ($request, $response, $args) use ($IndexOfPaymentService) {
     try {
         $params = $request->getQueryParams();
-        if (empty($params['utility_account_id'])) {
-            return $response->withJson(['success' => false, 'message' => 'utility_account_id is required'], 400);
+        if (empty($params['vendor_id'])) {
+            return $response->withJson(['success' => false, 'message' => 'vendor_id is required'], 400);
         }
-        $result = $IndexOfPaymentService->fetchIndexOfPayment((int) $params['utility_account_id']);
+        $result = $IndexOfPaymentService->fetchIndexOfPayment((int) $params['vendor_id']);
 
         return $response->withJson($result, $result['success'] ? 200 : 500);
     } catch (\Exception $e) {

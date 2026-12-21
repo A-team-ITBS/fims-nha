@@ -5,88 +5,80 @@ namespace PHPMaker2024\FIMS\Service;
 use PHPMaker2024\FIMS as App;
 
 /**
- * Index of Payment — per-utility-account billing tracker (the manual
- * spreadsheet: Type of Utilities / Name of Project / Application Number / SI
- * Number / Customer Account No. / TIN No. header, then one row per billing
- * period with DV#, previous/present reading, current/other charges,
- * withholding tax (2% FT / 2% EWT / 5% VAT), net amount, remarks).
+ * Index of Payment — per-vendor utility billing history (the manual
+ * spreadsheet's billing list, simplified down to what the schema actually
+ * carries: DV#/date/particulars/department-project, gross, withholding tax
+ * (2% FT / 2% EWT / 5% VAT), net amount).
  *
- * Read-only. Withholding tax is read live from the linked DV's
- * fims.disbursement_voucher_atc_lines (2% FT = ATC 'WC160', 2% EWT = 'WB020',
- * 5% VAT = 'WV010'/'WV020') — nothing is snapshotted on fims.utility_bills
- * itself, same convention as StatusOfPaymentService. "Name of Project /
- * Department" is likewise not free text on the account — it is read live via
- * project_code -> fims.project.project_name, the same existing table
- * StatusOfPaymentService's project data comes from.
+ * Read-only. No utility-account table — a utility company is just a
+ * fims.vendors row (vendor_type = 'SERVICE_PROVIDER', e.g. Meralco,
+ * Maynilad); every DV paid to that vendor is read as a line of its billing
+ * history. There is no UI anywhere yet to maintain account-level metadata
+ * (customer account number, application/SI number, meter readings), so none
+ * of that is modeled — if that's needed later it belongs on a page that
+ * writes it, not invented here with no way to keep it current.
+ *
+ * Withholding tax is read live from the DV's fims.disbursement_voucher_atc_lines
+ * (2% FT = ATC 'WC160', 2% EWT = 'WB020', 5% VAT = 'WV010'/'WV020').
  */
 class IndexOfPaymentService
 {
-    /** List of utility accounts for the picker. */
-    public function fetchUtilityAccounts(): array
+    /** List of utility (SERVICE_PROVIDER) vendors for the picker. */
+    public function fetchUtilityVendors(): array
     {
         try {
             $rows = App\ExecuteRows(
-                "SELECT ua.utility_account_id, ua.utility_type, ua.customer_account_no, pr.project_name, v.vendor_name
-                 FROM fims.utility_accounts ua
-                 JOIN fims.vendors v ON v.vendor_id = ua.vendor_id
-                 LEFT JOIN fims.project pr ON pr.project_code = ua.project_code
-                 ORDER BY ua.utility_type, ua.customer_account_no",
+                "SELECT vendor_id, vendor_name, tin
+                 FROM fims.vendors
+                 WHERE vendor_type = 'SERVICE_PROVIDER'
+                 ORDER BY vendor_name",
                 'DB'
             ) ?: [];
 
             return ['success' => true, 'data' => $rows];
         } catch (\Exception $e) {
-            App\LogError('IndexOfPaymentService::fetchUtilityAccounts ' . $e->getMessage());
+            App\LogError('IndexOfPaymentService::fetchUtilityVendors ' . $e->getMessage());
 
-            return ['success' => false, 'message' => 'Failed to fetch utility accounts.'];
+            return ['success' => false, 'message' => 'Failed to fetch utility vendors.'];
         }
     }
 
-    public function fetchIndexOfPayment(int $utilityAccountId): array
+    public function fetchIndexOfPayment(int $vendorId): array
     {
         try {
-            $account = App\ExecuteRow(
-                "SELECT ua.utility_account_id, ua.utility_type, pr.project_name, ua.application_number,
-                        ua.si_number, ua.customer_account_no, ua.tin_no, v.vendor_name
-                 FROM fims.utility_accounts ua
-                 JOIN fims.vendors v ON v.vendor_id = ua.vendor_id
-                 LEFT JOIN fims.project pr ON pr.project_code = ua.project_code
-                 WHERE ua.utility_account_id = " . (int) $utilityAccountId,
+            $vendor = App\ExecuteRow(
+                "SELECT vendor_id, vendor_name, tin FROM fims.vendors WHERE vendor_id = " . (int) $vendorId,
                 'DB'
             );
 
-            if (!$account) {
-                return ['success' => false, 'message' => 'Utility account not found.'];
+            if (!$vendor) {
+                return ['success' => false, 'message' => 'Vendor not found.'];
             }
 
-            $billRows = App\ExecuteRows(
-                "SELECT b.bill_id, b.dv_id, b.billing_period_from, b.billing_period_to,
-                        b.previous_reading, b.present_reading, b.current_charges, b.other_charges,
-                        b.is_bill_deposit, b.remarks,
-                        dv.dv_no,
-                        COALESCE(ft.amt, 0)  AS ft,
-                        COALESCE(ewt.amt, 0) AS ewt,
+            $dvRows = App\ExecuteRows(
+                "SELECT dv.dv_id, dv.dv_no, dv.dv_date, dv.dept_project, dv.particulars, dv.gross_amount,
+                        COALESCE(ft.amt, 0)   AS ft,
+                        COALESCE(ewt.amt, 0)  AS ewt,
                         COALESCE(vatl.amt, 0) AS vat
-                 FROM fims.utility_bills b
-                 LEFT JOIN fims.disbursement_vouchers dv ON dv.dv_id = b.dv_id
+                 FROM fims.disbursement_vouchers dv
                  LEFT JOIN LATERAL (
                      SELECT SUM(a.withholding_tax) AS amt FROM fims.disbursement_voucher_atc_lines a
-                     WHERE a.dv_id = b.dv_id AND a.atc_code = 'WC160'
+                     WHERE a.dv_id = dv.dv_id AND a.atc_code = 'WC160'
                  ) ft ON TRUE
                  LEFT JOIN LATERAL (
                      SELECT SUM(a.withholding_tax) AS amt FROM fims.disbursement_voucher_atc_lines a
-                     WHERE a.dv_id = b.dv_id AND a.atc_code = 'WB020'
+                     WHERE a.dv_id = dv.dv_id AND a.atc_code = 'WB020'
                  ) ewt ON TRUE
                  LEFT JOIN LATERAL (
                      SELECT SUM(a.withholding_tax) AS amt FROM fims.disbursement_voucher_atc_lines a
-                     WHERE a.dv_id = b.dv_id AND a.atc_code IN ('WV010', 'WV020')
+                     WHERE a.dv_id = dv.dv_id AND a.atc_code IN ('WV010', 'WV020')
                  ) vatl ON TRUE
-                 WHERE b.utility_account_id = " . (int) $utilityAccountId . "
-                 ORDER BY b.billing_period_from NULLS FIRST, b.bill_id",
+                 WHERE dv.vendor_id = " . (int) $vendorId . "
+                 ORDER BY dv.dv_date NULLS LAST, dv.dv_id",
                 'DB'
             ) ?: [];
 
-            return ['success' => true, 'data' => $this->build($account, $billRows)];
+            return ['success' => true, 'data' => $this->build($vendor, $dvRows)];
         } catch (\Exception $e) {
             App\LogError('IndexOfPaymentService::fetchIndexOfPayment ' . $e->getMessage());
 
@@ -94,58 +86,32 @@ class IndexOfPaymentService
         }
     }
 
-    private function build(array $account, array $billRows): array
+    private function build(array $vendor, array $dvRows): array
     {
         $bills = [];
-        $tCurrent = $tOther = $tFt = $tEwt = $tVat = $tNet = 0.0;
+        $tGross = $tFt = $tEwt = $tVat = $tNet = 0.0;
 
-        foreach ($billRows as $r) {
-            if (App\ConvertToBool($r['is_bill_deposit'])) {
-                $bills[] = [
-                    'bill_id' => (int) $r['bill_id'],
-                    'is_bill_deposit' => true,
-                    'billing_period_from' => $r['billing_period_from'],
-                    'billing_period_to' => $r['billing_period_to'],
-                    'dv_no' => null,
-                    'previous_reading' => null,
-                    'present_reading' => null,
-                    'current_charges' => null,
-                    'other_charges' => null,
-                    'ft' => null,
-                    'ewt' => null,
-                    'vat' => null,
-                    'net' => null,
-                    'remarks' => $r['remarks'],
-                ];
-                continue;
-            }
-
-            $current = (float) $r['current_charges'];
-            $other = (float) $r['other_charges'];
+        foreach ($dvRows as $r) {
+            $gross = (float) $r['gross_amount'];
             $ft = (float) $r['ft'];
             $ewt = (float) $r['ewt'];
             $vat = (float) $r['vat'];
-            $net = round($current + $other - $ft - $ewt - $vat, 2);
+            $net = round($gross - $ft - $ewt - $vat, 2);
 
             $bills[] = [
-                'bill_id' => (int) $r['bill_id'],
-                'is_bill_deposit' => false,
-                'billing_period_from' => $r['billing_period_from'],
-                'billing_period_to' => $r['billing_period_to'],
+                'dv_id' => (int) $r['dv_id'],
                 'dv_no' => $r['dv_no'],
-                'previous_reading' => $r['previous_reading'] !== null ? (float) $r['previous_reading'] : null,
-                'present_reading' => $r['present_reading'] !== null ? (float) $r['present_reading'] : null,
-                'current_charges' => round($current, 2),
-                'other_charges' => round($other, 2),
+                'dv_date' => $r['dv_date'],
+                'dept_project' => $r['dept_project'],
+                'particulars' => $r['particulars'],
+                'gross' => round($gross, 2),
                 'ft' => round($ft, 2),
                 'ewt' => round($ewt, 2),
                 'vat' => round($vat, 2),
                 'net' => $net,
-                'remarks' => $r['remarks'],
             ];
 
-            $tCurrent += $current;
-            $tOther += $other;
+            $tGross += $gross;
             $tFt += $ft;
             $tEwt += $ewt;
             $tVat += $vat;
@@ -153,20 +119,14 @@ class IndexOfPaymentService
         }
 
         return [
-            'account' => [
-                'utility_account_id' => (int) $account['utility_account_id'],
-                'utility_type' => $account['utility_type'],
-                'vendor_name' => $account['vendor_name'],
-                'project_name' => $account['project_name'],
-                'application_number' => $account['application_number'],
-                'si_number' => $account['si_number'],
-                'customer_account_no' => $account['customer_account_no'],
-                'tin_no' => $account['tin_no'],
+            'vendor' => [
+                'vendor_id' => (int) $vendor['vendor_id'],
+                'vendor_name' => $vendor['vendor_name'],
+                'tin' => $vendor['tin'],
             ],
             'bills' => $bills,
             'totals' => [
-                'current_charges' => round($tCurrent, 2),
-                'other_charges' => round($tOther, 2),
+                'gross' => round($tGross, 2),
                 'ft' => round($tFt, 2),
                 'ewt' => round($tEwt, 2),
                 'vat' => round($tVat, 2),
