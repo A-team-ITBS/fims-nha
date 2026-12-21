@@ -1,4 +1,4 @@
-<ew-language date="2026/12/16" id="en-US" author="e.World Technology Limited">
+<ew-language date="2026/12/21" id="en-US" author="e.World Technology Limited">
   <project>
     <phrase id="bodytitle" value="NHA - FIMS" />
     <phrase id="footertext" value="&amp;copy;2026 ITBS Corporation. All rights reserved." />
@@ -143,6 +143,9 @@
     <menu id="1141">
       <phrase id="menutext" value="Income / Expense Monitoring" />
     </menu>
+    <menu id="1149">
+      <phrase id="menutext" value="Investment Management" />
+    </menu>
     <menu id="971">
       <phrase id="menutext" value="Transactions" />
     </menu>
@@ -154,6 +157,9 @@
     </menu>
     <menu id="981">
       <phrase id="menutext" value="Cross Access and Reversion" />
+    </menu>
+    <menu id="1148">
+      <phrase id="menutext" value="Cash Advance" />
     </menu>
     <menu id="551">
       <phrase id="menutext" value="Fund Management" />
@@ -2128,6 +2134,12 @@
     </table>
     <table id="cash_flow_print_history_page">
       <phrase id="tblcaption" value="Cash Flow Print History" />
+    </table>
+    <table id="ca_page">
+      <phrase id="tblcaption" value="Cash Advance" />
+    </table>
+    <table id="investmentmgmt_page">
+      <phrase id="tblcaption" value="Investment Management" />
     </table>
   </project>
 </ew-language>

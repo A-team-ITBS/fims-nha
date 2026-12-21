@@ -171,6 +171,8 @@
         clone $p['PHPMaker2024\\FIMS\\Attributes\\Map'],
         clone $p['PHPMaker2024\\FIMS\\Attributes\\Map'],
         clone $p['PHPMaker2024\\FIMS\\Attributes\\Map'],
+        clone $p['PHPMaker2024\\FIMS\\Attributes\\Map'],
+        clone $p['PHPMaker2024\\FIMS\\Attributes\\Map'],
         clone ($p['PHPMaker2024\\FIMS\\Attributes\\Get'] ?? \Symfony\Component\VarExporter\Internal\Registry::p('PHPMaker2024\\FIMS\\Attributes\\Get')),
         clone $p['PHPMaker2024\\FIMS\\Attributes\\Get'],
         clone $p['PHPMaker2024\\FIMS\\Attributes\\Map'],
@@ -281,6 +283,16 @@
     [
         'PHPMaker2024\\FIMS\\Attributes\\Map' => [
             'methods' => [
+                [
+                    'GET',
+                    'POST',
+                    'OPTIONS',
+                ],
+                [
+                    'GET',
+                    'POST',
+                    'OPTIONS',
+                ],
                 [
                     'GET',
                     'POST',
@@ -1704,6 +1716,7 @@
                 '/BudgetRevReview[/{params:.*}]',
                 '/BullMqManager[/{params:.*}]',
                 '/BurPage[/{params:.*}]',
+                '/CaPage[/{params:.*}]',
                 '/CashFlowPage[/{params:.*}]',
                 '/CashFlowPrintHistoryPage[/{params:.*}]',
                 '/CashPositionPage[/{params:.*}]',
@@ -1789,6 +1802,7 @@
                 '/IncomeStatementPage[/{params:.*}]',
                 '/IncomeStatementPrintHistoryPage[/{params:.*}]',
                 '/InventoryManagementPage[/{params:.*}]',
+                '/InvestmentmgmtPage[/{params:.*}]',
                 '/InvestmentPropertyPage[/{params:.*}]',
                 '/JournalEntryVoucher[/{params:.*}]',
                 '/JournalsPage[/{params:.*}]',
@@ -1982,6 +1996,7 @@
                 'PHPMaker2024\\FIMS\\BudgetRevReviewController:custom',
                 'PHPMaker2024\\FIMS\\BullMqManagerController:custom',
                 'PHPMaker2024\\FIMS\\BurPageController:custom',
+                'PHPMaker2024\\FIMS\\CaPageController:custom',
                 'PHPMaker2024\\FIMS\\CashFlowPageController:custom',
                 'PHPMaker2024\\FIMS\\CashFlowPrintHistoryPageController:custom',
                 'PHPMaker2024\\FIMS\\CashPositionPageController:custom',
@@ -2067,6 +2082,7 @@
                 'PHPMaker2024\\FIMS\\IncomeStatementPageController:custom',
                 'PHPMaker2024\\FIMS\\IncomeStatementPrintHistoryPageController:custom',
                 'PHPMaker2024\\FIMS\\InventoryManagementPageController:custom',
+                'PHPMaker2024\\FIMS\\InvestmentmgmtPageController:custom',
                 'PHPMaker2024\\FIMS\\InvestmentPropertyPageController:custom',
                 'PHPMaker2024\\FIMS\\JournalEntryVoucherController:custom',
                 'PHPMaker2024\\FIMS\\JournalsPageController:custom',
@@ -2215,6 +2231,12 @@
                 'PHPMaker2024\\FIMS\\WorkInProcessPageController:custom',
             ],
             'middleware' => [
+                [
+                    'PHPMaker2024\\FIMS\\PermissionMiddleware',
+                ],
+                [
+                    'PHPMaker2024\\FIMS\\PermissionMiddleware',
+                ],
                 [
                     'PHPMaker2024\\FIMS\\PermissionMiddleware',
                 ],
@@ -3088,6 +3110,7 @@
                 'custom.budget_rev_review',
                 'custom.BullMQManager',
                 'custom.bur_page',
+                'custom.ca_page',
                 'custom.cash_flow_page',
                 'custom.cash_flow_print_history_page',
                 'custom.cash_position_page',
@@ -3173,6 +3196,7 @@
                 'custom.income_statement_page',
                 'custom.income_statement_print_history_page',
                 'custom.inventory_management_page',
+                'custom.investmentmgmt_page',
                 'custom.investment_property_page',
                 'custom.JournalEntryVoucher',
                 'custom.journals_page',
@@ -3321,6 +3345,8 @@
                 'custom.work_in_process_page',
             ],
             'options' => [
+                [],
+                [],
                 [],
                 [],
                 [],
@@ -3877,6 +3903,8 @@
         $o[273],
         $o[274],
         $o[275],
+        $o[276],
+        $o[277],
     ],
     []
 );
