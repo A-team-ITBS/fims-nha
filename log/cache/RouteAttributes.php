@@ -173,8 +173,10 @@
         clone $p['PHPMaker2024\\FIMS\\Attributes\\Map'],
         clone $p['PHPMaker2024\\FIMS\\Attributes\\Map'],
         clone $p['PHPMaker2024\\FIMS\\Attributes\\Map'],
+        clone $p['PHPMaker2024\\FIMS\\Attributes\\Map'],
         clone ($p['PHPMaker2024\\FIMS\\Attributes\\Get'] ?? \Symfony\Component\VarExporter\Internal\Registry::p('PHPMaker2024\\FIMS\\Attributes\\Get')),
         clone $p['PHPMaker2024\\FIMS\\Attributes\\Get'],
+        clone $p['PHPMaker2024\\FIMS\\Attributes\\Map'],
         clone $p['PHPMaker2024\\FIMS\\Attributes\\Map'],
         clone $p['PHPMaker2024\\FIMS\\Attributes\\Map'],
         clone $p['PHPMaker2024\\FIMS\\Attributes\\Map'],
@@ -1150,9 +1152,19 @@
                 ],
                 [
                     'GET',
+                    'POST',
+                    'OPTIONS',
                 ],
                 [
                     'GET',
+                ],
+                [
+                    'GET',
+                ],
+                [
+                    'GET',
+                    'POST',
+                    'OPTIONS',
                 ],
                 [
                     'GET',
@@ -1801,6 +1813,7 @@
                 '/IncomeExpenseMonitoring[/{params:.*}]',
                 '/IncomeStatementPage[/{params:.*}]',
                 '/IncomeStatementPrintHistoryPage[/{params:.*}]',
+                '/IndexOfPaymentPage[/{params:.*}]',
                 '/InventoryManagementPage[/{params:.*}]',
                 '/InvestmentmgmtPage[/{params:.*}]',
                 '/InvestmentPropertyPage[/{params:.*}]',
@@ -1902,6 +1915,7 @@
                 '/StatementOfChangesPage[/{params:.*}]',
                 '/StatementOfChangesPrintHistoryPage[/{params:.*}]',
                 '/StatusOfFundPage[/{params:.*}]',
+                '/StatusOfPaymentPage[/{params:.*}]',
                 '/SubProgramPage[/{params:.*}]',
                 '/SubsidiaryLedgerPage[/{params:.*}]',
                 '/SupplementalFundsPage[/{params:.*}]',
@@ -2081,6 +2095,7 @@
                 'PHPMaker2024\\FIMS\\IncomeExpenseMonitoringController:custom',
                 'PHPMaker2024\\FIMS\\IncomeStatementPageController:custom',
                 'PHPMaker2024\\FIMS\\IncomeStatementPrintHistoryPageController:custom',
+                'PHPMaker2024\\FIMS\\IndexOfPaymentPageController:custom',
                 'PHPMaker2024\\FIMS\\InventoryManagementPageController:custom',
                 'PHPMaker2024\\FIMS\\InvestmentmgmtPageController:custom',
                 'PHPMaker2024\\FIMS\\InvestmentPropertyPageController:custom',
@@ -2182,6 +2197,7 @@
                 'PHPMaker2024\\FIMS\\StatementOfChangesPageController:custom',
                 'PHPMaker2024\\FIMS\\StatementOfChangesPrintHistoryPageController:custom',
                 'PHPMaker2024\\FIMS\\StatusOfFundPageController:custom',
+                'PHPMaker2024\\FIMS\\StatusOfPaymentPageController:custom',
                 'PHPMaker2024\\FIMS\\SubProgramPageController:custom',
                 'PHPMaker2024\\FIMS\\SubsidiaryLedgerPageController:custom',
                 'PHPMaker2024\\FIMS\\SupplementalFundsPageController:custom',
@@ -2750,7 +2766,13 @@
                 [
                     'PHPMaker2024\\FIMS\\PermissionMiddleware',
                 ],
+                [
+                    'PHPMaker2024\\FIMS\\PermissionMiddleware',
+                ],
                 [],
+                [
+                    'PHPMaker2024\\FIMS\\PermissionMiddleware',
+                ],
                 [
                     'PHPMaker2024\\FIMS\\PermissionMiddleware',
                 ],
@@ -3195,6 +3217,7 @@
                 'custom.income_expense_monitoring',
                 'custom.income_statement_page',
                 'custom.income_statement_print_history_page',
+                'custom.index_of_payment_page',
                 'custom.inventory_management_page',
                 'custom.investmentmgmt_page',
                 'custom.investment_property_page',
@@ -3296,6 +3319,7 @@
                 'custom.statement_of_changes_page',
                 'custom.statement_of_changes_print_history_page',
                 'custom.status_of_fund_page',
+                'custom.status_of_payment_page',
                 'custom.sub_program_page',
                 'custom.subsidiary_ledger_page',
                 'custom.supplemental_funds_page',
@@ -3345,6 +3369,8 @@
                 'custom.work_in_process_page',
             ],
             'options' => [
+                [],
+                [],
                 [],
                 [],
                 [],
@@ -3905,6 +3931,8 @@
         $o[275],
         $o[276],
         $o[277],
+        $o[278],
+        $o[279],
     ],
     []
 );
