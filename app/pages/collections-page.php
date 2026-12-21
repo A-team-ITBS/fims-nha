@@ -140,7 +140,7 @@ try {
          MODAL: Register Collection Report
     ══════════════════════════════════════════════ -->
     <div class="fims-modal-overlay" id="m-col-report" style="display:none;">
-        <div class="fims-modal-dialog u-modal-2xl">
+        <div class="fims-modal-dialog u-modal-full">
             <div class="fims-modal-content col-modal-tall">
                 <div class="fims-modal-header">
                     <div><div class="fims-modal-title">Register Collection &amp; Deposit</div></div>
@@ -399,6 +399,8 @@ try {
 #colModule #colTable th:nth-child(8), #colModule #colTable th:nth-child(9) { width:80px; }
 #colModule .col-panel-gap { margin-top:14px; }
 #colModule .col-modal-tall { max-height:92vh; }
+/* The bank-account picker lists "Account name — Bank"; keep its list wide enough to read even in a narrow cell */
+.col-dep-bank-dropdown { min-width:380px; }
 #colModule .col-grid-report { display:grid; grid-template-columns:1fr 1fr 1fr 0.7fr 1fr; gap:12px; }
 #colModule .col-grid-3 { display:grid; grid-template-columns:1fr 1fr 1fr; gap:12px; }
 #colModule .col-grid-4 { display:grid; grid-template-columns:1fr 1fr 1fr 1fr; gap:12px; font-size:13px; }
@@ -410,13 +412,13 @@ try {
 #colModule #col-lines-table { table-layout:fixed; width:100%; min-width:420px; }
 #colModule #col-lines-table th:nth-child(2) { width:160px; }
 #colModule #col-lines-table th:nth-child(3), #colModule #col-deposits-table th:nth-child(6) { width:56px; }
-#colModule #col-deposits-table { table-layout:fixed; width:100%; min-width:720px; }
+#colModule #col-deposits-table { table-layout:fixed; width:100%; min-width:900px; }
 #colModule #col-deposits-table th:nth-child(2), #colModule #col-deposits-table th:nth-child(3) { width:135px; }
 #colModule #col-deposits-table th:nth-child(4) { width:130px; }
 #colModule #col-deposits-table th:nth-child(5) { width:170px; }
 #colModule #col-lines-add-btn, #colModule #col-deposits-add-btn { margin-top:10px; }
 #colModule .col-total { text-align:right; font-size:13px; font-weight:700; margin-top:6px; }
-#colModule .col-dep-grid { display:grid; grid-template-columns:1fr 380px; gap:16px; align-items:start; }
+#colModule .col-dep-grid { display:grid; grid-template-columns:minmax(0,1fr) 340px; gap:16px; align-items:start; }
 #colModule .col-min0 { min-width:0; }
 #colModule .col-side { min-width:0; border-left:1px solid var(--fims-border,#E5E7EB); padding-left:16px; }
 #colModule .fims-table-wrap.col-scroll-160 { max-height:160px; overflow-y:auto; margin-bottom:14px; }

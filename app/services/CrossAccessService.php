@@ -129,6 +129,17 @@ class CrossAccessService
         ]];
     }
 
+    /** A request Treasury itself raised is FMD's to carry on (it uploads the supporting document once Treasury
+     *  approves), so FMD users must see it even though no FMD user or FMD-tagged account is on it. */
+    private function treasuryRequestForFmd(string $alias, string $rcId): string
+    {
+        if ($rcId !== self::RC_FMD) {
+            return '';
+        }
+
+        return ' OR EXISTS (SELECT 1 FROM uac.users tu WHERE tu.user_id = ' . $alias . '.requested_by AND tu.rc_id = ' . $this->str(self::RC_TREASURY) . ')';
+    }
+
     /** member_accounts (jsonb array of {bank_account_id,...}) EXISTS-match against $rcId. */
     private function poolMemberRcFilter(string $alias, string $rcId): string
     {
@@ -744,7 +755,7 @@ class CrossAccessService
                 $rcId = $this->currentUserRcId($userId);
                 $cond = "r.requested_by = {$userId}";
                 if ($rcId !== null) {
-                    $cond = "({$cond} OR " . $this->requesterDeptFilter('r', $rcId) . " OR fb.rc_id = {$this->str($rcId)} OR tb.rc_id = {$this->str($rcId)})";
+                    $cond = "({$cond} OR " . $this->requesterDeptFilter('r', $rcId) . " OR fb.rc_id = {$this->str($rcId)} OR tb.rc_id = {$this->str($rcId)}" . $this->treasuryRequestForFmd('r', $rcId) . ")";
                 }
                 $where[] = $cond;
             }
@@ -825,7 +836,7 @@ class CrossAccessService
                 $rcId = $this->currentUserRcId($userId);
                 $cond = "r.requested_by = {$userId}";
                 if ($rcId !== null) {
-                    $cond = "({$cond} OR " . $this->requesterDeptFilter('r', $rcId) . " OR fb.rc_id = {$this->str($rcId)} OR tb.rc_id = {$this->str($rcId)})";
+                    $cond = "({$cond} OR " . $this->requesterDeptFilter('r', $rcId) . " OR fb.rc_id = {$this->str($rcId)} OR tb.rc_id = {$this->str($rcId)}" . $this->treasuryRequestForFmd('r', $rcId) . ")";
                 }
                 $rw[] = $cond;
             }
