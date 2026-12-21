@@ -39,7 +39,6 @@ class DeductionRemittanceService
     private string $tRecord = 'fims.payroll_records';
     private string $tLine   = 'fims.payroll_record_items';
     private string $tItem   = 'fims.payroll_items';
-    private string $tEmp    = 'fims.payroll_employees';
     private string $tDv     = 'fims.disbursement_vouchers';
     private string $tSt     = 'fims.settings_status';
 
@@ -177,65 +176,6 @@ class DeductionRemittanceService
             App\LogError('DeductionRemittanceService::fetchList ' . $e->getMessage());
 
             return ['success' => false, 'message' => 'Failed to load the deductions and remittances.'];
-        }
-    }
-
-    /** One month + agency: its payroll items (employee and employer share) and every employee's amounts. */
-    public function fetchDetail(int $periodId, string $agency): array
-    {
-        try {
-            $agency = strtoupper($agency);
-            if (!isset(self::AGENCIES[$agency])) {
-                return ['success' => false, 'message' => 'Unknown agency.'];
-            }
-            $p = App\ExecuteRow("SELECT fiscal_yr, payroll_month, payroll_type, special_name, cutoff FROM {$this->tPeriod} WHERE payroll_period_id = {$periodId}", 'DB');
-            if (!$p) {
-                return ['success' => false, 'httpCode' => 404, 'message' => 'Payroll month not found.'];
-            }
-            $lines = App\ExecuteRows(
-                "SELECT e.employee_no, e.last_name, e.first_name, e.middle_name, i.item_code, i.item_name, i.category, ri.account_code, ri.amount
-                   FROM {$this->tLine} ri
-                   JOIN {$this->tRecord} r ON r.payroll_record_id = ri.payroll_record_id
-                   JOIN {$this->tItem} i ON i.payroll_item_id = ri.payroll_item_id
-                   JOIN {$this->tEmp} e ON e.employee_id = r.employee_id
-                  WHERE r.payroll_period_id = {$periodId} AND i.category IN ('DEDUCTION', 'REFUND', 'EMPLOYER_SHARE')
-                  ORDER BY e.last_name, e.first_name, i.sort_order, i.item_code",
-                'DB'
-            ) ?: [];
-            $items = $employees = [];
-            foreach ($lines as $l) {
-                [$ag, $kind, $signed] = $this->classify($l['category'], (string) $l['account_code'], (float) $l['amount'], (string) $p['payroll_type']);
-                if ($ag !== $agency || $kind === null) {
-                    continue;
-                }
-                $items[$l['item_code']] ??= ['item_code' => $l['item_code'], 'item_name' => $l['item_name'], 'category' => $l['category'], 'account_code' => $l['account_code'], 'share' => $kind, 'amount' => 0.0, 'employees' => 0];
-                $items[$l['item_code']]['amount'] += $signed;
-                $items[$l['item_code']]['employees']++;
-                $empKey = $l['employee_no'];
-                $employees[$empKey] ??= ['employee_no' => $l['employee_no'], 'name' => trim($l['last_name'] . ', ' . $l['first_name'] . ' ' . $l['middle_name']), 'employee_share' => 0.0, 'employer_share' => 0.0, 'items' => []];
-                $employees[$empKey][$kind === 'EMPLOYER' ? 'employer_share' : 'employee_share'] += $signed;
-                $employees[$empKey]['items'][] = ['item_code' => $l['item_code'], 'amount' => round($signed, 2)];
-            }
-            foreach ($items as &$it) {
-                $it['amount'] = round($it['amount'], 2);
-            }
-            unset($it);
-            foreach ($employees as &$em) {
-                $em['employee_share'] = round($em['employee_share'], 2);
-                $em['employer_share'] = round($em['employer_share'], 2);
-                $em['total'] = round($em['employee_share'] + $em['employer_share'], 2);
-            }
-            unset($em);
-
-            return ['success' => true, 'data' => [
-                'label' => PayrollManagementService::periodLabel($p),
-                'agency' => $agency, 'agency_name' => self::AGENCIES[$agency],
-                'items' => array_values($items), 'employees' => array_values($employees),
-            ]];
-        } catch (\Throwable $e) {
-            App\LogError('DeductionRemittanceService::fetchDetail ' . $e->getMessage());
-
-            return ['success' => false, 'message' => 'Failed to load the deduction details.'];
         }
     }
 
@@ -934,22 +874,27 @@ class DeductionRemittanceService
      */
     private function groupMonths(array $rows): array
     {
-        // a Regular payroll's 1st and 2nd cutoff are two periods but ONE month here: its agencies list both cutoffs' rows (the page
-        // shows each agency once and its Create DV asks which cutoff); a Special / CoSW payroll (or a Regular one from before
-        // cutoffs) is its own entry. `key` identifies the entry; payroll_period_ids are its periods; payroll_dvs their payroll DVs.
+        // ONE entry per calendar month: every payroll imported for it — a Regular payroll's 1st / 2nd cutoff, each Special payroll,
+        // a CoSW payroll — is one of its `imports` (payroll_dvs: the period, its name, its payroll DV), and each import's agencies are
+        // their own remittance DVs (the page lists them under the import). `key` identifies the month; payroll_period_ids are its periods.
+        $typeOrder = [PayrollManagementService::REGULAR => 0, 'SPECIAL' => 1, 'COSW' => 2];
         $months = [];
         foreach ($rows as $r) {
             $id  = (int) $r['payroll_period_id'];
-            $key = !empty($r['cutoff']) ? 'R-' . $r['fiscal_yr'] . '-' . $r['payroll_month'] : 'P-' . $id;
+            $key = 'M-' . $r['fiscal_yr'] . '-' . $r['payroll_month'];
             $months[$key] ??= ['key' => $key, 'payroll_period_id' => $id, 'payroll_period_ids' => [], 'fiscal_yr' => $r['fiscal_yr'],
-                'payroll_month' => $r['payroll_month'], 'has_cutoffs' => !empty($r['cutoff']),
-                'label' => !empty($r['cutoff']) ? (self::MONTHS[(int) $r['payroll_month']] ?? '') . ' ' . $r['fiscal_yr'] : $r['label'],
+                'payroll_month' => $r['payroll_month'], 'label' => (self::MONTHS[(int) $r['payroll_month']] ?? '') . ' ' . $r['fiscal_yr'],
                 'employees' => 0, 'total' => 0.0, 'agencies' => [], 'payroll_dvs' => [],
                 'payroll_dv_id' => $r['payroll_dv_id'], 'payroll_dv_no' => $r['payroll_dv_no'], 'payroll_dv_status' => $r['payroll_dv_status']];
             $m = &$months[$key];
             if (!in_array($id, $m['payroll_period_ids'], true)) {
                 $m['payroll_period_ids'][] = $id;
-                $m['payroll_dvs'][] = ['payroll_period_id' => $id, 'cutoff' => $r['cutoff'] ?? null, 'cutoff_label' => $r['cutoff_label'] ?? null,
+                // the import's own name — what follows the month in its label ("1st Half", "Special Payroll: Mid-Year Bonus", "CoSW Payroll")
+                $parts = explode(' – ', (string) $r['label'], 2);
+                $m['payroll_dvs'][] = ['payroll_period_id' => $id, 'payroll_type' => $r['payroll_type'] ?? null,
+                    'cutoff' => $r['cutoff'] ?? null, 'cutoff_label' => $r['cutoff_label'] ?? null,
+                    'name' => trim($parts[1] ?? '') ?: 'Regular Payroll',
+                    'order' => [($typeOrder[$r['payroll_type'] ?? ''] ?? 3), (int) ($r['cutoff'] ?? 0), $id],
                     'dv_id' => $r['payroll_dv_id'], 'dv_no' => $r['payroll_dv_no'], 'dv_status' => $r['payroll_dv_status']];
             }
             $m['agencies'][] = $r;
@@ -960,7 +905,7 @@ class DeductionRemittanceService
             unset($m);
         }
         foreach ($months as &$m) {
-            usort($m['payroll_dvs'], fn ($a, $b) => (int) $a['cutoff'] <=> (int) $b['cutoff']);
+            usort($m['payroll_dvs'], fn ($a, $b) => $a['order'] <=> $b['order']);   // Regular (1st, 2nd Half), Special, CoSW
             $remit = array_values(array_filter($m['agencies'], fn ($a) => $a['agency'] !== 'INTERNAL'));
             $n     = count($remit);
             $cnt   = fn (array $st) => count(array_filter($remit, fn ($a) => in_array($a['status'], $st, true)));
