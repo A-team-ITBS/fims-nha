@@ -234,11 +234,46 @@ function ao_switchType(type) {
 async function ao_bootstrapLoad() {
     await Promise.all([ao_load(), ao_loadRegions()]);
     ao_bindEvents();
+    ao_bindRegionSearch();
 }
 if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', ao_bootstrapLoad);
 } else {
     ao_bootstrapLoad();
+}
+
+/* Searchable Region: #ao-region (hidden select) holds the value; #ao-region-search filters its options. */
+function ao_syncRegionLabel() {
+    const sel = $ao('ao-region'), box = $ao('ao-region-search');
+    if (!sel || !box) return;
+    const opt = sel.options[sel.selectedIndex];
+    box.value = sel.value && opt ? opt.textContent : '';
+}
+function ao_bindRegionSearch() {
+    const sel = $ao('ao-region'), box = $ao('ao-region-search'), dd = $ao('ao-region-dropdown');
+    if (!sel || !box || !dd || box.dataset.bound) return;
+    box.dataset.bound = '1';
+    const render = q => {
+        const needle = (q || '').trim().toLowerCase();
+        const items = Array.from(sel.options).filter(o => o.value && (!needle || o.textContent.toLowerCase().includes(needle)));
+        dd.innerHTML = items.length
+            ? items.map(o => `<div data-v="${ao_escAttr(o.value)}" style="padding:8px 12px;cursor:pointer;font-size:13px;">${ao_esc(o.textContent)}</div>`).join('')
+            : '<div style="padding:8px 12px;color:#999;font-size:12px;">No matching region</div>';
+        dd.style.display = 'block';
+    };
+    box.addEventListener('focus', () => { box.select(); render(''); });
+    box.addEventListener('input', () => { sel.value = ''; render(box.value); });
+    dd.addEventListener('mousedown', e => {
+        const it = e.target.closest('[data-v]');
+        if (!it) return;
+        e.preventDefault();
+        sel.value = it.dataset.v;
+        ao_syncRegionLabel();
+        dd.style.display = 'none';
+    });
+    dd.addEventListener('mouseover', e => { const it = e.target.closest('[data-v]'); if (it) it.style.background = '#F4F7FA'; });
+    dd.addEventListener('mouseout', e => { const it = e.target.closest('[data-v]'); if (it) it.style.background = ''; });
+    box.addEventListener('blur', () => { dd.style.display = 'none'; ao_syncRegionLabel(); });   // typed text without a pick reverts to the chosen region (or blank)
 }
 
 /* Regions fill the form's Region select — reuses the Responsibility Center lookup. */
@@ -253,6 +288,7 @@ async function ao_loadRegions() {
             `<option value="${ao_escAttr(r.rc_id)}">${ao_esc(r.rc_code)} — ${ao_esc(r.rc_name)}</option>`
         ).join('');
         $ao('ao-region').insertAdjacentHTML('beforeend', options);
+        ao_syncRegionLabel();
     } catch (e) {
         ao_toast(e.message, 'error');
     }
@@ -443,6 +479,7 @@ function ao_openModal(mode, row = null) {
     $ao('ao-last-name').value   = row?.last_name ?? '';
     $ao('ao-suffix').value      = row?.suffix ?? '';
     $ao('ao-region').value      = row?.rc_id ?? '';
+    ao_syncRegionLabel();
     if (!row?.status) $ao('ao-status').value = 'ACTIVE'; else $ao('ao-status').value = row.status;
 
     // COA account (populate if editing)
