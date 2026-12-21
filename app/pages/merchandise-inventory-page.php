@@ -99,6 +99,9 @@ html.afims-dark[data-bs-theme="dark"] .mi-card h4 { color:#FFFFFF; }
 .mi-sr-empty { padding:8px 12px; font-size:13px; color:var(--afims-text-secondary, #6b7280); }
 .mi-sr-del { border:0; background:none; cursor:pointer; color:#B42318; font-size:18px; line-height:1; padding:0 4px; }
 .mi-sr-sum { font-size:13px; color:var(--afims-text-secondary, #5B5E73); margin:0 0 14px; line-height:1.6; }
+#mi-root #mi-up-modal.mi-up-full { width:100vw !important; max-width:100vw !important; height:100vh !important; max-height:100vh !important; border-radius:0 !important; display:flex; flex-direction:column; }   /* the preview of the file: the whole page */
+#mi-root #mi-up-modal.mi-up-full .nha-modal-body { flex:1; overflow:auto; min-height:0; }
+#mi-root #mi-up-modal.mi-up-full #mi-up-prev .mi-up-scroll { max-height:calc(100vh - 380px) !important; }
 #mi-root #mi-sr-overlay .nha-modal { width:100vw !important; max-width:100vw !important; height:100vh !important; max-height:100vh !important; border-radius:0 !important; }   /* the whole page, like the Asset Disposal pro-forma */
 .mi-st { font-size:var(--fs-xs, 11px); font-weight:700; text-transform:uppercase; letter-spacing:.04em; color:var(--afims-text-muted, #62657E); }
 .mi-st-gap { margin-bottom:10px; }
@@ -270,7 +273,7 @@ html.afims-dark[data-bs-theme="dark"] .mi-card h4 { color:#FFFFFF; }
     </div>
     <!-- ── UPLOAD WINDOW: the category of the Excel file, then the file (POST /sales-register/upload) ── -->
     <div class="nha-overlay" id="mi-up-overlay">
-        <div class="nha-modal" style="max-width:480px;">
+        <div class="nha-modal" id="mi-up-modal" style="max-width:480px;width:98vw;">
             <div class="nha-modal-hdr">
                 <h3>Upload Excel File</h3>
                 <button type="button" class="nha-modal-close" id="mi-up-close" aria-label="Close">&times;</button>
@@ -286,11 +289,33 @@ html.afims-dark[data-bs-theme="dark"] .mi-card h4 { color:#FFFFFF; }
                 <div id="mi-up-hint" class="mi-k" style="text-transform:none;letter-spacing:0;margin:6px 0 14px;font-size:12px;"></div>
                 <label class="nha-filter-label" for="mi-up-file">Excel file (.xlsx) <span style="color:#DC2626;">*</span></label>
                 <input type="file" id="mi-up-file" accept=".xlsx" class="nha-filter-input" style="width:100%;box-sizing:border-box;">
+                <div id="mi-up-prev" style="display:none;margin-top:12px;"></div>
                 <div id="mi-up-err" style="display:none;margin-top:10px;padding:8px 12px;border-radius:8px;background:#FEE2E2;color:#991B1B;font-size:12px;font-weight:600;"></div>
             </div>
             <div class="nha-modal-foot">
                 <button type="button" class="nha-btn nha-btn-ghost" id="mi-up-cancel">Cancel</button>
                 <button type="button" class="nha-btn nha-btn-primary" id="mi-up-go">Upload</button>
+            </div>
+        </div>
+    </div>
+    <!-- ── SELECT THE RESPONSIBILITY CENTERS before the lines are parked: the sales of the file whose RC is not in the Responsibility Codes ── -->
+    <div class="nha-overlay" id="mi-rcs-overlay">
+        <div class="nha-modal" style="max-width:1500px;width:98vw;">
+            <div class="nha-modal-hdr">
+                <h3>Select the Responsibility Center</h3>
+                <button type="button" class="nha-modal-close" id="mi-rcs-close" aria-label="Close">&times;</button>
+            </div>
+            <div class="nha-modal-body">
+                <div id="mi-rcs-hint" class="mi-k" style="text-transform:none;letter-spacing:0;margin-bottom:10px;font-size:13px;"></div>
+                <div style="display:flex;gap:8px;align-items:center;margin-bottom:10px;"><label class="nha-filter-label" for="mi-rcs-all" style="margin:0;">Same RC for all:</label><input type="text" id="mi-rcs-all" list="mi-rc-dl" autocomplete="off" placeholder="Search RC name or code…" class="nha-filter-input" style="min-width:340px;font-size:14px;"><datalist id="mi-rc-dl"></datalist></div>
+                <div style="max-height:62vh;overflow:auto;">
+                    <style>#mi-rcs-overlay th,#mi-rcs-overlay td{padding:10px 14px;white-space:nowrap;vertical-align:middle;font-size:14px;}#mi-rcs-overlay th{font-size:12.5px;}#mi-rcs-overlay td.mi-wrap{white-space:normal;min-width:200px;}</style>
+                    <table class="nha-table" style="width:100%;"><thead><tr><th>Project</th><th>Project Code</th><th>Sales Register No.</th><th>Date of Sale</th><th>Area</th><th>Receivable</th><th>RC in the file</th><th>Responsibility Center <span style="color:#DC2626;">*</span></th></tr></thead><tbody id="mi-rcs-tbody"></tbody></table>
+                </div>
+            </div>
+            <div class="nha-modal-foot">
+                <button type="button" class="nha-btn nha-btn-ghost" id="mi-rcs-cancel">Cancel</button>
+                <button type="button" class="nha-btn nha-btn-primary" id="mi-rcs-go" disabled>Upload and park</button>
             </div>
         </div>
     </div>
@@ -551,7 +576,7 @@ function mi_regBody(rows, kind, month) {
     const tot = (a, name, cls) => `<tr class="${cls}"><td></td><td colspan="3">${name}</td><td class="c">${sum(a, 'accounts')}</td><td class="n">${z(sum(a, 'area'))}</td><td class="n">${z(sum(a, 'receivable'))}</td><td class="n">-</td><td class="n">${z(sum(a, 'land'))}</td><td class="n">${z(sum(a, 'bldg'))}</td><td class="n">${z(sum(a, 'deferred'))}</td></tr>`;
     // region (the responsibility center when the file has no region) → district → project → the sales
     const tree = new Map();
-    rows.forEach(r => { const rg = (r.region || r.rc || 'NO REGION / RESPONSIBILITY CENTER'), ds = r.district || ''; const R = tree.get(rg) || tree.set(rg, new Map()).get(rg); const D = R.get(ds) || R.set(ds, new Map()).get(ds); (D.get(r.project || '') || D.set(r.project || '', []).get(r.project || '')).push(r); });
+    rows.forEach(r => { const rg = (r.region || r.rc_name || r.rc || 'NO REGION / RESPONSIBILITY CENTER'), ds = r.district || ''; const R = tree.get(rg) || tree.set(rg, new Map()).get(rg); const D = R.get(ds) || R.set(ds, new Map()).get(ds); (D.get(r.project || '') || D.set(r.project || '', []).get(r.project || '')).push(r); });
     let body = '', n = 0;
     [...tree.keys()].sort().forEach(rg => {
         const R = tree.get(rg), all = []; body += `<tr class="rg"><td></td><td colspan="10">${cut(rg)}</td></tr>`;
@@ -609,6 +634,10 @@ async function mi_salesLoad() {
         sel.value = (json.months || []).some(m => m.period === cur) ? cur : '';
         if (!window.mi_monthTouched && !cur && (json.months || []).some(m => m.period === curMonth)) { window.mi_monthTouched = true; sel.value = curMonth; mi_salesPage = 1; mi_salesLoad(); return; }   // untouched filter: the current month
         const rows = json.data || [], t = json.totals || {};
+        mi_rcFill(json.rcs || []);
+        const rcCell = r => (('rc' in r) && !r.rc_id && !r.jev_id)
+            ? `<input type="text" list="mi-rc-dl" autocomplete="off" placeholder="Search RC…" class="mi-rc-pick" data-id="${mi_esc(r.id)}" title="${mi_esc(r.rc ? '"' + r.rc + '" is not in the Responsibility Codes: select the responsibility center' : 'No responsibility center in the file: select it')}" style="width:200px;border:1px solid #f87171;background:#fef2f2;border-radius:6px;padding:3px 6px;font-size:12px;">`
+            : mi_dash(r.rc_name || r.rc);
         const status = r => (!r.jev_id && r.sr_dups && r.sr_dups.length) ? '<span style="display:inline-block;padding:2px 9px;border-radius:999px;font-size:11px;font-weight:700;background:#FDE68A;color:#92400E;" title="' + mi_esc('This SR number is also used by: ' + r.sr_dups.join('; ')) + '">Flagged</span>' 
             : !!r.jev_id ? '<a href="#" class="mi-jev-link" style="display:inline-block;padding:2px 9px;border-radius:999px;font-size:11px;font-weight:700;background:#DCF1E3;color:#166534;text-decoration:underline;" title="Show the accounting entries of this JEV" onclick="event.stopPropagation();mi_jevOpen(' + Number(r.jev_id) + ',' + JSON.stringify(String(r.period || '')).replace(/"/g, '&quot;') + ',' + JSON.stringify(String(MI_KINDS[r.kind] || '')).replace(/"/g, '&quot;') + ');return false;">' + mi_esc(r.jev_no || 'Recorded') + '</a>' : '<span style="display:inline-block;padding:2px 9px;border-radius:999px;font-size:11px;font-weight:700;background:#FEF3C7;color:#92400E;">Parked</span>';
         const chk = r => `<td style="text-align:center;"><input type="checkbox" class="mi-sales-chk" data-id="${mi_esc(r.id)}" data-flag="${!r.jev_id && r.sr_dups && r.sr_dups.length ? 1 : 0}" data-kind="${mi_esc(r.kind || mi_salesKind())}" data-project="${mi_esc(r.project || '')}"${r.jev_id ? ' disabled' : (mi_salesSel.has(String(r.id)) ? ' checked' : '')}></td>`;
@@ -634,7 +663,7 @@ async function mi_salesLoad() {
                 <td style="white-space:nowrap;">${mi_dash(mi_periodLabel(r.period))}</td>
                 <td>${mi_projName(r)}</td>
                 <td style="white-space:nowrap;">${mi_dash(r.project_ref || r.mi_code)}</td>
-                <td>${mi_dash(r.rc)}</td>
+                <td style="white-space:nowrap;">${rcCell(r)}</td>
                 <td style="white-space:nowrap;">${mi_srRef(r)}</td>
                 <td style="white-space:nowrap;">${mi_dash(r.sale_date)}</td>
                 <td style="text-align:center;">${mi_dash(r.accounts)}</td>
@@ -673,7 +702,7 @@ function mi_salesPagination(p) {
     box.innerHTML = `<button class="nha-pag-btn${current_page === 1 ? ' disabled' : ''}" onclick="mi_salesGo(${current_page - 1})">‹</button>` + pages.join('') + `<button class="nha-pag-btn${current_page === last_page ? ' disabled' : ''}" onclick="mi_salesGo(${current_page + 1})">›</button>`;
 }
 /* Upload the month's Sales Register workbook: its project lines are parked (a line whose SR Ref. No. is already there is skipped) */
-async function mi_salesUpload(file, kind) {
+async function mi_salesUpload(file, kind, rcMap, edits) {
     if (!file) return;
     const msg = mi_$('mi-sales-msg'), btn = mi_$('mi-sales-upload');
     btn.disabled = true;
@@ -683,9 +712,12 @@ async function mi_salesUpload(file, kind) {
         const fd = new FormData();
         fd.append('sr_file', file);
         fd.append('kind', kind);
+        if (rcMap) fd.append('rc_map', JSON.stringify(rcMap));
+        if (edits) fd.append('edits', JSON.stringify(edits));
         const res  = await fetch(`${MI_SR_API}/upload`, { method: 'POST', credentials: 'same-origin', headers: mi_authHeaders(), body: fd });
         const json = await res.json();
         const d = json.data || {};
+        if (json.needs_rc) { msg.textContent = ''; mi_rcsOpen(file, kind, d, json.message, edits); return; }   // nothing is parked until every sale has its responsibility center
         if (!json.success && !(d.duplicates || []).length) throw new Error(json.message || 'Failed to read the Sales Register file.');
         msg.style.color = json.success ? '#166534' : '#92400E'; msg.textContent = json.message;
         const extra = [(d.duplicates || []).length ? 'Already in the Sales Register: ' + d.duplicates.slice(0, 8).join(', ') + (d.duplicates.length > 8 ? ', …' : '') : '', (d.skipped || []).length ? (d.skipped.slice(0, 6).join('\n') + (d.skipped.length > 6 ? '\n…' : '')) : ''].filter(Boolean).join('\n\n');
@@ -703,6 +735,25 @@ async function mi_salesUpload(file, kind) {
         btn.disabled = false;
         window.PagePreloader?.hide();
     }
+}
+/* The sales of the file without a responsibility center of the Responsibility Codes: the user selects one for each, then the same file is uploaded again with the selection */
+/* the searchable list of the responsibility centers: type the name or the RC code */
+function mi_rcFill(rcs) { window.mi_rcs = rcs || window.mi_rcs || []; mi_$('mi-rc-dl').innerHTML = window.mi_rcs.map(c => `<option value="${mi_esc(c.rc_name)}" label="${mi_esc(c.rc_code)}"></option>`).join(''); }
+const mi_rcFind = v => (window.mi_rcs || []).find(c => c.rc_name === v || c.rc_code === v || c.rc_name.toLowerCase() === String(v || '').trim().toLowerCase());
+function mi_rcsOpen(file, kind, d, message, edits) {
+    mi_rcFill(d.rcs || []);
+    mi_$('mi-rcs-hint').textContent = message;
+    mi_$('mi-rcs-tbody').innerHTML = (d.lines || []).map(l => `<tr><td class="mi-wrap"><strong>${mi_esc(l.project)}</strong></td><td>${mi_dash(l.project_ref)}</td><td style="white-space:nowrap;">${mi_esc(l.sr_ref)}</td><td style="white-space:nowrap;">${mi_dash(l.sale_date)}</td><td class="mi-num">${mi_money(l.area)}</td><td class="mi-num">${mi_money(l.receivable)}</td><td class="mi-wrap">${mi_dash(l.rc)}</td><td><input type="text" list="mi-rc-dl" autocomplete="off" placeholder="Search RC name or code…" class="mi-rcs-pick nha-filter-input" data-idx="${mi_esc(l.idx)}" data-rcid="" style="min-width:340px;font-size:14px;"></td></tr>`).join('');
+    const picks = () => [...document.querySelectorAll('#mi-rcs-tbody .mi-rcs-pick')], sync = () => { mi_$('mi-rcs-go').disabled = picks().some(p => !p.dataset.rcid); },
+          set = (p, c) => { p.dataset.rcid = c ? c.rc_id : ''; if (c) p.value = c.rc_name; p.style.borderColor = c || !p.value ? '' : '#f87171'; };
+    mi_$('mi-rcs-all').value = '';
+    mi_$('mi-rcs-all').onchange = e => { const c = mi_rcFind(e.target.value); if (c) { picks().forEach(p => set(p, c)); e.target.value = c.rc_name; } sync(); };
+    mi_$('mi-rcs-tbody').onchange = mi_$('mi-rcs-tbody').oninput = e => { const p = e.target.closest('.mi-rcs-pick'); if (p) set(p, mi_rcFind(p.value)); sync(); };
+    const close = () => mi_$('mi-rcs-overlay').classList.remove('open');
+    mi_$('mi-rcs-close').onclick = mi_$('mi-rcs-cancel').onclick = close;
+    mi_$('mi-rcs-go').onclick = () => { const map = {}; picks().forEach(p => { map[p.dataset.idx] = p.dataset.rcid; }); close(); mi_salesUpload(file, kind, map, edits); };
+    sync();
+    mi_$('mi-rcs-overlay').classList.add('open');
 }
 async function mi_salesRemove() {
     if (!mi_salesSel.size) return;
@@ -1171,8 +1222,16 @@ function mi_closeView() { mi_$('mi-overlay').classList.remove('open'); }
         let salesTimer = null;
         const salesPick = mi_salesPickBox;
         mi_$('mi-sales-tbody').addEventListener('change', e => { const b = e.target.closest('.mi-sales-chk'); if (!b) return; salesPick(b, b.checked); mi_salesSyncSel(); });
+        mi_$('mi-sales-tbody').addEventListener('change', async e => {   // the responsibility center chosen for a line whose RC is not in the database
+            const p = e.target.closest('.mi-rc-pick'), rc = p && mi_rcFind(p.value); if (!p || !rc) return;
+            try {
+                const res = await fetch(`${MI_SR_API}/rc`, { method: 'POST', credentials: 'same-origin', headers: mi_authHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify({ kind: mi_salesKind(), ids: [p.dataset.id], rc_id: rc.rc_id }) });
+                const json = await res.json(); if (!json.success) throw new Error(json.message || 'Failed to set the responsibility center.');
+                mi_salesLoad();
+            } catch (err) { mi_salesWarn('Responsibility center', err.message); }
+        });
         mi_$('mi-sales-tbody').addEventListener('click', e => {      // a click on the row (not on the box itself) ticks / unticks it
-            if (e.target.closest('.mi-sales-chk') || e.target.closest('a, button')) return;
+            if (e.target.closest('.mi-sales-chk') || e.target.closest('a, button, select')) return;
             const tr = e.target.closest('tr.mi-sales-row'), b = tr && document.querySelector('#mi-sales-tbody .mi-sales-chk[data-id="' + tr.dataset.id + '"]');
             if (b && !b.disabled) { salesPick(b, !b.checked); mi_salesSyncSel(); }
         });
@@ -1182,15 +1241,66 @@ function mi_closeView() { mi_$('mi-overlay').classList.remove('open'); }
         const upHints = { SR: 'The Sales Register template, one row per sale: Reported Period (Month Year), Project Name, Project Code (Reference #), Responsibility Center, Sales Register No., Date of Sale, No. of Accounts, Area, Installment Sales Receivables 1-03-01-270 (DR), Land 1-04-01-010-01 (CR), Bldg. 1-04-01-010-02 (CR), Profit on Sale 2-05-01-990-01 (CR). The consolidated SREG layout is still accepted.', CX: 'The Cancellation of Sales (same template as the Sales Register): its entry is the reverse of the sale.', TSP: 'The Change in TSP / Lot Area list: one row per lot (project, common code, TSP, cost used, CDFS, gross profit, adjustments).', ADJ: 'Another sales adjustment: a list with one row per lot, like the Change in TSP / Lot Area file.' };
         const upSync = () => { mi_$('mi-up-hint').textContent = upHints[mi_$('mi-up-kind').value] || ''; };
         const upClose = () => mi_$('mi-up-overlay').classList.remove('open');
-        mi_$('mi-sales-upload').addEventListener('click', () => { mi_$('mi-up-kind').value = mi_salesKind() === 'ALL' ? 'SR' : mi_salesKind(); mi_$('mi-up-file').value = ''; mi_$('mi-up-err').style.display = 'none'; upSync(); mi_$('mi-up-overlay').classList.add('open'); });
-        mi_$('mi-up-kind').addEventListener('change', upSync);
+        const upReset = () => { mi_$('mi-up-prev').style.display = 'none'; mi_$('mi-up-prev').innerHTML = ''; mi_$('mi-up-modal').classList.remove('mi-up-full'); mi_$('mi-up-modal').style.maxWidth = '480px'; mi_$('mi-up-go').disabled = false; };
+        let upSeq = 0;
+        const upVal = (tr, f) => { const i = tr.querySelector('[data-f="' + f + '"]'); return i ? i.value : ''; }, upNum = (tr, f) => parseFloat(upVal(tr, f)) || 0;
+        const upEdits = () => { const o = {}; document.querySelectorAll('#mi-up-prev tr.mi-up-row').forEach(tr => { if (tr.dataset.removed === '1') { o[tr.dataset.idx] = null; return; } if (tr.dataset.dup === '1') return; const e = {}; tr.querySelectorAll('.mi-up-f').forEach(i => { e[i.dataset.f] = i.value; }); const rc = mi_rcFind(e.rc); if (rc) e.rc = rc.rc_code; o[tr.dataset.idx] = e; }); return o; };
+        const upCheck = () => {      // every sale: the required values, a responsibility center of the list, Land or Bldg., and Debit = Credit
+            let bad = 0, left = 0;
+            document.querySelectorAll('#mi-up-prev tr.mi-up-row').forEach(tr => {
+                if (tr.dataset.removed === '1') return;
+                left++;
+                if (tr.dataset.dup === '1') return;
+                const dr = upNum(tr, 'receivable'), land = upNum(tr, 'land'), bldg = upNum(tr, 'bldg'), def = upNum(tr, 'deferred'), why = [];
+                if (!upVal(tr, 'project').trim() || !upVal(tr, 'sr_ref').trim() || !upVal(tr, 'sale_date')) why.push('Project, Sales Register No. and Date of Sale are required');
+                if (!mi_rcFind(upVal(tr, 'rc'))) why.push('select a responsibility center');
+                if (dr <= 0) why.push('no receivable amount'); else if (land > 0 && bldg > 0) why.push('either Land or Bldg., not both'); else if (Math.abs(dr - (land + bldg + def)) > 0.05) why.push('Debit ' + mi_money(dr) + ' ≠ Credit ' + mi_money(land + bldg + def));
+                tr.style.background = why.length ? '#FEF2F2' : ''; tr.title = why.join('; ');   // the reason shows when the mouse is over the red row
+                const rcI = tr.querySelector('[data-f="rc"]'); rcI.style.borderColor = mi_rcFind(rcI.value) ? '' : '#f87171';
+                if (why.length) bad++;
+            });
+            mi_$('mi-up-go').disabled = bad > 0 || (left === 0 && !!document.querySelector('#mi-up-prev tr.mi-up-row'));
+        };
+        mi_$('mi-up-prev').addEventListener('click', e => { const b = e.target.closest('.mi-up-del'); if (!b) return; const tr = b.closest('tr'); tr.dataset.removed = '1'; tr.style.display = 'none'; upCheck(); });
+        mi_$('mi-up-prev').addEventListener('input', e => { if (e.target.closest('.mi-up-f')) upCheck(); });
+        mi_$('mi-up-prev').addEventListener('change', e => { const i = e.target.closest('.mi-up-f[data-f="rc"]'), c = i && mi_rcFind(i.value); if (c) i.value = c.rc_name; upCheck(); });
+        window.mi_upEdits = upEdits;
+        const upPreview = async () => {      // the file is read as soon as it is chosen: is the format right? what will be parked?
+            const file = mi_$('mi-up-file').files[0], box = mi_$('mi-up-prev'); upReset(); mi_$('mi-up-err').style.display = 'none';
+            if (!file) return;
+            const mine = ++upSeq; box.style.display = 'block'; box.innerHTML = '<div class="nha-loader"><div class="nha-spinner-sm"></div> Reading the file…</div>';
+            try {
+                const fd = new FormData(); fd.append('sr_file', file); fd.append('kind', mi_$('mi-up-kind').value);
+                const res = await fetch(`${MI_SR_API}/preview`, { method: 'POST', credentials: 'same-origin', headers: mi_authHeaders(), body: fd }), json = await res.json();
+                if (mine !== upSeq) return;
+                mi_$('mi-up-modal').classList.add('mi-up-full');
+                if (!json.success) { box.innerHTML = '<div style="padding:10px 14px;border-radius:8px;background:#FEE2E2;color:#991B1B;font-size:13px;font-weight:600;">' + mi_esc(json.message || 'The file is not in the right format.') + '</div>'; mi_$('mi-up-go').disabled = true; return; }
+                const d = json.data || {}, flat = !!d.flat, th = flat ? ['Project', 'SR / Ref. No.', 'Date', 'Accounts', 'Area', 'Amount'] : ['Project', 'Project Code', 'Responsibility Center *', 'Sales Register No.', 'Date of Sale', 'Accounts', 'Area', 'Receivable (DR)', 'Land (CR)', 'Bldg. (CR)', 'Profit on Sale (CR)', ''];
+                mi_rcFill(d.rcs || []);
+                const inp = (l, f, type, w, extra) => `<input type="${type}" class="mi-up-f nha-filter-input" data-idx="${mi_esc(l.idx)}" data-f="${f}" value="${mi_esc(l[f] ?? '')}" ${l.duplicate ? 'disabled' : ''} ${extra || ''} style="width:${w}px;font-size:13px;padding:5px 8px;">`;
+                const rows = (d.lines || []).map(l => flat
+                    ? `<tr><td>${mi_esc(l.project)}</td><td>${mi_dash(l.sr_ref)}</td><td>${mi_dash(l.sale_date)}</td><td>${mi_dash(l.accounts)}</td><td class="mi-num">${mi_money(l.area)}</td><td class="mi-num">${mi_money(l.receivable)}</td></tr>`
+                    : `<tr class="mi-up-row" data-idx="${mi_esc(l.idx)}" data-dup="${l.duplicate ? 1 : 0}" title="${l.duplicate ? 'Already uploaded (skipped)' : ''}" style="${l.duplicate ? 'opacity:.55;' : ''}"><td>${inp(l, 'project', 'text', 200)}</td><td>${inp(l, 'project_ref', 'text', 130)}</td>
+                        <td><input type="text" list="mi-rc-dl" autocomplete="off" placeholder="Search RC name or code…" class="mi-up-f nha-filter-input" data-idx="${mi_esc(l.idx)}" data-f="rc" value="${mi_esc(l.rc || '')}" ${l.duplicate ? 'disabled' : ''} style="width:260px;font-size:13px;padding:5px 8px;"></td>
+                        <td>${inp(l, 'sr_ref', 'text', 170)}</td><td>${inp(l, 'sale_date', 'date', 140)}</td><td>${inp(l, 'accounts', 'number', 70, 'min="0" step="1"')}</td><td>${inp(l, 'area', 'number', 90, 'min="0" step="0.01"')}</td>
+                        <td>${inp(l, 'receivable', 'number', 120, 'min="0" step="0.01"')}</td><td>${inp(l, 'land', 'number', 110, 'min="0" step="0.01"')}</td><td>${inp(l, 'bldg', 'number', 110, 'min="0" step="0.01"')}</td><td>${inp(l, 'deferred', 'number', 110, 'min="0" step="0.01"')}</td><td style="text-align:center;"><button type="button" class="mi-up-del mi-sr-del" title="Remove this sale from the upload">&times;</button></td></tr>`).join('');
+                box.innerHTML = '<div style="padding:10px 14px;border-radius:8px;background:#DCFCE7;color:#166534;font-size:13px;font-weight:600;margin-bottom:8px;">' + mi_esc(json.message) + '</div>'
+                    + ((d.skipped || []).length ? '<div style="padding:8px 14px;border-radius:8px;background:#FEF3C7;color:#92400E;font-size:12px;margin-bottom:8px;white-space:pre-line;">' + mi_esc(d.skipped.slice(0, 6).join('\n') + (d.skipped.length > 6 ? '\n…' : '')) + '</div>' : '')
+                    + '<style>#mi-up-prev th,#mi-up-prev td{padding:8px 12px;white-space:nowrap;vertical-align:middle;font-size:13px;}#mi-up-prev td.mi-wrap{white-space:normal;min-width:180px;}</style><div class="mi-up-scroll" style="max-height:46vh;overflow:auto;"><table class="nha-table" style="width:100%;"><thead><tr>' + th.map(h => '<th>' + h + '</th>').join('') + '</tr></thead><tbody>' + rows + '</tbody></table></div>' + (flat ? '' : '<div style="margin-top:6px;font-size:12px;color:#64748b;">You can correct any value here before uploading. Each sale needs a responsibility center from the list, is either Land or Bldg., and Receivable = Land + Bldg. + Profit on Sale.</div>');
+                upCheck();
+            } catch (e) { if (mine === upSeq) { box.innerHTML = '<div style="padding:10px 14px;border-radius:8px;background:#FEE2E2;color:#991B1B;font-size:13px;font-weight:600;">' + mi_esc(e.message) + '</div>'; mi_$('mi-up-go').disabled = true; } }
+        };
+        mi_$('mi-up-file').addEventListener('change', upPreview);
+        mi_$('mi-sales-upload').addEventListener('click', () => { mi_$('mi-up-kind').value = mi_salesKind() === 'ALL' ? 'SR' : mi_salesKind(); mi_$('mi-up-file').value = ''; mi_$('mi-up-err').style.display = 'none'; upReset(); upSync(); mi_$('mi-up-overlay').classList.add('open'); });
+        mi_$('mi-up-kind').addEventListener('change', () => { upSync(); upPreview(); });
         ['mi-up-close', 'mi-up-cancel'].forEach(id => mi_$(id).addEventListener('click', upClose));
         mi_$('mi-up-go').addEventListener('click', () => {
             const file = mi_$('mi-up-file').files[0], err = mi_$('mi-up-err');
             if (!file) { err.textContent = 'Choose the Excel file (.xlsx) to upload.'; err.style.display = 'block'; return; }
             const kind = mi_$('mi-up-kind').value;
+            const edits = ['SR', 'CX'].includes(kind) ? upEdits() : null;
             upClose();
-            mi_salesUpload(file, kind);
+            mi_salesUpload(file, kind, null, edits);
         });
         mi_$('mi-sales-size').addEventListener('change', e => { mi_salesLimit = Number(e.target.value) || 20; mi_salesPage = 1; mi_salesLoad(); });
         mi_$('mi-sales-kind').addEventListener('change', () => { window.mi_monthTouched = false; mi_$('mi-sales-month').value = ''; mi_salesPage = 1; mi_salesSel.clear(); mi_salesKinds.clear(); mi_salesFlagged.clear(); mi_salesLoad(); });
