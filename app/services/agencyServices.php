@@ -13,6 +13,8 @@ use PHPMaker2024\FIMS\DataType;
 //           client-settable), acronym (varchar(50), "02 - alter_table/95", optional);
 //           coa_account_id / sl_code / fund_cluster ("02 - alter_table/96", all
 //           optional). (uacs_code was removed — "02 - alter_table/98".)
+//           bank_account_id ("02 - alter_table/110", optional): a fims.bank_accounts.bank_account_id — the agency's bank account. Checked in
+//           checkBank(); the register joins it (bank_account_number / _name / bank_name / _type). It is NOT joined into /agency/all, which is public.
 //           updated_at / deleted_at (timestamp, "02 - alter_table/106"): update() stamps
 //           updated_at on every edit; delete() is a SOFT delete — it only sets deleted_at,
 //           and every read here (and the fund_tracking join / the Trust Fund import lookup)
@@ -79,7 +81,7 @@ class AgencyServices
 
     // -----------------------------------------------------------------------
     // The Funding Agency register — /agency/register
-    // Query: search (name / acronym / GL or SL code), status (active |
+    // Query: search (name / acronym / GL or SL code / bank account number or bank name), status (active |
     //        inactive | all), page, limit. Every row also carries its GL / SL account
     //        (gl_account_code / _title / _status, sl_account_code / _title / _status —
     //        read from the chart of accounts) and fund_count (the fund records —
@@ -97,7 +99,7 @@ class AgencyServices
             $search = trim((string) ($q['search'] ?? ''));
             if ($search !== '') {
                 $kw = App\QuotedValue('%'.$search.'%', DataType::STRING, 'DB');
-                $where[] = "(a.name ILIKE {$kw} OR a.acronym ILIKE {$kw} OR gl.account_code ILIKE {$kw} OR sl.account_code ILIKE {$kw})";
+                $where[] = "(a.name ILIKE {$kw} OR a.acronym ILIKE {$kw} OR gl.account_code ILIKE {$kw} OR sl.account_code ILIKE {$kw} OR ba.account_number ILIKE {$kw} OR ba.bank_name ILIKE {$kw})";
             }
             $status = strtolower(trim((string) ($q['status'] ?? '')));
             if ($status === 'active') {
@@ -110,13 +112,15 @@ class AgencyServices
             $fund = 'SELECT COUNT(*) FROM fims.fund_tracking f WHERE f.agency_name = a.name AND f.deleted_at IS NULL';
             $from = "{$this->table} a
                      LEFT JOIN fims.chart_of_accounts gl ON gl.account_id = a.coa_account_id
-                     LEFT JOIN fims.chart_of_accounts sl ON sl.account_id = a.sl_code";
+                     LEFT JOIN fims.chart_of_accounts sl ON sl.account_id = a.sl_code
+                     LEFT JOIN fims.bank_accounts ba ON ba.bank_account_id = a.bank_account_id";
 
             $total = (int) App\ExecuteScalar("SELECT COUNT(*) FROM {$from} {$w}", 'DB');
             $rows = App\ExecuteRows(
                 "SELECT a.*,
                         gl.account_code AS gl_account_code, gl.account_title AS gl_account_title, gl.status AS gl_account_status,
                         sl.account_code AS sl_account_code, sl.account_title AS sl_account_title, sl.status AS sl_account_status,
+                        ba.account_number AS bank_account_number, ba.account_name AS bank_account_name, ba.bank_name AS bank_name, ba.account_type AS bank_account_type,
                         ({$fund}) AS fund_count
                    FROM {$from} {$w}
                   ORDER BY a.name
@@ -188,6 +192,34 @@ class AgencyServices
         }
         if (isset($fields['fund_cluster']) && mb_strlen($fields['fund_cluster']) > 100) {
             return 'The Fund Cluster is too long (100 characters at most).';
+        }
+
+        return null;
+    }
+
+    // The agency's bank account (bank_account_id): blank → NULL, otherwise a positive whole number that is a fims.bank_accounts row. An account is only looked up when it is being set
+    // or changed — an agency whose account was closed (or is no longer offered) can still be saved with it. $current = the stored row on update. Returns an error message, or null.
+    private function checkBank(array &$fields, ?array $current): ?string
+    {
+        if (!array_key_exists('bank_account_id', $fields)) {
+            return null;
+        }
+        $v = trim((string) ($fields['bank_account_id'] ?? ''));
+        if ($v === '') {
+            $fields['bank_account_id'] = null;
+
+            return null;
+        }
+        if (!ctype_digit($v) || (int) $v <= 0) {
+            return 'The bank account is not valid.';
+        }
+        $fields['bank_account_id'] = (int) $v;
+        $cur = isset($current['bank_account_id']) && $current['bank_account_id'] !== '' ? (int) $current['bank_account_id'] : null;
+        if ($fields['bank_account_id'] === $cur) {
+            return null;
+        }
+        if ((int) App\ExecuteScalar('SELECT COUNT(*) FROM fims.bank_accounts WHERE bank_account_id = '.(int) $v, 'DB') === 0) {
+            return 'The bank account was not found.';
         }
 
         return null;
@@ -394,6 +426,7 @@ class AgencyServices
                 'fund_cluster',
                 'coa_account_id',
                 'sl_code',
+                'bank_account_id',
             ];
 
             $fields = array_intersect_key($body, array_flip($allowedFields));
@@ -422,7 +455,7 @@ class AgencyServices
                 }
             }
 
-            if ($msg = $this->checkIdentity($fields, null) ?? $this->checkLedgers($fields, null)) {
+            if ($msg = $this->checkIdentity($fields, null) ?? $this->checkLedgers($fields, null) ?? $this->checkBank($fields, null)) {
                 return ['success' => false, 'message' => $msg];
             }
 
@@ -452,6 +485,8 @@ class AgencyServices
 
                 if ($value === null) {
                     $placeholders[] = 'NULL';
+                } elseif ($key === 'bank_account_id') {
+                    $placeholders[] = (string) (int) $value;   // checkBank() made it a whole number
                 } elseif (in_array($key, $boolFields)) {
                     $placeholders[] = $value ? 'TRUE' : 'FALSE';
                 } else {
@@ -518,6 +553,7 @@ class AgencyServices
                 'fund_cluster',
                 'coa_account_id',
                 'sl_code',
+                'bank_account_id',
             ];
 
             $fields = array_intersect_key($body, array_flip($allowedFields));
@@ -532,7 +568,7 @@ class AgencyServices
             if (array_key_exists('name', $fields)) {
                 $fields['name'] = trim((string) $fields['name']);
             }
-            if ($msg = $this->checkIdentity($fields, (int) $id) ?? $this->checkLedgers($fields, $check['data'])) {
+            if ($msg = $this->checkIdentity($fields, (int) $id) ?? $this->checkLedgers($fields, $check['data']) ?? $this->checkBank($fields, $check['data'])) {
                 return ['success' => false, 'message' => $msg];
             }
 
@@ -544,6 +580,8 @@ class AgencyServices
 
                 if ($value === null) {
                     $setParts[] = "{$col} = NULL";
+                } elseif ($key === 'bank_account_id') {
+                    $setParts[] = "{$col} = ".(int) $value;
                 } elseif (in_array($key, $boolFields)) {
                     $setParts[] = "{$col} = ".($value ? 'TRUE' : 'FALSE');
                 } else {

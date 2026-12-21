@@ -9,7 +9,7 @@ use PHPMaker2024\FIMS\Service\FundTrackingServices;
 // Route file : fund_tracking.php
 // Service    : FundTrackingServices (app/services/fund_trackingServices.php)
 // Table      : fims.fund_tracking — lookups fims.fund_tracking_type,
-//              fims.agency (no Nature of Fund any more — 12-08; `is_supplemental` marks a Supplemental fund)
+//              fims.nature_of_fund (optional — dropped 12-08, back 12-21 from "03 - alter_table/109"), fims.agency (`is_supplemental` marks a Supplemental fund, not the nature)
 // Soft-deleted via deleted_at. user_id is the verified (JWT) user — it is
 // never read from the request body. A record carries `unreleased` (NUMERIC 18,2) and `sub_program` (VARCHAR 225) — the API returns both.
 // `unreleased` is the balance of a SARO (its amount less its NCAs): the API works it out and keeps it up to date, on SAROs only. Its `date` is entered on the
@@ -75,6 +75,9 @@ $app->get('/fund_tracking/all', function ($request, $response, $args) use ($Serv
 //               or the legacy saro_reference_number as param names),
 //               type (repeatable — e.g. ?type=SARO&type=NCA — filters to
 //               only those tracking types, matched by code or id),
+//               nature_of_fund — a nature of fund id or name (e.g. ?nature_of_fund=GAAAO or =3), or `none` for the records with no nature: only those rows. It narrows
+//               the rows the query returns (with roots_only, the ROOT rows) — the children attached to them are not filtered by it; a value that matches no
+//               nature of fund returns an empty list,
 //               supplemental — 1: only the Supplemental records (is_supplemental), any tracking type,
 //               exclude_supplemental — 1: the opposite — Supplemental records are left out, as are
 //               such records among each row's children,
@@ -227,6 +230,7 @@ $app->get('/fund_tracking/projects-held', function ($request, $response, $args) 
 //              "OR No. is required." / "Reference ID is required.", and 400 "The NCA Number '…' is already used by another record." when another record has it;
 //              `reference_suggested` is ignored for them; the `ncas` / `ors` lists below need a number per item too. update/{id}: such a number cannot be blanked),
 //              reference_no (VARCHAR 225, optional, trimmed, blank = NULL — the "Reference No." typed on the Funding Registry SARO form; not unique, never generated — the generated number, reference_id, is that form's "Reference ID"),
+//              nature_of_fund_id (optional — a fims.nature_of_fund id; 400 when it matches none; every read returns it with `nature_of_fund` { nature_of_fund_id, name }),
 //              is_supplemental (boolean, default false —
 //              "03 - alter_table/93"), description, sub_program, project_code, amount, bank_account_no,
 //              agency_name (the agency's name as text), remarks, purpose,
@@ -240,9 +244,9 @@ $app->get('/fund_tracking/projects-held', function ($request, $response, $args) 
 //              `sub_program_code` and `unreleased` in the body are ignored (`unreleased` is worked out by the API; `sub_program` — up to 225 characters, the SARO form sends the sub-program code of its project — is accepted; `project_code` is the fims.project the SARO is for and must exist).
 //              And, for a SARO only, optionally `ncas`: [{ reference_id
 //              (required), description, amount, bank_account_no, fiscal_year,
-//              is_supplemental }, …]
+//              nature_of_fund_id, is_supplemental }, …]
 //              — NCA records created under the new SARO (parent_id = the SARO).
-//              fiscal_year and is_supplemental are the SARO's
+//              fiscal_year, nature_of_fund_id and is_supplemental are the SARO's
 //              unless the item has its own: a key left out inherits the SARO's
 //              value, a value overrides it (and must exist), an explicit null
 //              means none. The SARO and all its NCAs are saved in one transaction:
@@ -250,10 +254,10 @@ $app->get('/fund_tracking/projects-held', function ($request, $response, $args) 
 //              "NCA #n").
 //              And, for a Trust Fund only, optionally `ors`: [{ reference_id
 //              (required), description, amount, bank_account_no, remarks, fiscal_year,
-//              is_supplemental, agency_name }, …] — OR records created under
+//              nature_of_fund_id, is_supplemental, agency_name }, …] — OR records created under
 //              the new Trust Fund (parent_id = the Trust Fund), same rules as
 //              `ncas`: a key left out inherits the Trust Fund's value (fiscal
-//              year, is_supplemental flag and agency), one saved transaction, "OR #n"
+//              year, nature of fund, is_supplemental flag and agency), one saved transaction, "OR #n"
 //              in the message.
 // A SARO, a Trust Fund and an NDRRMC record also take (see FundTrackingAllocationService) — and only those: any other type sending them gets a 400 —
 //   allocations: [{ project_code, allocated_amount }, …] — Part 2, Fund Allocation and Assignment (replaced as a set; omit to leave it as it is)
@@ -287,7 +291,7 @@ $app->post('/fund_tracking/add', function ($request, $response, $args) use ($Ser
 // -----------------------------------------------------------------------
 // PATCH /fund_tracking/update/{id} — update existing record
 // Partial: only the fields sent change. For the optional ids / codes
-// (fiscal_year, parent_id, multiple_node_id, status_id)
+// (fiscal_year, parent_id, multiple_node_id, nature_of_fund_id, status_id)
 // '' leaves the value alone and null clears it. `date` never changes.
 // Changing an NCA's amount, SARO (parent_id) or type is held to the same limit as /add: it must fit into what its SARO has left,
 // not counting the NCA's own saved amount (400 otherwise). The other way round, a SARO's amount cannot be lowered below the NCAs
