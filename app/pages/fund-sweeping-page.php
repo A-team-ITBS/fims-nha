@@ -1,6 +1,6 @@
 <?php
 /**
- * Fund Sweeping — bulk-prepares DRAFT FTLAs (fims.fund_transfers, via
+ * Fund Sweeping — bulk-records already-APPROVED settlement FTLAs (fims.fund_transfers, via
  * FtlaService::create() — same endpoint the manual FTLA form uses) that move
  * a Region/Office's bank accounts' un-swept Deposits
  * (fims.collection_report_deposits.is_swept = FALSE, NOT
@@ -35,7 +35,7 @@ $fsCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css');
         <div class="app-page-header-icon"><i class="fas fa-broom"></i></div>
         <div>
             <h1 class="app-page-title">Fund Sweeping</h1>
-            <p class="app-page-subtitle">Bulk-prepare draft FTLAs from a Region/Office's un-swept Deposits</p>
+            <p class="app-page-subtitle">Bulk-record approved settlement FTLAs from a Region/Office's un-swept Deposits</p>
         </div>
     </div>
 
@@ -361,7 +361,7 @@ $fsCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css');
         const missing = [];
         let grand = 0;
         let html = '<div style="font-size:13px;margin-bottom:8px;">' + picked.length + ' account' + (picked.length === 1 ? '' : 's') +
-            ' will be swept into their Main Depository as draft FTLA(s). Confirm &amp; Process also creates the Journal Entry Voucher(s) below as Drafts under the Main Office book.</div>';
+            ' will be swept into their Main Depository, recorded as approved settlement FTLA(s). Confirm &amp; Process also creates the Journal Entry Voucher(s) below as Drafts under the Main Office book.</div>';
 
         picked.forEach(function (r) {
             const bal = parseFloat(r.current_balance) || 0;
@@ -405,7 +405,7 @@ $fsCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css');
                 resultsEl.style.display = '';
                 let html = '';
                 if (created.length) {
-                    html += '<div style="color:#16a34a;font-weight:600;margin-bottom:4px;">Created ' + created.length + ' draft FTLA(s):</div>' +
+                    html += '<div style="color:#16a34a;font-weight:600;margin-bottom:4px;">Recorded ' + created.length + ' approved FTLA(s):</div>' +
                         '<ul style="margin:0 0 8px 18px;padding:0;">' + created.map(c => '<li>' + escapeHtml(c.account_name) + ' — ' + escapeHtml(c.ftla_number || '') +
                         (c.jev_no ? ' — JEV ' + escapeHtml(c.jev_no) + ' (Draft)' : '') +
                         (c.jev_error ? ' <span style="color:#dc2626;">— JEV not created: ' + escapeHtml(c.jev_error) + '</span>' : '') + '</li>').join('') + '</ul>';
@@ -415,7 +415,7 @@ $fsCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css');
                         '<ul style="margin:0;padding:0 0 0 18px;color:var(--fims-text-subtle);">' + skipped.map(s => '<li>' + escapeHtml(s.account_name) + (s.reason ? ' — ' + escapeHtml(s.reason) : ' — no balance or no Main Depository assigned') + '</li>').join('') + '</ul>';
                 }
                 resultsEl.innerHTML = html || 'Nothing to sweep.';
-                toast(created.length ? 'Fund sweep prepared ' + created.length + ' draft FTLA(s).' : 'Nothing was eligible to sweep.');
+                toast(created.length ? 'Fund sweep recorded ' + created.length + ' approved FTLA(s).' : 'Nothing was eligible to sweep.');
                 loadFundSweepPreview();
             })
             .catch(() => { document.getElementById('fsHint').textContent = ''; toast('Could not reach the server.', true); btn.disabled = false; });

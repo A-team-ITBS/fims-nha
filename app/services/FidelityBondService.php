@@ -46,6 +46,12 @@ class FidelityBondService
         return App\QuotedValue(trim((string) $v), App\DataType::STRING, 'DB');
     }
 
+    /** A positive amount as an SQL literal, else NULL. */
+    private function amountOrNull(mixed $v): string
+    {
+        return is_numeric($v) && (float) $v > 0 ? (string) round((float) $v, 2) : 'NULL';
+    }
+
     private function strOrNull(mixed $v): string
     {
         $v = trim((string) ($v ?? ''));
@@ -189,7 +195,7 @@ class FidelityBondService
         $fullName = $this->fullNameSql();
         $rows = App\ExecuteRowsAssociative(
             "SELECT bl.listing_id, bl.officer_id, {$fullName} AS employee_name, ao.position_title, ao.officer_type,
-                    bl.rc_id, rc.rc_name, bl.status, bl.bond_no, bl.risk_no, bl.approved_bond_amount,
+                    bl.rc_id, rc.rc_name, bl.status, bl.bond_no, bl.risk_no, bl.approved_bond_amount, bl.approved_accountability_amount,
                     bl.effectivity_date, bl.expiration_date,
                     (bl.expiration_date - CURRENT_DATE) AS days_left,
                     bl.note, bl.last_cl_id, cl.cl_number AS last_cl_number
@@ -340,7 +346,12 @@ class FidelityBondService
         $middleName = trim((string) ($data['middle_name'] ?? ''));
         $lastName = trim((string) ($data['last_name'] ?? ''));
         $suffix = trim((string) ($data['suffix'] ?? ''));
-        $position = trim((string) ($data['position_title'] ?? ''));
+        // An officer can hold several designations — kept together in position_title as "A; B".
+        $designations = array_values(array_unique(array_filter(array_map('trim', explode(';', (string) ($data['position_title'] ?? ''))), 'strlen')));
+        $position = implode('; ', $designations);
+        if (mb_strlen($position) > 150) {
+            return $this->fail('The designations are too long together (150 characters at most) — shorten or remove one.');
+        }
         $officerType = strtoupper(trim((string) ($data['officer_type'] ?? '')));
         $rcId = trim((string) ($data['rc_id'] ?? ''));
         $accountability = (float) ($data['accountability_amount'] ?? 0);
@@ -466,13 +477,32 @@ class FidelityBondService
         // Officer (SDO)"). A single letter can — and often does — name
         // more than one officer, so every Risk No. found gets its own
         // entry instead of just the first.
+        // The newer BTr template wraps the Risk No. across two lines ("13D3-2026-" / "05270R") —
+        // glue it back together first when the pieces are adjacent.
+        $text = preg_replace('/(\b\d{2,4}[A-Z]\d-\d{4})-[ \t]*\R+[ \t]*(\d{3,6}[A-Z]?)\b/', '$1-$2', $text);
         $lines = preg_split('/\r\n|\r|\n/', $text);
         $officers = [];
         $firstStationHint = null;
         $officerRcIdGuess = null;
         foreach ($lines as $i => $line) {
             if (!preg_match('/\b([0-9]{2,4}[A-Z]\d-\d{4}-\d{3,6}[A-Z]?)\b/', $line, $rm)) {
-                continue;
+                // Risk No. split by the column layout: this line ends "13D3-2026-" and the tail
+                // ("05270R") landed on one of the next two lines.
+                if (!preg_match('/\b([0-9]{2,4}[A-Z]\d-\d{4})-(?!\d)/', $line, $pm0)) {
+                    continue;
+                }
+                $tail = null;
+                foreach ([$lines[$i + 1] ?? '', $lines[$i + 2] ?? ''] as $cand) {
+                    if (preg_match('/(?<![\d,.])(\d{4,6}[A-Z])\b|(?<![\d,.])(\d{5})(?![\d,.])/', $cand, $tm)) {
+                        $tail = $tm[1] !== '' ? $tm[1] : $tm[2];
+                        break;
+                    }
+                }
+                if ($tail === null) {
+                    continue;
+                }
+                $rm = [1 => $pm0[1] . '-' . $tail];
+                $line = str_replace($pm0[0], $rm[1] . ' ', $line);
             }
             $riskNo = $rm[1];
             $before = trim(substr($line, 0, strpos($line, $riskNo)));
@@ -496,13 +526,31 @@ class FidelityBondService
             $nextLine = $lines[$i + 1] ?? '';
             // Stops before "Bond coverage: ..."/a stray digit — the
             // position title itself never contains either.
-            if (preg_match('/\(\d+\)\s*([A-Za-z][A-Za-z\s()]{3,60}?)(?:\s+Bond\b|\s*\d|$)/', $nextLine, $pm)) {
-                $positionTitle = trim($pm[1]);
+            // The new template can list several positions, one "(n) TITLE" per line, before
+            // "Bond coverage: …" — collect them all (titles may contain a period, e.g. "SR.").
+            $positions = [];
+            for ($k = 1; $k <= 4; $k++) {
+                $pl = $lines[$i + $k] ?? '';
+                if (preg_match('/\(\d+\)\s*([A-Za-z][A-Za-z.\s()]{3,60}?)(?:\s+Bond\b|\s*\d|$)/i', $pl, $pm)) {
+                    $positions[] = trim($pm[1]);
+                } elseif ($positions || preg_match('/Bond\s*coverage/i', $pl)) {
+                    break;
+                }
+            }
+            if ($positions) {
+                $positionTitle = implode('; ', array_unique($positions));
             }
 
             $approvedAmount = null;
-            if (preg_match('/\b(\d{1,3}(?:,\d{3})+\.\d{2})\b/', $line, $am)) {
-                $approvedAmount = (float) str_replace(',', '', $am[1]);
+            // Two amounts can sit on the row — Approved Amount of Accountability, then Approved Amount
+            // of BOND (the newer template). The bond amount is what's wanted: the second one when
+            // both are there, else the only one.
+            $accountabilityAmount = null;
+            if (preg_match_all('/\b(\d{1,3}(?:,\d{3})+\.\d{2})\b/', $line, $am) && $am[1]) {
+                $approvedAmount = (float) str_replace(',', '', $am[1][1] ?? $am[1][0]);
+                if (isset($am[1][1])) {
+                    $accountabilityAmount = (float) str_replace(',', '', $am[1][0]);
+                }
             }
 
             $officerMatches = [];
@@ -585,6 +633,7 @@ class FidelityBondService
             $officers[] = [
                 'risk_no' => $riskNo,
                 'approved_bond_amount' => $approvedAmount,
+                'approved_accountability_amount' => $accountabilityAmount,
                 'officer_name_guess' => $officerName,
                 'position_title_guess' => $positionTitle,
                 'officer_matches' => $officerMatches,
@@ -725,7 +774,7 @@ class FidelityBondService
             if ($conflict) {
                 return $this->fail($conflict);
             }
-            $clean[] = ['officer_id' => $officerId, 'old_listing_id' => (int) $listing['listing_id'], 'new_risk_no' => $riskNo, 'approved_bond_amount' => $amount];
+            $clean[] = ['officer_id' => $officerId, 'old_listing_id' => (int) $listing['listing_id'], 'new_risk_no' => $riskNo, 'approved_bond_amount' => $amount, 'approved_accountability_amount' => $this->amountOrNull($o['approved_accountability_amount'] ?? null)];
         }
 
         $userId = (int) App\CurrentUserID();
@@ -744,8 +793,8 @@ class FidelityBondService
 
             foreach ($clean as $o) {
                 $clOfficerRow = App\ExecuteRow(
-                    "INSERT INTO {$this->tableClOfficers} (cl_id, officer_id, old_listing_id, new_risk_no, approved_bond_amount)
-                     VALUES ({$clId}, {$o['officer_id']}, {$o['old_listing_id']}, " . $this->str($o['new_risk_no']) . ", {$o['approved_bond_amount']})
+                    "INSERT INTO {$this->tableClOfficers} (cl_id, officer_id, old_listing_id, new_risk_no, approved_bond_amount, approved_accountability_amount)
+                     VALUES ({$clId}, {$o['officer_id']}, {$o['old_listing_id']}, " . $this->str($o['new_risk_no']) . ", {$o['approved_bond_amount']}, {$o['approved_accountability_amount']})
                      RETURNING cl_officer_id",
                     'DB'
                 );
@@ -755,10 +804,10 @@ class FidelityBondService
                 );
                 $newListing = App\ExecuteRow(
                     "INSERT INTO {$this->tableListings}
-                        (officer_id, rc_id, status, risk_no, approved_bond_amount, effectivity_date, expiration_date,
+                        (officer_id, rc_id, status, risk_no, approved_bond_amount, approved_accountability_amount, effectivity_date, expiration_date,
                          last_cl_id, replaces_listing_id, created_by)
                      VALUES ({$o['officer_id']}, " . $this->str($rcId) . ", 'ACTIVE', "
-                        . $this->str($o['new_risk_no']) . ", {$o['approved_bond_amount']}, "
+                        . $this->str($o['new_risk_no']) . ", {$o['approved_bond_amount']}, {$o['approved_accountability_amount']}, "
                         . $this->str($effectivity) . ', ' . $this->str($newExpiration) . ", "
                         . "{$clId}, {$o['old_listing_id']}, {$userId})
                      RETURNING listing_id",
@@ -843,7 +892,7 @@ class FidelityBondService
             if (!App\ExecuteRow("SELECT accountable_officer_id FROM {$this->tableOfficers} WHERE accountable_officer_id = {$officerId}", 'DB')) {
                 return $this->fail('One of the named officers no longer exists.');
             }
-            $clean[] = ['officer_id' => $officerId, 'new_risk_no' => $riskNo, 'approved_bond_amount' => $amount];
+            $clean[] = ['officer_id' => $officerId, 'new_risk_no' => $riskNo, 'approved_bond_amount' => $amount, 'approved_accountability_amount' => $this->amountOrNull($o['approved_accountability_amount'] ?? null)];
         }
         $userId = (int) App\CurrentUserID();
 
@@ -860,8 +909,8 @@ class FidelityBondService
             $clId = (int) $clRow['cl_id'];
             foreach ($clean as $o) {
                 App\Execute(
-                    "INSERT INTO {$this->tableClOfficers} (cl_id, officer_id, new_risk_no, approved_bond_amount)
-                     VALUES ({$clId}, {$o['officer_id']}, " . $this->str($o['new_risk_no']) . ", {$o['approved_bond_amount']})",
+                    "INSERT INTO {$this->tableClOfficers} (cl_id, officer_id, new_risk_no, approved_bond_amount, approved_accountability_amount)
+                     VALUES ({$clId}, {$o['officer_id']}, " . $this->str($o['new_risk_no']) . ", {$o['approved_bond_amount']}, {$o['approved_accountability_amount']})",
                     'DB'
                 );
             }
@@ -948,6 +997,7 @@ class FidelityBondService
         $officerId = (int) ($data['officer_id'] ?? 0);
         $newRiskNo = trim((string) ($data['new_risk_no'] ?? ''));
         $approvedAmount = (float) ($data['approved_bond_amount'] ?? 0);
+        $accountabilityAmount = $this->amountOrNull($data['approved_accountability_amount'] ?? null);
         if (!$officerId) {
             return $this->fail('Select an officer.');
         }
@@ -982,9 +1032,9 @@ class FidelityBondService
         }
 
         $row = App\ExecuteRow(
-            "INSERT INTO {$this->tableClOfficers} (cl_id, officer_id, old_listing_id, new_risk_no, approved_bond_amount)
+            "INSERT INTO {$this->tableClOfficers} (cl_id, officer_id, old_listing_id, new_risk_no, approved_bond_amount, approved_accountability_amount)
              VALUES ({$clId}, {$officerId}, {$listing['listing_id']}, " . $this->strOrNull($newRiskNo) . ', '
-                . ($approvedAmount ?: 'NULL') . ")
+                . ($approvedAmount ?: 'NULL') . ', ' . $accountabilityAmount . ")
              RETURNING cl_officer_id",
             'DB'
         );
@@ -1049,10 +1099,10 @@ class FidelityBondService
                 }
                 $newListing = App\ExecuteRow(
                     "INSERT INTO {$this->tableListings}
-                        (officer_id, rc_id, status, risk_no, approved_bond_amount, effectivity_date, expiration_date,
+                        (officer_id, rc_id, status, risk_no, approved_bond_amount, approved_accountability_amount, effectivity_date, expiration_date,
                          last_cl_id, replaces_listing_id, created_by)
                      VALUES ({$row['officer_id']}, " . $this->str($cl['rc_id']) . ", 'ACTIVE', "
-                        . $this->str($row['new_risk_no']) . ", {$row['approved_bond_amount']}, "
+                        . $this->str($row['new_risk_no']) . ", {$row['approved_bond_amount']}, " . $this->amountOrNull($row['approved_accountability_amount'] ?? null) . ", "
                         . $this->str($cl['new_effectivity_date']) . ', ' . $this->str($cl['new_expiration_date']) . ", "
                         . "{$clId}, " . ($row['old_listing_id'] ?: 'NULL') . ", {$userId})
                      RETURNING listing_id",
@@ -1110,7 +1160,7 @@ class FidelityBondService
             "SELECT cl.cl_id, cl.cl_number, cl.cl_date, cl.rc_id, rc.rc_name, cl.new_effectivity_date,
                     cl.new_expiration_date, cl.posted_at,
                     clo.cl_officer_id, {$this->fullNameSql()} AS employee_name, ao.position_title,
-                    clo.new_risk_no, clo.approved_bond_amount
+                    clo.new_risk_no, clo.approved_bond_amount, clo.approved_accountability_amount
              FROM {$this->tableCl} cl
              LEFT JOIN {$this->tableRc} rc ON rc.rc_id = cl.rc_id
              JOIN {$this->tableClOfficers} clo ON clo.cl_id = cl.cl_id
@@ -1211,7 +1261,7 @@ class FidelityBondService
         $whereSql = implode(' AND ', $where);
         $rows = App\ExecuteRowsAssociative(
             "SELECT bl.listing_id, {$this->fullNameSql()} AS employee_name, ao.position_title, bl.rc_id, rc.rc_name,
-                    bl.bond_no, bl.risk_no, bl.approved_bond_amount, bl.effectivity_date, bl.expiration_date,
+                    bl.bond_no, bl.risk_no, bl.approved_bond_amount, bl.approved_accountability_amount, bl.effectivity_date, bl.expiration_date,
                     bl.closed_by_cl_id, cl.cl_number AS closed_by_cl_number
              FROM {$this->tableListings} bl
              JOIN {$this->tableOfficers} ao ON ao.accountable_officer_id = bl.officer_id

@@ -219,6 +219,7 @@ return [
     "statement_of_changes_print_history_page" => \DI\create(StatementOfChangesPrintHistoryPage::class),
     "cash_flow_print_history_page" => \DI\create(CashFlowPrintHistoryPage::class),
     "ca_page" => \DI\create(CaPage::class),
+    "investmentmgmt_page" => \DI\create(InvestmentmgmtPage::class),
 
     // User table
     "usertable" => \DI\get("users"),

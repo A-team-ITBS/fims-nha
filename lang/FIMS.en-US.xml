@@ -143,6 +143,9 @@
     <menu id="1141">
       <phrase id="menutext" value="Income / Expense Monitoring" />
     </menu>
+    <menu id="1149">
+      <phrase id="menutext" value="Investment Management" />
+    </menu>
     <menu id="971">
       <phrase id="menutext" value="Transactions" />
     </menu>
@@ -2134,6 +2137,9 @@
     </table>
     <table id="ca_page">
       <phrase id="tblcaption" value="Cash Advance" />
+    </table>
+    <table id="investmentmgmt_page">
+      <phrase id="tblcaption" value="Investment Management" />
     </table>
   </project>
 </ew-language>
