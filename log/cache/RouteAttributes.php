@@ -172,6 +172,7 @@
         clone $p['PHPMaker2024\\FIMS\\Attributes\\Map'],
         clone $p['PHPMaker2024\\FIMS\\Attributes\\Map'],
         clone $p['PHPMaker2024\\FIMS\\Attributes\\Map'],
+        clone $p['PHPMaker2024\\FIMS\\Attributes\\Map'],
         clone ($p['PHPMaker2024\\FIMS\\Attributes\\Get'] ?? \Symfony\Component\VarExporter\Internal\Registry::p('PHPMaker2024\\FIMS\\Attributes\\Get')),
         clone $p['PHPMaker2024\\FIMS\\Attributes\\Get'],
         clone $p['PHPMaker2024\\FIMS\\Attributes\\Map'],
@@ -282,6 +283,11 @@
     [
         'PHPMaker2024\\FIMS\\Attributes\\Map' => [
             'methods' => [
+                [
+                    'GET',
+                    'POST',
+                    'OPTIONS',
+                ],
                 [
                     'GET',
                     'POST',
@@ -1796,6 +1802,7 @@
                 '/IncomeStatementPage[/{params:.*}]',
                 '/IncomeStatementPrintHistoryPage[/{params:.*}]',
                 '/InventoryManagementPage[/{params:.*}]',
+                '/InvestmentmgmtPage[/{params:.*}]',
                 '/InvestmentPropertyPage[/{params:.*}]',
                 '/JournalEntryVoucher[/{params:.*}]',
                 '/JournalsPage[/{params:.*}]',
@@ -2075,6 +2082,7 @@
                 'PHPMaker2024\\FIMS\\IncomeStatementPageController:custom',
                 'PHPMaker2024\\FIMS\\IncomeStatementPrintHistoryPageController:custom',
                 'PHPMaker2024\\FIMS\\InventoryManagementPageController:custom',
+                'PHPMaker2024\\FIMS\\InvestmentmgmtPageController:custom',
                 'PHPMaker2024\\FIMS\\InvestmentPropertyPageController:custom',
                 'PHPMaker2024\\FIMS\\JournalEntryVoucherController:custom',
                 'PHPMaker2024\\FIMS\\JournalsPageController:custom',
@@ -2223,6 +2231,9 @@
                 'PHPMaker2024\\FIMS\\WorkInProcessPageController:custom',
             ],
             'middleware' => [
+                [
+                    'PHPMaker2024\\FIMS\\PermissionMiddleware',
+                ],
                 [
                     'PHPMaker2024\\FIMS\\PermissionMiddleware',
                 ],
@@ -3185,6 +3196,7 @@
                 'custom.income_statement_page',
                 'custom.income_statement_print_history_page',
                 'custom.inventory_management_page',
+                'custom.investmentmgmt_page',
                 'custom.investment_property_page',
                 'custom.JournalEntryVoucher',
                 'custom.journals_page',
@@ -3333,6 +3345,7 @@
                 'custom.work_in_process_page',
             ],
             'options' => [
+                [],
                 [],
                 [],
                 [],
@@ -3891,6 +3904,7 @@
         $o[274],
         $o[275],
         $o[276],
+        $o[277],
     ],
     []
 );
