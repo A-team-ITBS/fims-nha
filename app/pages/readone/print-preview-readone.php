@@ -326,7 +326,12 @@ function prp_headers(json) {
 
 async function prp_fetchJson(url, opts = {}) {
     const res = await fetch(url, Object.assign({ credentials: 'same-origin' }, opts));
-    const json = await res.json().catch(() => ({}));
+    const raw = await res.text();
+    let json;
+    try { json = JSON.parse(raw); } catch (_) {
+        // not JSON — usually a PHP warning/fatal printed into the response; show its start so it can be diagnosed
+        throw new Error(`Server returned a non-JSON response (${res.status}): ` + raw.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 200));
+    }
     if (!res.ok || !json.success) throw new Error(json.message || `Request failed (${res.status}).`);
     return json;
 }

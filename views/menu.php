@@ -82,6 +82,8 @@ $sideMenu->addMenuItem(1137, "mi_scbaa_page", $Language->menuPhrase("1137", "Men
 $sideMenu->addMenuItem(1138, "mi_dof_cash_flow_page", $Language->menuPhrase("1138", "MenuText"), "DofCashFlowPage", 552, "", AllowListMenu('{FIMS}dof-cash-flow-page.php'), false, false, "", "", false, true);
 $sideMenu->addMenuItem(1139, "mi_dof_financing_page", $Language->menuPhrase("1139", "MenuText"), "DofFinancingPage", 552, "", AllowListMenu('{FIMS}dof-financing-page.php'), false, false, "", "", false, true);
 $sideMenu->addMenuItem(1140, "mi_dof_operations_page", $Language->menuPhrase("1140", "MenuText"), "DofOperationsPage", 552, "", AllowListMenu('{FIMS}dof-operations-page.php'), false, false, "", "", false, true);
+$sideMenu->addMenuItem(1150, "mi_index_of_payment_page", $Language->menuPhrase("1150", "MenuText"), "IndexOfPaymentPage", 552, "", AllowListMenu('{FIMS}index-of-payment-page.php'), false, false, "", "", false, true);
+$sideMenu->addMenuItem(1151, "mi_status_of_payment_page", $Language->menuPhrase("1151", "MenuText"), "StatusOfPaymentPage", 552, "", AllowListMenu('{FIMS}status-of-payment-page.php'), false, false, "", "", false, true);
 $sideMenu->addMenuItem(394, "mci_Ledgers", $Language->menuPhrase("394", "MenuText"), "", -1, "", true, false, true, "fas fa-scale-balanced", "", false, true);
 $sideMenu->addMenuItem(393, "mi_general_ledger_page", $Language->menuPhrase("393", "MenuText"), "GeneralLedgerPage", 394, "", AllowListMenu('{FIMS}general-ledger-page.php'), false, false, "", "", false, true);
 $sideMenu->addMenuItem(396, "mi_journals_page", $Language->menuPhrase("396", "MenuText"), "JournalsPage", 394, "", AllowListMenu('{FIMS}journals-page.php'), false, false, "", "", false, true);

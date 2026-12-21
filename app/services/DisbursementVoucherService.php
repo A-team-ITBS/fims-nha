@@ -3054,7 +3054,7 @@ class DisbursementVoucherService
             }
             $new = strtoupper(trim($newStatus));
             $jev = App\ExecuteRow(
-                "SELECT jev.jev_id, jev.jev_type, jev.dv_id, jev.jev_classification, st.name AS status
+                "SELECT jev.jev_id, jev.jev_no, jev.jev_type, jev.dv_id, jev.jev_classification, jev.created_by, st.name AS status
                  FROM {$this->tableJev} jev LEFT JOIN {$this->tableSettingsStatus} st ON st.id = jev.status_id
                  WHERE jev.jev_id = {$jevId}",
                 'DB'
@@ -3099,6 +3099,8 @@ class DisbursementVoucherService
                     (new ClosingBalanceService())->finalizeClosingJev($jevId, $userId);
                 }
 
+                $this->notifyJevNextActor($jevId, (string) $jev['jev_no'], 'POSTED', $userId, (int) ($jev['created_by'] ?? 0));
+
                 return ['success' => true, 'message' => 'Journal Entry approved and posted to the General Ledger.', 'data' => ['jev_id' => $jevId, 'status' => 'POSTED']];
             }
 
@@ -3108,12 +3110,50 @@ class DisbursementVoucherService
             }
             App\Execute("UPDATE {$this->tableJev} SET status_id = {$newId} WHERE jev_id = {$jevId}", 'DB');
             GlobalService::logStatusChange('journal_entry_voucher', $jevId, $new, $userId, $remarks);
+            $this->notifyJevNextActor($jevId, (string) $jev['jev_no'], $new, $userId, (int) ($jev['created_by'] ?? 0));
 
             return ['success' => true, 'message' => "Journal Entry is now {$new}.", 'data' => ['jev_id' => $jevId, 'status' => $new]];
         } catch (\Exception $e) {
             App\LogError('DisbursementVoucherService::changeJevStatus ' . $e->getMessage());
 
             return ['success' => false, 'message' => 'Failed to update the Journal Entry status.'];
+        }
+    }
+
+    /**
+     * Tells whoever needs to act next on a JEV's review chain, via NotificationService. The three review
+     * steps (FOR_SECTION_CHIEF/FOR_DIVISION_MANAGER/FOR_DEPARTMENT_MANAGER) are all held by the Accounting
+     * Department as a whole (STAGE_HOLDER_RC['FOR_ACCOUNTING'] = RC '012') — Section Chief/Division Manager/
+     * Department Manager are positions within that one office, not distinct roles this project models (see
+     * STAGE_HOLDER_RC's own doc comment) — so every active Accounting-Department user is notified via
+     * NotificationService::toRc(), same fan-out BudgetReqService::notifyNextActors() uses for its own chain.
+     * POSTED is terminal (no next holder), so it notifies the preparer (created_by) that their entry was
+     * approved & posted instead. Best-effort: never throws, failures are logged only.
+     */
+    private function notifyJevNextActor(int $jevId, string $jevNo, string $newStatus, int $userId, int $createdBy): void
+    {
+        try {
+            $link = '/JournalEntryVoucher?view_jev=' . $jevId . '&status=' . $newStatus;
+
+            if ($newStatus === 'POSTED') {
+                NotificationService::toUser($createdBy, 'Journal Entry posted',
+                    "Journal Entry {$jevNo} was approved and posted to the General Ledger.", $link, ['sender_id' => $userId]);
+
+                return;
+            }
+
+            $stepLabel = [
+                'FOR_SECTION_CHIEF'      => 'Section Chief review',
+                'FOR_DIVISION_MANAGER'   => 'Division Manager review',
+                'FOR_DEPARTMENT_MANAGER' => 'Department Manager approval',
+            ][$newStatus] ?? null;
+            if ($stepLabel === null) {
+                return;
+            }
+            NotificationService::toRc(self::STAGE_HOLDER_RC['FOR_ACCOUNTING'], 'Journal Entry needs your review',
+                "Journal Entry {$jevNo} is now awaiting {$stepLabel}.", $link, ['sender_id' => $userId]);
+        } catch (\Throwable $e) {
+            App\LogError("DisbursementVoucherService: could not notify next actor for JEV {$jevId} -> {$newStatus} - " . $e->getMessage());
         }
     }
 

@@ -2,12 +2,6 @@
   <project>
     <phrase id="bodytitle" value="NHA - FIMS" />
     <phrase id="footertext" value="&amp;copy;2026 ITBS Corporation. All rights reserved." />
-    <menu id="1150">
-      <phrase id="menutext" value="Index of Payment" />
-    </menu>
-    <menu id="1151">
-      <phrase id="menutext" value="Status of Payment" />
-    </menu>
     <menu id="1143">
       <phrase id="menutext" value="Trial Balance Print History" />
     </menu>
@@ -286,6 +280,12 @@
     </menu>
     <menu id="1140">
       <phrase id="menutext" value="Financial Operations (Table 31)" />
+    </menu>
+    <menu id="1150">
+      <phrase id="menutext" value="Index of Payment" />
+    </menu>
+    <menu id="1151">
+      <phrase id="menutext" value="Status of Payment" />
     </menu>
     <menu id="394">
       <phrase id="menutext" value="Ledgers" />
