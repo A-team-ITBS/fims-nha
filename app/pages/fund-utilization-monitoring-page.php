@@ -348,8 +348,8 @@ function fu_renderCards() {
     if (k.obligations) {
         html += fu_card('nha-sc-green', k.released, fu_pesoCard(t.released), t.authority > 0 ? `<strong>${fu_esc(fu_pct(t.released / t.authority * 100))}</strong> of the authority` : '&nbsp;', fu_pesoExact(t.released)) +
                 fu_card('nha-sc-amber', 'Obligated', fu_pesoCard(t.obligated), t.utilization === null ? 'Nothing to measure against yet' : `<strong>${fu_esc(fu_pct(t.utilization))}</strong> utilized`, fu_pesoExact(t.obligated)) +
-                fu_card('nha-sc-purple', 'Disbursed', fu_pesoCard(t.disbursed), 'Released vouchers', fu_pesoExact(t.disbursed)) +
-                fu_card('nha-sc-navy', 'Balance', fu_pesoCard(t.balance), 'Authority less obligated', fu_pesoExact(t.balance));
+                fu_card('nha-sc-purple', 'Disbursement', fu_pesoCard(t.disbursed), 'Released vouchers', fu_pesoExact(t.disbursed)) +
+                fu_card('nha-sc-navy', 'Fund Balance', fu_pesoCard(t.balance), 'Authority less obligated', fu_pesoExact(t.balance));
     }
     $fu('fu-cards').innerHTML = html;
 }

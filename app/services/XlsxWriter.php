@@ -85,6 +85,13 @@ class XlsxWriter
     private int $freezeRow = 0;
     private string $autoFilter = '';
     private bool $gridLines = false;
+    private string $orientation = 'landscape';
+
+    /** The printed page: 'portrait', or 'landscape' (the default). */
+    public function orientation(string $orientation): void
+    {
+        $this->orientation = $orientation === 'portrait' ? 'portrait' : 'landscape';
+    }
 
     /** Freeze the rows above $row (0-based) — e.g. freeze(4) keeps rows 1–4 in view (Excel's "freeze at A5"). */
     public function freeze(int $row): void
@@ -304,7 +311,7 @@ class XlsxWriter
             .($this->autoFilter ? '<autoFilter ref="'.$this->autoFilter.'"/>' : '')
             .($merge !== '' ? '<mergeCells count="'.count($this->merges).'">'.$merge.'</mergeCells>' : '')
             .'<pageMargins left="0.4" right="0.4" top="0.5" bottom="0.5" header="0.3" footer="0.3"/>'
-            .'<pageSetup paperSize="9" orientation="landscape" fitToWidth="1" fitToHeight="0"/>'
+            .'<pageSetup paperSize="9" orientation="'.$this->orientation.'" fitToWidth="1" fitToHeight="0"/>'
             .'</worksheet>';
     }
 }
