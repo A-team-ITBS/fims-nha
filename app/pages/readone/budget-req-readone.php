@@ -403,8 +403,8 @@
                  drill into a step 2 asking Project vs Program granularity first; that step (and "Project
                  Level", mode 'project', the older full Program -> Sub-Program -> Project tree) is hidden
                  for now per request, not removed — see the commented-out block below for an easy revert.
-                 "Per Region" prints the EXISTING 'region' mode (buildRegion() — one row per Regional
-                 office, every region rolled up side by side) straight away, no extra step. "Per Component"
+                 "Per Region" prints mode 'region' (buildRegion() — the DBM shape, "Project Development"
+                 broken down one row per Regional office) straight away, no extra step. "Per Component"
                  breaks CO lines down by their own stored Component/Sub-Component instead
                  (BudgetReqCobReportService::buildComponent()) — a different shape from "Per Region"/
                  "Program". "Detailed" (mode 'detailed', buildDetailed()) goes one level deeper than
@@ -614,7 +614,7 @@ async function bgrv_showPrintStepRegion() {
         if (!json.success) throw new Error(json.message || 'Failed to load regions.');
         bgrv_printRegions = json.data ?? [];
         // "All Regions" (sentinel value, not a real rc_id) — bgrv_printRegionGo() below runs the existing
-        // Consolidated mode ('region') for it instead of 'detailed': the full itemized Detailed report
+        // Consolidated mode ('consolidated') for it instead of 'detailed': the full itemized Detailed report
         // across every region at once would be unreadably long (same reason "Detailed" requires a region
         // pick in the first place — see the step-1 doc comment above), so picking "All Regions" here
         // deliberately falls back to the rolled-up Consolidated view rather than attempting that.
@@ -643,14 +643,14 @@ document.addEventListener('DOMContentLoaded', () => {
 // place (see the step-1 doc comment above). Label includes the region's own name so the resulting
 // filename/preview title reads as e.g. "Detailed — Region 3 Regional Office", not just "Detailed".
 // "All Regions" (value "__all__", see bgrv_showPrintStepRegion() above) is the one exception — it isn't
-// a real rc_id, so this falls back to the existing Consolidated mode ('region') instead, same report
-// "Per Region" on step 1 already produces.
+// a real rc_id, so this falls back to the Consolidated mode ('consolidated' — the Detailed report once per
+// Regional office) instead. That is NOT the same as "Per Region" on step 1 (mode 'region', the DBM shape).
 function bgrv_printRegionGo() {
     const sel = $bgrv('bgrv-print-region-select');
     const rcId = sel.value;
     if (!rcId) return;
     if (rcId === '__all__') {
-        bgrv_printCob('region');
+        bgrv_printCob('consolidated');
         return;
     }
     const region = (bgrv_printRegions || []).find(rc => String(rc.rc_id) === String(rcId));
@@ -658,14 +658,14 @@ function bgrv_printRegionGo() {
     bgrv_printCob('detailed', { rc_id: rcId }, label);
 }
 
-// mode: 'region', 'project', 'program', 'component', or 'detailed' — one of BudgetReqCobReportService::MODES
+// mode: 'region', 'consolidated', 'project', 'program', 'component', or 'detailed' — one of BudgetReqCobReportService::MODES
 // ('detailed' has no step1 card of its own anymore, but the mode/report itself is still there).
 // extra: optional query params layered on top of bgrv_cobExtraParams for just this one request — e.g.
 // bgrv_printRegionGo()'s rc_id, scoping mode 'project' down to a single chosen region. labelOverride:
 // optional — defaults to the mode's own fixed label (see `labels` below) when omitted.
 function bgrv_printCob(mode, extra = {}, labelOverride = '') {
     bgrv_closePrintModal();
-    const labels = { region: 'Per Region', project: 'Project', program: 'Program', component: 'Per Component', detailed: 'Detailed' };
+    const labels = { region: 'Per Region', consolidated: 'Consolidated', project: 'Project', program: 'Program', component: 'Per Component', detailed: 'Detailed' };
     const label = labelOverride || labels[mode];
     if (!label) {
         bgr_toast(`${bgrv_printFormat === 'pdf' ? 'Preview and Print' : 'Export to Excel'} (${mode}) is not yet implemented.`, 'info');

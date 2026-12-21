@@ -192,7 +192,7 @@ async function lvf_loadSources(preselect) {
     const sel = $lvf('lvf-source');
     sel.innerHTML = '<option value="">Loading…</option>';
     try {
-        lvf_sources = (await lv_api('/liquidation-vouchers/sources?type=' + encodeURIComponent($lvf('lvf-type').value))).data || [];
+        lvf_sources = (await lv_api('liquidation-vouchers/sources?type=' + encodeURIComponent($lvf('lvf-type').value))).data || [];
     } catch (e) { lvf_sources = []; lv_toast(e.message, 'error'); }
     sel.innerHTML = '<option value="">' + (lvf_sources.length ? 'Select…' : 'Nothing to liquidate') + '</option>'
         + lvf_sources.map(s => `<option value="${s.source_id}">${lv_esc(s.source_no)} — ${lv_esc(s.payee_name || '')} — ${lv_money(s.amount_granted)}</option>`).join('');
@@ -253,7 +253,7 @@ async function lvf_stageAttFiles(fileList) {
         const form = new FormData();
         form.append('file', file);
         try {
-            const json = await lv_api('/upload/file', { method: 'POST', body: form });
+            const json = await lv_api('upload/file', { method: 'POST', body: form });
             row.link = json.link;
             row.uploading = false;
         } catch (e) {
@@ -330,10 +330,10 @@ async function lvf_save(ev) {
         let nodeId = null;
         const fileData = lvf_attachments.filter(a => a.link).map(a => ({ document_name: a.document_name, link: a.link }));
         if (fileData.length) {
-            const up = await lv_api('/upload/multi-upload', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ file_data: fileData }) });
+            const up = await lv_api('upload/multi-upload', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ file_data: fileData }) });
             nodeId = up.multiple_node_id || null;
         }
-        const json = await lv_api('/liquidation-vouchers/add', {
+        const json = await lv_api('liquidation-vouchers/add', {
             method: 'POST', headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
                 source_type: $lvf('lvf-type').value, source_id: Number(sourceId), lines,

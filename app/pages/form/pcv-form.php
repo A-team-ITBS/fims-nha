@@ -461,8 +461,11 @@ function pcvf_closeModal(id) {
 }
 
 /* ── Fetch helper, same contract as pcf_api() in pcf-page.php ── */
+// `path` carries NO leading "/" (the "/" is joined here, outside any quoted literal): on a sub-folder deployment _shared/subfolder-prefix.php
+// prefixes every bare-quoted "/word" in the page's JS ("/chart_of_accounts/…" -> "/fims-nha/chart_of_accounts/…"), and PCVF_BASE already carries
+// that prefix — the result was https://host/fims-nha/api/fims-nha/chart_of_accounts/… (401 on every call). Same convention as print-preview-readone.php.
 async function pcvf_api(path, opts = {}) {
-    const res = await fetch(PCVF_BASE + path, { credentials: 'same-origin', ...opts });
+    const res = await fetch(PCVF_BASE + '/' + path, { credentials: 'same-origin', ...opts });
     let json = null;
     try { json = await res.json(); } catch (_) { /* empty or non-JSON body */ }
     if (!res.ok || !json?.success) {
@@ -549,7 +552,7 @@ function pcvf_lineAcctInput(inp, lineId) {
         const dd = inp.nextElementSibling;
         let items = [];
         if (term) {
-            try { items = (await pcvf_api('/accounting/coa/search?q=' + encodeURIComponent(term) + '&limit=20')).data ?? []; } catch (e) { /* none */ }
+            try { items = (await pcvf_api('accounting/coa/search?q=' + encodeURIComponent(term) + '&limit=20')).data ?? []; } catch (e) { /* none */ }
         }
         dd.innerHTML = !items.length ? '<div class="pcvf-ae-opt-empty">No matches found.</div>'
             : items.map(it => `<div class="pcvf-ae-opt" data-id="${it.account_id}" data-code="${it.account_code}" data-title="${(it.account_title || '').replace(/"/g, '&quot;')}"><strong>${it.account_code}</strong> — ${it.account_title || ''}</div>`).join('');
@@ -608,7 +611,7 @@ let pcvf_atcSeq = 0;
 async function pcvf_loadAtcCodes() {
     if (pcvf_atcCodes.length) return;
     try {
-        const json = await pcvf_api('/voucher/atc-codes');
+        const json = await pcvf_api('voucher/atc-codes');
         pcvf_atcCodes = json.data ?? [];
     } catch (e) {
         // Non-fatal — the ATC code box just won't offer suggestions.
@@ -728,7 +731,7 @@ let pcvf_dedTypesAll = [];    // every type — the VAT one supplies the account
 async function pcvf_loadDedTypes() {
     if (pcvf_dedTypesAll.length) return;
     try {
-        pcvf_dedTypesAll = (await pcvf_api('/voucher/deduction-types')).data ?? [];
+        pcvf_dedTypesAll = (await pcvf_api('voucher/deduction-types')).data ?? [];
         pcvf_dedTypes = pcvf_dedTypesAll.filter(t => String(t.code || '').toUpperCase() !== 'VAT');
     } catch (e) { /* the select just stays empty */ }
 }
@@ -892,15 +895,16 @@ async function pcvf_aeFetchCoa(inp, term) {
     const isDr = (inp.closest('tr')?.dataset.auto || '').startsWith('dr:');
     try {
         if (isDr) {
-            const json = await pcvf_api('/chart_of_accounts/all?postable_only=1&type=MOOE&search=' + encodeURIComponent(term || ''));
+            const json = await pcvf_api('chart_of_accounts/all?postable_only=1&type=MOOE&search=' + encodeURIComponent(term || ''));
             pcvf_aeRenderDrop(inp, (json.data ?? []).slice(0, 50), 'coa');
             return;
         }
         if (!term) { pcvf_aeRenderDrop(inp, [], 'coa', 'Type an account code or title to search (e.g. 5-02-03 or Supplies).'); return; }
-        const json = await pcvf_api('/accounting/coa/search?q=' + encodeURIComponent(term) + '&limit=20');
+        const json = await pcvf_api('accounting/coa/search?q=' + encodeURIComponent(term) + '&limit=20');
         pcvf_aeRenderDrop(inp, json.data ?? [], 'coa');
     } catch (e) {
-        pcvf_aeRenderDrop(inp, [], 'coa');
+        // Say what failed instead of a flat "No matches found." — that hid a failed request (auth, server error) as an empty chart of accounts.
+        pcvf_aeRenderDrop(inp, [], 'coa', 'Could not load the chart of accounts — ' + (e && e.message ? e.message : 'request failed') + '.');
     }
 }
 function pcvf_aeSlInput(inp) {
@@ -912,11 +916,11 @@ function pcvf_aeSlInput(inp) {
 }
 async function pcvf_aeFetchSl(inp, accountId, term) {
     try {
-        const json = await pcvf_api('/accounting/sl/search?account_id=' + encodeURIComponent(accountId)
+        const json = await pcvf_api('accounting/sl/search?account_id=' + encodeURIComponent(accountId)
             + '&q=' + encodeURIComponent(term || '') + '&limit=50');
         pcvf_aeRenderDrop(inp, json.data ?? [], 'sl');
     } catch (e) {
-        pcvf_aeRenderDrop(inp, [], 'sl');
+        pcvf_aeRenderDrop(inp, [], 'sl', 'Could not load the sub-ledgers — ' + (e && e.message ? e.message : 'request failed') + '.');
     }
 }
 // A sub-ledger's GL is its parent — the joined parent code when the API sent it, else the SL code minus its last segment.
@@ -1036,7 +1040,7 @@ function pcvf_acctByCode(code) {
     if (hit === 'pending' || hit === false) return null;
     if (hit) return hit;
     pcvf_acctCache[c] = 'pending';
-    pcvf_api('/accounting/coa/search?q=' + encodeURIComponent(c) + '&limit=10')
+    pcvf_api('accounting/coa/search?q=' + encodeURIComponent(c) + '&limit=10')
         .then(j => { pcvf_acctCache[c] = (j.data ?? []).find(a => String(a.account_code) === c) || false; })
         .catch(() => { pcvf_acctCache[c] = false; })
         .finally(() => { if (pcvf_acctCache[c]) pcvf_dedCalculate(); });
@@ -1275,7 +1279,7 @@ async function pcvf_saveAdd(ev) {
 
     pcvf_saving = true;
     try {
-        const json = await pcvf_api('/petty-cash-vouchers/add', {
+        const json = await pcvf_api('petty-cash-vouchers/add', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(payload),
