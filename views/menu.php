@@ -48,6 +48,7 @@ $sideMenu->addMenuItem(971, "mci_Transactions", $Language->menuPhrase("971", "Me
 $sideMenu->addMenuItem(866, "mi_fund_sweeping_page", $Language->menuPhrase("866", "MenuText"), "FundSweepingPage", 971, "", AllowListMenu('{FIMS}fund-sweeping-page.php'), false, false, "", "", false, true);
 $sideMenu->addMenuItem(757, "mi_collections_page", $Language->menuPhrase("757", "MenuText"), "CollectionsPage", 971, "", AllowListMenu('{FIMS}collections-page.php'), false, false, "", "", false, true);
 $sideMenu->addMenuItem(981, "mi_cross_access_and_reversion_page", $Language->menuPhrase("981", "MenuText"), "CrossAccessAndReversionPage", 971, "", AllowListMenu('{FIMS}cross-access-and-reversion-page.php'), false, false, "", "", false, true);
+$sideMenu->addMenuItem(1148, "mi_ca_page", $Language->menuPhrase("1148", "MenuText"), "CaPage", 971, "", AllowListMenu('{FIMS}ca-page.php'), false, false, "", "", false, true);
 $sideMenu->addMenuItem(551, "mci_Fund_Management", $Language->menuPhrase("551", "MenuText"), "", -1, "", true, false, true, "fas fa-book", "", false, true);
 $sideMenu->addMenuItem(560, "mi_check_registry_page", $Language->menuPhrase("560", "MenuText"), "CheckRegistryPage", 551, "", AllowListMenu('{FIMS}check-registry-page.php'), false, false, "", "", false, true);
 $sideMenu->addMenuItem(266, "mi_pricing_page", $Language->menuPhrase("266", "MenuText"), "PricingPage", 551, "", AllowListMenu('{FIMS}pricing-page.php'), false, false, "", "", false, true);
