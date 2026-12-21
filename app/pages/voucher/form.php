@@ -1793,6 +1793,15 @@ async function vf_onRfaSelectionChange() {
                 $vf('vf-vendor').value = withVendor.vendor_id;
                 vf_onVendorChange();
             }
+        } else if (!vf_adminFeeId && !vf_payrollPeriodId && !vf_remittanceId && !vf_dvRemit && !$vf('vf-vendor').value && !$vf('vf-claimant').value.trim()) {
+            // The RFA's Payee was typed rather than picked from the vendor list: it is saved as budget_allocation.payee_name
+            // with vendor_id NULL (BudgetAllocationService::normalize()), so there is no vendor to autofill from — carry the
+            // typed name over as the claimant instead. Never overwrites a Payee the preparer already typed.
+            const withPayee = details.find(r => r?.payee_name);
+            if (withPayee) {
+                $vf('vf-claimant').value = withPayee.payee_name;
+                vf_clearFieldError('claimant');
+            }
         }
     } catch (e) {
         vf_showErrors([vf_isSessionExpiredMessage(e.message) ? e.message : 'Could not load RFA details: ' + e.message]);
