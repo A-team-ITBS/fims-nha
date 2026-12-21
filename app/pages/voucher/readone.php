@@ -490,7 +490,12 @@ async function vr_loadPreview(dv) {
             method: 'POST', credentials: 'same-origin', headers,
             body: JSON.stringify(Object.assign({}, prp_dvPayload(dv), { format: 'pdf', part: vr_dvPart(), preview: true })),   // the viewer's own print
         });
-        const json = await res.json().catch(() => ({}));
+        const raw  = await res.text();
+        let json   = {};
+        try { json = JSON.parse(raw); } catch (_) {
+            // not JSON — usually a PHP warning/fatal printed into the response; show its start so it can be diagnosed
+            throw new Error(`Server returned a non-JSON response (${res.status}): ` + raw.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 200));
+        }
         if (!res.ok || !json.success || !(json.data || Array.isArray(json.pages))) throw new Error(json.message || `Request failed (${res.status}).`);
         if (seq !== vr_previewSeq) return;
         // page images (like the RFA preview — no PDF viewer controls, the zoom in the pane's header); else the PDF
@@ -696,10 +701,11 @@ function vr_render(dv) {
 
         <!-- ══ B. FUNDS CERTIFICATION — FMD's (and superadmin's) only (rc_code 35-074-0000000-032; no other unit sees the fund source): the fund source sits inside it — CO: the SARO and its
              bank; COE: the bank account FMD picks while the voucher is FOR_FMD_REVIEW. Other units still see it as "B. Fund Source".
-             Not on a monthly Remittance DV. ══ -->
-        ${dv.dv_remit || !VR_SHOW_BOX_B ? '' : vr_rcBoxBHtml(dv) + vr_rcObjCodeHtml(dv) + `<div class="vr-doc-section">
+             Not on a monthly Remittance DV; a payroll remittance DV (dv.remittance: GSIS / BIR / … of an imported payroll) keeps FMD's
+             certification but has no Obligation / Object Code / SARO to show — no RFA or COB line, its budget was the payroll's. ══ -->
+        ${dv.dv_remit || !VR_SHOW_BOX_B ? '' : (dv.remittance ? '' : vr_rcBoxBHtml(dv) + vr_rcObjCodeHtml(dv)) + `<div class="vr-doc-section">
             <p class="vr-doc-section-hdr">Funds Certification</p>
-            <div class="vr-card"><div class="vr-a-grid">${vr_fundSourceHtml(dv)}</div>${vr_rcFundsCertHtml(dv)}</div>
+            <div class="vr-card">${dv.remittance ? '' : `<div class="vr-a-grid">${vr_fundSourceHtml(dv)}</div>`}${vr_rcFundsCertHtml(dv)}</div>
         </div>`}
 
         <!-- ══ D. ACCOUNTING ENTRY (AUTO-GENERATED) — same read-only entry the entry form previews, rebuilt here from the saved DV. ══ -->
@@ -1111,7 +1117,7 @@ function vr_rcRefresh(preview = false) {
 /* After vr_render(): fetch the Obligation figures once per voucher (when FMD's cards show), then fill the boxes FMD has not typed in. */
 async function vr_rcInit(dv) {
     vr_rcRefresh();
-    if (!VR_SHOW_BOX_B || dv.dv_remit) return;
+    if (!VR_SHOW_BOX_B || dv.dv_remit || dv.remittance) return;
     const ids = vr_rcRfaIds(dv), key = vr_id + ':' + ids.join(',');
     const fill = () => {
         ['source', 'cob', 'obl', 'disb', 'fund'].forEach(k => { const el = document.querySelector(`#vr-rc-box-b [data-rc="bb_${k}"]`); if (el && vr_rcGet('bb_' + k) === undefined) el.value = vr_rcBbVal(k); });
@@ -1494,7 +1500,10 @@ async function vje_init(dv) {
     if (vjeBookSel) {
         vjeBookSel.innerHTML = '<option value="">Select a book…</option>' +
             VJE_BOOKS.map(b => `<option value="${b.book_id}">${vr_esc(b.name)}</option>`).join('');
-        vjeBookSel.value = dv.jev?.book_id || '';
+        // a payroll remittance DV (GSIS / BIR / … of an imported payroll) comes with its entry filled in: its Book defaults to the Main Office
+        // (the payroll's book) instead of blocking Accounting's forward with "Book is required" — still changeable
+        const vjeMain = dv.remittance ? VJE_BOOKS.find(b => /^main office$/i.test(String(b.name || '').trim())) : null;
+        vjeBookSel.value = dv.jev?.book_id || (vjeMain ? vjeMain.book_id : '');
     }
     vje_renderDedTypeButtons();
     vje_dedSeq = 0;

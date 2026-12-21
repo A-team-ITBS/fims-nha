@@ -99,7 +99,7 @@ dv_payment_line AS (
 ),
 -- ACTUAL (Payments): the CHECKS actually issued (fims.checks) — NOT the JEV/ledger — summed by the
 -- payment line of the voucher each check paid. Checks carry no book_id, so payments actual is
--- agency-wide (book_id NULL), the same grain as the budget. Cancelled/voided/spoiled checks are left out.
+-- agency-wide (book_id NULL), the same grain as the budget. Only checks already RELEASED (or later: ENCASHED/OUTSTANDING/STALE) count; PREPARED, CANCELLED and VOIDED are left out.
 -- Each issued check (not cancelled/voided/spoiled) is classified by its voucher's object of expenditure
 -- (dv_payment_line). The statement keeps the official 9-line format, so a check whose voucher carries no
 -- object (e.g. a payable-settlement DV coded only to Accounts Payable) cannot be placed on a line and is
@@ -113,7 +113,7 @@ actual_payments AS (
     JOIN fims.disbursement_vouchers dv ON dv.dv_id = ck.dv_id
     JOIN dv_payment_line dl ON dl.dv_id = dv.dv_id
     WHERE ck.entry_type = 'Issued'
-      AND ck.status NOT IN ('cancelled', 'voided', 'spoiled')
+      AND UPPER(ck.status) IN ('RELEASED', 'ENCASHED', 'OUTSTANDING', 'STALE')  -- released checks only (not PREPARED/CANCELLED/VOIDED)
       AND dl.line_key IS NOT NULL
     GROUP BY dl.line_key, COALESCE(EXTRACT(YEAR FROM ck.check_date)::int, dv.fiscal_yr)
 ),

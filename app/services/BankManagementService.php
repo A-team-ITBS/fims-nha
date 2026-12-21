@@ -79,6 +79,18 @@ class BankManagementService
     }
 
     private const ACCOUNT_TYPES = ['CURRENT', 'SAVINGS', 'NON_DRAWING_SAVINGS', 'TIME_DEPOSIT', 'TRUST'];
+
+    /** A listed type (upper-cased), or an Others / Custom one kept as typed (max 30 chars, the column's width); null when blank. */
+    private function normalizeAccountType($raw): ?string
+    {
+        $raw = trim(preg_replace('/\s+/', ' ', (string) $raw));
+        if ($raw === '') {
+            return null;
+        }
+        $upper = strtoupper($raw);
+
+        return in_array($upper, self::ACCOUNT_TYPES, true) ? $upper : mb_substr($raw, 0, 30);
+    }
     private const STATUSES = ['ACTIVE', 'DORMANT', 'CLOSED'];
 
     // ── Stats (KPI cards) ──
@@ -246,7 +258,7 @@ class BankManagementService
     }
 
     // ── Fund Sweeping ──
-    // Bulk-prepares DRAFT FTLAs (fims.fund_transfers, via FtlaService —
+    // Bulk-records APPROVED settlement FTLAs (fims.fund_transfers, via FtlaService —
     // same create() the manual FTLA form posts to) that move each of a
     // Region/Office's bank accounts' un-swept deposits into its
     // already-assigned main_depository_account_id (see migration
@@ -255,10 +267,9 @@ class BankManagementService
     // rows where is_swept = FALSE, NOT fims.bank_accounts.current_balance
     // — nothing in this app ever keeps current_balance in sync, whereas
     // Collection Reports' own Deposit section is the actual record of
-    // money going into these accounts. This does NOT move money itself —
-    // it only creates the paperwork; the normal FTLA approval workflow
-    // (DRAFT → … → COMPLETED) still has to run its course before anything
-    // is actually transferred. transfer_type = SETTLEMENT_TO_MAIN, the
+    // money going into these accounts. The FTLA here is a record only — created
+    // already APPROVED, no approval round; the settlement JEV it links to
+    // (a draft, reviewed and posted by Accounting) is what moves the books. transfer_type = SETTLEMENT_TO_MAIN, the
     // type FtlaService already defines for exactly this case.
     //
     // Accounts with no main_depository_account_id assigned, or no
@@ -435,7 +446,10 @@ class BankManagementService
                 'to_bank_account_id' => $toId,
                 'transfer_amount' => $amount,
                 'purpose' => 'Fund Sweep — ' . $row['account_name'] . ' to Main Depository (as of ' . $asOf . ')',
-                'status' => 'DRAFT',
+                // Recording only: a sweep needs no FTLA approval round — the FTLA is created already
+                // APPROVED and the settlement JEV (reviewed and posted by Accounting) carries the books.
+                'status' => 'APPROVED',
+                'record_only' => true,
             ], $userId);
             if ($result['success'] ?? false) {
                 $fundTransferId = (int) ($result['data']['fund_transfer_id'] ?? 0);
@@ -575,10 +589,7 @@ class BankManagementService
             return json_encode(["success" => false, "message" => "Select a valid Main Depository account."]);
         }
 
-        $accountType = strtoupper(trim((string) ($data['account_type'] ?? '')));
-        if (!in_array($accountType, self::ACCOUNT_TYPES, true)) {
-            $accountType = null;
-        }
+        $accountType = $this->normalizeAccountType($data['account_type'] ?? '');
         $userId = (int) App\CurrentUserID();
 
         $isMainDepository = filter_var($data['is_main_depository'] ?? false, FILTER_VALIDATE_BOOLEAN);
@@ -661,10 +672,7 @@ class BankManagementService
             return json_encode(["success" => false, "message" => "Select a valid Main Depository account."]);
         }
 
-        $accountType = strtoupper(trim((string) ($data['account_type'] ?? '')));
-        if (!in_array($accountType, self::ACCOUNT_TYPES, true)) {
-            $accountType = null;
-        }
+        $accountType = $this->normalizeAccountType($data['account_type'] ?? '');
         $userId = (int) App\CurrentUserID();
         $isMainDepository = filter_var($data['is_main_depository'] ?? false, FILTER_VALIDATE_BOOLEAN);
 

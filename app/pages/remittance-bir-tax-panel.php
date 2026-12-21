@@ -163,7 +163,8 @@ function bt_fillYears(years, keep) {
     $bt('bt-f-year').value = keep && years.map(String).includes(String(keep)) ? keep : '';
 }
 
-/* A month's returns: each opens in the shared print preview (the month's figures come from the Remittance List). */
+/* A month's returns: each opens in the shared print preview, preview only — Treasury looks at the return and downloads it; the Edit Form tab is Accounting's
+   (Remittance List). The month's figures come from the Remittance List. */
 function bt_formBtn(f, r) {
     const type = BT_FORM_PRINT[f.form];
     const ready = type && typeof prp_open === 'function' && typeof PRP_TYPES !== 'undefined' && PRP_TYPES[type];
@@ -288,11 +289,11 @@ function bt_boot() {
     // BIR 1604-E of the chosen year (the latest year with a remittance when "All Years")
     $bt('bt-1604e').addEventListener('click', () => {
         const y = Number($bt('bt-f-year').value) || Number((bt_years || [])[0]) || new Date().getFullYear();
-        if (typeof prp_open === 'function') prp_open({ fiscal_yr: y }, { type: 'BIR1604E' });
+        if (typeof prp_open === 'function') prp_open({ fiscal_yr: y }, { type: 'BIR1604E', previewOnly: true });
     });
     $bt('bt-tbody').addEventListener('click', e => {
         const form = e.target.closest('.bt-form-btn');
-        if (form && typeof prp_open === 'function') { prp_open({ fiscal_yr: Number(form.dataset.y), month: Number(form.dataset.m) }, { type: form.dataset.type }); return; }
+        if (form && typeof prp_open === 'function') { prp_open({ fiscal_yr: Number(form.dataset.y), month: Number(form.dataset.m) }, { type: form.dataset.type, previewOnly: true }); return; }
         const b = e.target.closest('[data-act]');
         if (b) bt_openStep(b.dataset.act, Number(b.dataset.i));
     });

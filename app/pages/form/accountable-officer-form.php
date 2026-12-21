@@ -99,12 +99,12 @@
         background-color:var(--afims-surface-subtle, #22294A) !important;color:var(--afims-text-muted, #AAAFBE) !important; }
     html.afims-dark[data-bs-theme="dark"] #ao-card .ao-hint { color:#9AA3B5; }
     /* GL / Sub-Ledger search lists and the "Selected" boxes have their colours inline (style="…" and set from JS). */
-    html.afims-dark[data-bs-theme="dark"] :is(#ao-coa-dropdown, #ao-coa-sl-dropdown) {
+    html.afims-dark[data-bs-theme="dark"] :is(#ao-coa-dropdown, #ao-coa-sl-dropdown, #ao-region-dropdown) {
         background:#1A1F38 !important;border-color:#4A5270 !important;box-shadow:0 8px 20px rgba(0,0,0,.45) !important; }
-    html.afims-dark[data-bs-theme="dark"] :is(#ao-coa-dropdown, #ao-coa-sl-dropdown) > div {
+    html.afims-dark[data-bs-theme="dark"] :is(#ao-coa-dropdown, #ao-coa-sl-dropdown, #ao-region-dropdown) > div {
         color:#E4ECF2;border-bottom-color:#2E3656 !important;background:transparent !important; }
-    html.afims-dark[data-bs-theme="dark"] :is(#ao-coa-dropdown, #ao-coa-sl-dropdown) > div:hover { background:#22294A !important; }
-    html.afims-dark[data-bs-theme="dark"] :is(#ao-coa-dropdown, #ao-coa-sl-dropdown) > div div { color:#9AA3B5 !important; }
+    html.afims-dark[data-bs-theme="dark"] :is(#ao-coa-dropdown, #ao-coa-sl-dropdown, #ao-region-dropdown) > div:hover { background:#22294A !important; }
+    html.afims-dark[data-bs-theme="dark"] :is(#ao-coa-dropdown, #ao-coa-sl-dropdown, #ao-region-dropdown) > div div { color:#9AA3B5 !important; }
     html.afims-dark[data-bs-theme="dark"] :is(#ao-coa-selected, #ao-coa-sl-selected-item) {
         background:#0F2456 !important;color:#E4ECF2;border:1px solid #2E3656; }
     html.afims-dark[data-bs-theme="dark"] #ao-footer .ao-btn-ghost { color:#E4ECF2;background:var(--afims-surface, #1A1F38);
@@ -174,11 +174,14 @@
                             <option value="INACTIVE">Inactive</option>
                         </select>
                     </div>
-                    <div class="ao-group">
+                    <div class="ao-group" style="position:relative;">
                         <label class="ao-label">Region</label>
-                        <select class="ao-input" id="ao-region">
-                            <option value="">— Select region —</option>
-                        </select>
+                        <!-- #ao-region stays the value holder (hidden select); the visible box searches it -->
+                        <select id="ao-region" style="display:none;"><option value="">— Select region —</option></select>
+                        <div style="position:relative;">
+                        <input type="text" class="ao-input" id="ao-region-search" autocomplete="off" placeholder="Search or select region…">
+                        <div id="ao-region-dropdown" style="display:none;position:absolute;top:calc(100% + 2px);left:0;background:#fff;border:1px solid #E4ECF2;border-radius:8px;max-height:220px;overflow-y:auto;width:100%;z-index:1000;box-shadow:0 4px 12px rgba(0,0,0,.1);"></div>
+                        </div>
                     </div>
                 </div>
 

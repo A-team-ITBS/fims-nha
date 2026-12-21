@@ -32,6 +32,17 @@ $app->get("/bank-reconciliation/ledger", function ($request, $response) {
     );
 });
 
+$app->post("/bank-reconciliation/{id}/manual-line", function ($request, $response, $args) {
+    $data = $request->getParsedBody();
+    $service = new Service\BankReconciliationService();
+    return $response->withHeader('Content-Type', 'application/json')->write($service->addManualLine($args['id'], $data));
+});
+
+$app->delete("/bank-reconciliation/manual-line/{manual_line_id}", function ($request, $response, $args) {
+    $service = new Service\BankReconciliationService();
+    return $response->withHeader('Content-Type', 'application/json')->write($service->deleteManualLine($args['manual_line_id']));
+});
+
 $app->post("/bank-reconciliation/clear-item", function ($request, $response) {
     $data = $request->getParsedBody();
     $service = new Service\BankReconciliationService();
@@ -57,12 +68,18 @@ $app->get("/bank-reconciliation/{id}/jev-preview", function ($request, $response
     return $response->withHeader('Content-Type', 'application/json')->write($service->getJevPreview($args['id']));
 });
 
-$app->post("/bank-reconciliation/{id}/post-jev", function ($request, $response, $args) {
+// Prefill for the standard Journal Entry Voucher "Add" form — see
+// app/pages/journal-entry-voucher.php::jaf_openAddFromBankReconciliation().
+$app->get("/bank-reconciliation/{id}/jev-prefill", function ($request, $response, $args) {
+    $service = new Service\BankReconciliationService();
+    return $response->withHeader('Content-Type', 'application/json')->write($service->jevPrefill($args['id']));
+});
+
+// Links a JEV just created via that Add form back onto this reconciliation — see jaf_save()'s post-save callback.
+$app->post("/bank-reconciliation/{id}/link-jev", function ($request, $response, $args) {
     $data = $request->getParsedBody();
     $service = new Service\BankReconciliationService();
-    return $response->withHeader('Content-Type', 'application/json')->write(
-        $service->postAdjustingJev($args['id'], (int) ($data['book_id'] ?? 0), is_array($data['contra_accounts'] ?? null) ? $data['contra_accounts'] : [], (int) CurrentUserID())
-    );
+    return $response->withHeader('Content-Type', 'application/json')->write($service->linkJev($args['id'], $data['jev_id'] ?? 0));
 });
 
 // Review chain for the adjusting JEV, driven from the reconciliation listing (one step per call).

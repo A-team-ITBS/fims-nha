@@ -327,7 +327,11 @@ $USER_LEVEL_PRIVS = [["{FIMS}audit_logs","-2","0"],
     ["{FIMS}ca-page.php","-2","0"],
     ["{FIMS}ca-page.php","0","0"],
     ["{FIMS}investmentmgmt-page.php","-2","0"],
-    ["{FIMS}investmentmgmt-page.php","0","0"]];
+    ["{FIMS}investmentmgmt-page.php","0","0"],
+    ["{FIMS}index-of-payment-page.php","-2","0"],
+    ["{FIMS}index-of-payment-page.php","0","0"],
+    ["{FIMS}status-of-payment-page.php","-2","0"],
+    ["{FIMS}status-of-payment-page.php","0","0"]];
 
 /**
  * Tables
@@ -492,4 +496,6 @@ $USER_LEVEL_TABLES = [["audit_logs","audit_logs","Audit Logs",false,"{FIMS}",""]
     ["statement_of_changes_print_history_page.php","statement_of_changes_print_history_page","Statement of Changes Print History",true,"{FIMS}","StatementOfChangesPrintHistoryPage"],
     ["cash_flow_print_history_page.php","cash_flow_print_history_page","Cash Flow Print History",true,"{FIMS}","CashFlowPrintHistoryPage"],
     ["ca-page.php","ca_page","Cash Advance",true,"{FIMS}","CaPage"],
-    ["investmentmgmt-page.php","investmentmgmt_page","Investment Management",true,"{FIMS}","InvestmentmgmtPage"]];
+    ["investmentmgmt-page.php","investmentmgmt_page","Investment Management",true,"{FIMS}","InvestmentmgmtPage"],
+    ["index-of-payment-page.php","index_of_payment_page","Index of Payment",true,"{FIMS}","IndexOfPaymentPage"],
+    ["status-of-payment-page.php","status_of_payment_page","Status of Payment",true,"{FIMS}","StatusOfPaymentPage"]];

@@ -28,6 +28,7 @@ class BankReconciliationService
     private string $tableBankAccounts = 'fims.bank_accounts';
     private string $tableGl          = 'fims.general_ledger';
     private string $tableCleared     = 'fims.bank_reconciliation_cleared_items';
+    private string $tableManualLines = 'fims.bank_reconciliation_manual_lines';
     private string $tableCoa         = 'fims.chart_of_accounts';
     private string $tableSoa         = 'fims.soa_transactions';
     private string $tableJev             = 'fims.journal_entry_vouchers';
@@ -78,7 +79,11 @@ class BankReconciliationService
                     r.reconciliation_id, r.period_year, r.period_month, r.period_start, r.as_of_date,
                     r.adjusted_book_balance, r.adjusted_bank_balance, r.bank_balance, r.status,
                     r.approval_status_id, ast.name AS approval_status, ast.color AS approval_color,
-                    r.jev_id, r.jev_no, jst.name AS jev_status
+                    r.jev_id, r.jev_no, jst.name AS jev_status,
+                    -- Whether there's anything for an adjusting JEV to post (see JEV_ITEMS/jevPrefill()) —
+                    -- \"Create JEV\" has no reason to show on a row where every Per Books Add/Less item is zero.
+                    (r.add_unrecorded_deposit > 0 OR r.add_credit_memo > 0 OR r.add_interest_income > 0 OR r.add_book_error_under > 0
+                     OR r.less_debit_memo > 0 OR r.less_withholding_tax > 0 OR r.less_bank_charges > 0 OR r.less_book_error_over > 0) AS has_jev_items
              FROM {$this->tableBankAccounts} ba
              JOIN {$this->tableRecon} r ON r.bank_account_id = ba.bank_account_id
              LEFT JOIN {$this->tableSettingsStatus} ast ON ast.id = r.approval_status_id
@@ -95,6 +100,13 @@ class BankReconciliationService
                 return $rowStatus === $status || ($status === 'PENDING' && $r['reconciliation_id'] === null);
             }));
         }
+
+        // Postgres hands booleans back as true/'t'/'f'/etc depending on the driver — normalize before JSON
+        // so the client's `r.has_jev_items` check is a real boolean, not a truthy non-empty 'f' string.
+        foreach ($rows as &$r) {
+            $r['has_jev_items'] = $this->isTrue($r['has_jev_items'] ?? null);
+        }
+        unset($r);
 
         return $this->ok($rows);
     }
@@ -149,6 +161,7 @@ class BankReconciliationService
         ) ?: null;
         if ($row) {
             $row['approval'] = $this->approvalInfo($row);
+            $row['manual_lines'] = $this->manualLines($id);
         }
 
         return $row;
@@ -399,6 +412,89 @@ class BankReconciliationService
         );
     }
 
+    private function isReconLocked(int $reconciliationId): bool
+    {
+        return (bool) App\ExecuteScalar(
+            "SELECT 1 FROM {$this->tableRecon} r
+             JOIN {$this->tableSettingsStatus} st ON st.id = r.approval_status_id AND st.status_for = " . $this->str(self::APPROVAL_FOR) . "
+             WHERE r.reconciliation_id = {$reconciliationId} AND st.name IN ('REVIEWED', 'CERTIFIED')
+             LIMIT 1",
+            'DB'
+        );
+    }
+
+    // ── Free-form reconciling item (Particulars/Doc Type/Ref/Amount) alongside the fixed Add/Less
+    //    categories, on either side of the worksheet (side = BOOKS or BANK) — see
+    //    "01 - table/71 - fims_bank_reconciliation_manual_lines.sql" and its "side" alter (108). Net
+    //    total per side feeds into that side's Adjusted Balance (see save()). ──
+    private function manualLines(int $reconciliationId): array
+    {
+        return App\ExecuteRowsAssociative(
+            "SELECT manual_line_id, side, particulars, doc_type, ref_no, amount
+             FROM {$this->tableManualLines} WHERE reconciliation_id = {$reconciliationId} ORDER BY manual_line_id",
+            'DB'
+        ) ?: [];
+    }
+
+    public function addManualLine($reconciliationId, array $data)
+    {
+        $rid = (int) $reconciliationId;
+        $recon = App\ExecuteRow("SELECT reconciliation_id FROM {$this->tableRecon} WHERE reconciliation_id = {$rid}", 'DB');
+        if (!$recon) {
+            return $this->fail('Reconciliation not found — save the worksheet first.');
+        }
+        $userId = (int) App\CurrentUserID();
+        if (!$this->isSuperAdmin($userId) && $this->isReconLocked($rid)) {
+            return $this->fail('This period\'s reconciliation is Reviewed/Certified and locked. Return it to Draft to add a line.');
+        }
+
+        $side = strtoupper(trim((string) ($data['side'] ?? 'BOOKS')));
+        if (!in_array($side, ['BOOKS', 'BANK'], true)) {
+            $side = 'BOOKS';
+        }
+        $particulars = trim((string) ($data['particulars'] ?? ''));
+        if ($particulars === '') {
+            return $this->fail('Particulars is required.');
+        }
+        $docType = trim((string) ($data['doc_type'] ?? ''));
+        $refNo = trim((string) ($data['ref_no'] ?? ''));
+        $amount = round($this->num($data['amount'] ?? 0), 2);
+        if (abs($amount) < 0.01) {
+            return $this->fail('Enter a non-zero amount.');
+        }
+
+        App\Execute(
+            "INSERT INTO {$this->tableManualLines} (reconciliation_id, side, particulars, doc_type, ref_no, amount, created_by)
+             VALUES ({$rid}, " . $this->str($side) . ', ' . $this->str($particulars) . ', '
+                . ($docType !== '' ? $this->str($docType) : 'NULL') . ', '
+                . ($refNo !== '' ? $this->str($refNo) : 'NULL') . ", {$amount}, " . ($userId > 0 ? $userId : 'NULL') . ')',
+            'DB'
+        );
+
+        return $this->ok(['lines' => $this->manualLines($rid)]);
+    }
+
+    public function deleteManualLine($manualLineId)
+    {
+        $id = (int) $manualLineId;
+        $line = App\ExecuteRow(
+            "SELECT reconciliation_id FROM {$this->tableManualLines} WHERE manual_line_id = {$id}",
+            'DB'
+        );
+        if (!$line) {
+            return $this->fail('Line not found.');
+        }
+        $rid = (int) $line['reconciliation_id'];
+        $userId = (int) App\CurrentUserID();
+        if (!$this->isSuperAdmin($userId) && $this->isReconLocked($rid)) {
+            return $this->fail('This period\'s reconciliation is Reviewed/Certified and locked. Return it to Draft to remove a line.');
+        }
+
+        App\Execute("DELETE FROM {$this->tableManualLines} WHERE manual_line_id = {$id}", 'DB');
+
+        return $this->ok(['lines' => $this->manualLines($rid)]);
+    }
+
     /**
      * A bank account is tagged with its GL control account's code (e.g. "1-01-02-010"), but
      * postings land in fims.general_ledger under that account's SL child codes (e.g.
@@ -595,13 +691,45 @@ class BankReconciliationService
         unset($soaRow);
 
         // The basis for "Matched" is a RECORDED pair (the user's explicit choice), never a guess from
-        // amount/date. soa_id => gl_id for every book line the user has cleared against a bank line.
+        // amount/date. soa_id => gl_id for every book line ever cleared against a bank line — queried
+        // globally (not just this period's $rows) so a bank statement line carried forward from a
+        // prior month (below) is correctly recognized as already matched, even if the book line that
+        // cleared it posted in yet another period.
         $pairedSoa = [];
-        foreach ($rows as $r) {
-            if ($this->isTrue($r['forced_cleared']) && $r['paired_soa_id'] !== null) {
-                $pairedSoa[(int) $r['paired_soa_id']] = (int) $r['gl_id'];
-            }
+        foreach (App\ExecuteRowsAssociative(
+            "SELECT soa_transaction_id, gl_id FROM {$this->tableCleared}
+             WHERE bank_account_id = {$id} AND forced_cleared = TRUE AND soa_transaction_id IS NOT NULL",
+            'DB'
+        ) ?: [] as $pc) {
+            $pairedSoa[(int) $pc['soa_transaction_id']] = (int) $pc['gl_id'];
         }
+
+        // Carried forward from any prior period: a bank statement line the bank already recorded (e.g.
+        // a bank charge or interest) but still has no matching book entry, not just for the one month
+        // it was uploaded — it stays a live Unmatched item on every worksheet until the book records it
+        // (then it is matched here the same way a current-month line is, via the tick/picker below).
+        foreach (App\ExecuteRowsAssociative(
+            "SELECT soa_transaction_id, transaction_date, description, debit_amount, credit_amount, check_no
+             FROM {$this->tableSoa}
+             WHERE bank_account_id = {$id} AND transaction_date < {$start}
+             ORDER BY transaction_date, soa_transaction_id",
+            'DB'
+        ) ?: [] as $cf) {
+            $sid = (int) $cf['soa_transaction_id'];
+            if (isset($pairedSoa[$sid])) {
+                continue; // already matched (possibly to a GL line from some other period) — no longer a live item
+            }
+            $soaRows[] = [
+                'soa_transaction_id' => $sid,
+                'transaction_date' => $cf['transaction_date'],
+                'description' => $cf['transaction_date'] . ' — ' . ($cf['description'] ?? ''),
+                'debit_amount' => $this->num($cf['debit_amount']),
+                'credit_amount' => $this->num($cf['credit_amount']),
+                'check_no' => $cf['check_no'],
+                'is_carried_forward' => true,
+            ];
+        }
+
         // A paired bank line may sit outside this window (or the amount may differ) — load them for the warning.
         $pairSoaById = [];
         if ($pairedSoa) {
@@ -673,6 +801,42 @@ class BankReconciliationService
             }
         }
         unset($row);
+
+        // Carried forward from any prior period: a GL line dated before this period that has never
+        // been marked cleared (regardless of how long ago it posted) is still a live reconciling item
+        // — standard practice is to keep a deposit in transit / outstanding check on the worksheet
+        // until it actually clears, not just for the one month it was issued. These are NOT added to
+        // $rows (that would double count — $beginningBalance above already includes their effect on
+        // the running balance); they only widen the Deposit in Transit / Outstanding Checks lists the
+        // Per Bank side reads. Flagged is_carried_forward so the UI can offer a plain "mark cleared"
+        // action for them (see setCleared() — same gl_id-keyed toggle as any other line).
+        $carriedForwardRows = App\ExecuteRowsAssociative(
+            "SELECT g.gl_id, g.posting_date, g.reference_no, g.description, g.debit, g.credit
+             FROM {$this->tableGl} g
+             LEFT JOIN {$this->tableCleared} c ON c.gl_id = g.gl_id AND c.bank_account_id = {$id}
+             WHERE g.account_code IN ({$codeList}) AND g.posting_date < {$start}
+               AND COALESCE(c.forced_cleared, FALSE) = FALSE
+             ORDER BY g.posting_date, g.gl_id",
+            'DB'
+        ) ?: [];
+        foreach ($carriedForwardRows as $cf) {
+            $debit = $this->num($cf['debit']);
+            $credit = $this->num($cf['credit']);
+            $item = [
+                'gl_id' => (int) $cf['gl_id'],
+                'posting_date' => $cf['posting_date'],
+                'reference_no' => $cf['reference_no'],
+                'description' => $cf['posting_date'] . ' — ' . ($cf['description'] ?? ''),
+                'debit' => $debit,
+                'credit' => $credit,
+                'is_carried_forward' => true,
+            ];
+            if ($debit > 0) {
+                $outstandingDeposits[] = $item;
+            } elseif ($credit > 0) {
+                $outstandingChecks[] = $item;
+            }
+        }
 
         // Bank side of the same period, for the user to visually match against the
         // book-side rows above — each line flagged with the GL line it was explicitly
@@ -816,9 +980,34 @@ class BankReconciliationService
         $lessWithholdingTax   = $this->num($data['less_withholding_tax'] ?? 0);
         $lessBankCharges      = $this->num($data['less_bank_charges'] ?? 0);
         $lessBookErrorOver    = $this->num($data['less_book_error_over'] ?? 0);
+        // Free-form reconciling items (Particulars/Doc Type/Ref/Amount — see addManualLine()), one net
+        // total per side, only possible once the reconciliation already exists (same "save first" rule
+        // as the adjusting JEV panel). Recomputed from the table, never trusted from the client.
+        $existing = App\ExecuteRow(
+            "SELECT reconciliation_id, approval_status_id FROM {$this->tableRecon}
+             WHERE bank_account_id = {$bankAccountId} AND period_year = {$periodYear} AND period_month = {$periodMonth}",
+            'DB'
+        );
+        $otherBooksItemsNet = 0.0;
+        $otherBankItemsNet = 0.0;
+        if ($existing) {
+            $sumRows = App\ExecuteRowsAssociative(
+                "SELECT side, COALESCE(SUM(amount), 0) AS net FROM {$this->tableManualLines}
+                 WHERE reconciliation_id = " . (int) $existing['reconciliation_id'] . ' GROUP BY side',
+                'DB'
+            ) ?: [];
+            foreach ($sumRows as $sr) {
+                if (($sr['side'] ?? '') === 'BANK') {
+                    $otherBankItemsNet = round((float) ($sr['net'] ?? 0), 2);
+                } else {
+                    $otherBooksItemsNet = round((float) ($sr['net'] ?? 0), 2);
+                }
+            }
+        }
+
         $adjustedBookBalance  = round(
             $bookBalance + $addUnrecordedDeposit + $addCreditMemo + $addInterestIncome + $addBookErrorUnder
-            - $lessDebitMemo - $lessWithholdingTax - $lessBankCharges - $lessBookErrorOver,
+            - $lessDebitMemo - $lessWithholdingTax - $lessBankCharges - $lessBookErrorOver + $otherBooksItemsNet,
             2
         );
 
@@ -843,7 +1032,9 @@ class BankReconciliationService
             $lessWithholdingTax   = $this->num($postedRow['less_withholding_tax']);
             $lessBankCharges      = $this->num($postedRow['less_bank_charges']);
             $lessBookErrorOver    = $this->num($postedRow['less_book_error_over']);
-            $adjustedBookBalance  = round($bookBalance, 2);
+            // Other Reconciling Items are free-form and never part of the adjusting JEV, so they still
+            // count on top of the (now locked) ledger balance.
+            $adjustedBookBalance  = round($bookBalance + $otherBooksItemsNet, 2);
         }
 
         // Deposits in transit / outstanding checks come from the ledger's cleared
@@ -859,19 +1050,13 @@ class BankReconciliationService
         $addBankErrorUnder   = $this->num($data['add_bank_error_under'] ?? 0);
         $lessBankErrorOver   = $this->num($data['less_bank_error_over'] ?? 0);
         $adjustedBankBalance = round(
-            $bankBalance + $addDepositInTransit + $addBankErrorUnder - $lessOutstandingCheck - $lessBankErrorOver,
+            $bankBalance + $addDepositInTransit + $addBankErrorUnder - $lessOutstandingCheck - $lessBankErrorOver + $otherBankItemsNet,
             2
         );
 
         $status = abs($adjustedBookBalance - $adjustedBankBalance) < 0.01 ? 'RECONCILED' : 'UNRECONCILED';
         $remarks = trim((string) ($data['remarks'] ?? ''));
         $userId = (int) App\CurrentUserID();
-
-        $existing = App\ExecuteRow(
-            "SELECT reconciliation_id, approval_status_id FROM {$this->tableRecon}
-             WHERE bank_account_id = {$bankAccountId} AND period_year = {$periodYear} AND period_month = {$periodMonth}",
-            'DB'
-        );
 
         // ── Month validations (new reconciliations only — re-saving an existing month stays free) ──
         if (!$existing) {
@@ -1058,35 +1243,36 @@ class BankReconciliationService
     }
 
     /**
-     * Posts the adjusting Journal Entry Voucher for a saved reconciliation's non-zero Per Books
-     * items (see JEV_ITEMS/getJevPreview()) straight to the General Ledger — one line per item
-     * (credited for an Add item, debited for a Less item) against the contra account the preparer
-     * chose, plus one net Cash line against the bank account's own GL account_code. Only allowed
-     * once the reconciliation is RECONCILED (Adjusted Book Balance = Adjusted Bank Balance) — that's
-     * the whole point of this worksheet: post the adjustments once they're proven to explain the gap,
-     * not before. Delegates the JEV itself to DisbursementVoucherService::createStandaloneJev() (same
-     * standalone-JEV path Property Record and Infra IAR already use for numbering/validation), then
-     * immediately posts it via GeneralLedgerService::postJev() — same two-step most JEVs go through,
-     * just chained here instead of left for Accounting to post separately from the JEV screen.
-     *
-     * $contraAccounts: [item_key => account_code, ...] — required for every non-zero item that has
-     * no default_account (see JEV_ITEMS); a default may still be overridden.
+     * Prefill for creating this reconciliation's adjusting JEV through the STANDARD Journal Entry
+     * Voucher "Add" form (app/pages/journal-entry-voucher.php::jaf_openAddFromBankReconciliation(),
+     * reached via JournalEntryVoucher?new_jev_from=bank_reconciliation&bank_reconciliation_id=<id>).
+     * The JEV itself is now created, reviewed and posted entirely within that module, like any other
+     * JEV — this only builds the line items it starts from (one per non-zero Per Books item, plus one
+     * net Cash line against the bank account's own GL account_code), the same shape getJevPreview()
+     * built for the old inline "Create Adjusting JEV" modal this replaces. A contra account with no
+     * confident default is left blank for the preparer to fill in on that form, exactly as any other
+     * line there. Only allowed once the reconciliation is RECONCILED and Submitted — see postAdjustingJev()'s
+     * old guard comments, unchanged here.
      */
-    public function postAdjustingJev($id, int $bookId, array $contraAccounts, int $userId)
+    public function jevPrefill($id)
     {
         $row = $this->fetch((int) $id);
         if (!$row) {
             return $this->fail('Reconciliation not found.');
         }
         if (!empty($row['jev_id'])) {
-            return $this->fail("This reconciliation already has adjusting JEV {$row['jev_no']} — a reconciliation can only post one.");
+            $jevStatus = App\ExecuteScalar(
+                "SELECT st.name FROM {$this->tableJev} jev
+                 LEFT JOIN {$this->tableSettingsStatus} st ON st.id = jev.status_id
+                 WHERE jev.jev_id = " . (int) $row['jev_id'],
+                'DB'
+            );
+
+            return $this->ok(['already' => ['jev_id' => (int) $row['jev_id'], 'jev_no' => $row['jev_no'], 'jev_status' => $jevStatus]]);
         }
         if ($row['status'] !== 'RECONCILED') {
             return $this->fail('This reconciliation is Unreconciled — the Adjusted Book Balance and Adjusted Bank Balance must match before an adjusting entry can post.');
         }
-
-        // The JEV is created from the listing's Actions menu only after the reconciliation was Submitted
-        // (approval status moved past Draft) — enforce it here too, not just by hiding the menu item.
         $approvalName = !empty($row['approval_status_id']) ? App\ExecuteScalar(
             "SELECT name FROM {$this->tableSettingsStatus} WHERE id = " . (int) $row['approval_status_id'],
             'DB'
@@ -1111,23 +1297,12 @@ class BankReconciliationService
             if ($amount <= 0) {
                 continue;
             }
-            $accountCode = trim((string) ($contraAccounts[$key] ?? $meta['default_account'] ?? ''));
-            if ($accountCode === '') {
-                return $this->fail("Select a contra account for \"{$meta['label']}\".");
-            }
-            $account = App\ExecuteRow("SELECT posting_allowed FROM {$this->tableCoa} WHERE account_code = " . $this->str($accountCode), 'DB');
-            if (!$account) {
-                return $this->fail("Account code '{$accountCode}' does not exist in the chart of accounts.");
-            }
-            if (!$account['posting_allowed']) {
-                return $this->fail("Account code '{$accountCode}' is not postable (it's a summary/header account).");
-            }
-
+            $accountCode = (string) ($meta['default_account'] ?? '');
             if ($meta['side'] === 'add') {
-                $lines[] = ['account_code' => $accountCode, 'debit' => 0, 'credit' => $amount, 'description' => $meta['label']];
+                $lines[] = ['account_code' => $accountCode, 'description' => $meta['label'], 'debit' => 0, 'credit' => $amount];
                 $netCash += $amount;
             } else {
-                $lines[] = ['account_code' => $accountCode, 'debit' => $amount, 'credit' => 0, 'description' => $meta['label']];
+                $lines[] = ['account_code' => $accountCode, 'description' => $meta['label'], 'debit' => $amount, 'credit' => 0];
                 $netCash -= $amount;
             }
         }
@@ -1142,8 +1317,8 @@ class BankReconciliationService
         $netCash = round($netCash, 2);
         if ($netCash != 0.0) {
             $cashLine = $netCash > 0
-                ? ['account_code' => $cashAccountCode, 'debit' => $netCash, 'credit' => 0, 'description' => 'Cash in Bank — Bank Reconciliation adjusting entry']
-                : ['account_code' => $cashAccountCode, 'debit' => 0, 'credit' => -$netCash, 'description' => 'Cash in Bank — Bank Reconciliation adjusting entry'];
+                ? ['account_code' => $cashAccountCode, 'description' => 'Cash in Bank — Bank Reconciliation adjusting entry', 'debit' => $netCash, 'credit' => 0]
+                : ['account_code' => $cashAccountCode, 'description' => 'Cash in Bank — Bank Reconciliation adjusting entry', 'debit' => 0, 'credit' => -$netCash];
             array_unshift($lines, $cashLine);
         }
 
@@ -1153,46 +1328,50 @@ class BankReconciliationService
         $particulars = 'Bank Reconciliation adjusting entry — ' . $row['bank_name'] . ' ' . $row['account_name']
             . ' (' . $periodLabel . ')';
 
-        $voucher = new DisbursementVoucherService();
-        $result = $voucher->createStandaloneJev([
+        return $this->ok([
             'jev_date'    => $row['as_of_date'],
-            'book_id'     => $bookId,
             'particulars' => $particulars,
             'lines'       => $lines,
-        ], $userId);
+            'already'     => null,
+        ]);
+    }
 
-        if (!($result['success'] ?? false)) {
-            return json_encode($result);
+    /**
+     * Links a JEV just created from jevPrefill()'s data (via the standard Add form — see
+     * app/pages/journal-entry-voucher.php::jaf_save()'s post-save callback) back onto this
+     * reconciliation, the same two-step "create via the normal path, then link back" pattern
+     * jaf_openAddFromFundTracking() uses. Sets source_module/doc_ref_no on the JEV itself too —
+     * the Add form has no field for either, but postJev() copies both onto every GL row, so the
+     * General Ledger and JEV registers still show this came from a bank reconciliation.
+     */
+    public function linkJev($id, $jevId)
+    {
+        $rid = (int) $id;
+        $jid = (int) $jevId;
+        $row = App\ExecuteRow("SELECT reconciliation_id, jev_id FROM {$this->tableRecon} WHERE reconciliation_id = {$rid}", 'DB');
+        if (!$row) {
+            return $this->fail('Reconciliation not found.');
+        }
+        if (!empty($row['jev_id'])) {
+            return $this->fail('This reconciliation already has an adjusting JEV linked.');
+        }
+        $jev = App\ExecuteRow("SELECT jev_id, jev_no FROM {$this->tableJev} WHERE jev_id = {$jid}", 'DB');
+        if (!$jev) {
+            return $this->fail('Journal Entry Voucher not found.');
         }
 
-        $jevId = (int) $result['data']['jev_id'];
-        $jevNo = $result['data']['jev_no'];
-        // Source document: createStandaloneJev() defaults source_module to 'ACCOUNTING', but this entry comes
-        // from a bank reconciliation — say so, with the reconciliation id as the document reference (same
-        // source_module/doc_ref_no columns Collections and Treasury JEVs use; postJev() copies both onto every
-        // GL row, so the General Ledger and the JEV registers show where the entry came from).
         App\Execute(
-            "UPDATE {$this->tableJev} SET source_module = " . $this->str(self::JEV_SOURCE_MODULE) . ', doc_ref_no = ' . $this->str('BANKREC #' . (int) $id) . "
-             WHERE jev_id = {$jevId}",
+            "UPDATE {$this->tableJev} SET source_module = " . $this->str(self::JEV_SOURCE_MODULE) . ', doc_ref_no = ' . $this->str('BANKREC #' . $rid) . "
+             WHERE jev_id = {$jid}",
             'DB'
         );
-        // Link it to the reconciliation right away — "already has adjusting JEV X" must keep this from creating a second one.
         App\Execute(
-            "UPDATE {$this->tableRecon} SET jev_id = {$jevId}, jev_no = " . $this->str($jevNo) . ', updated_at = CURRENT_TIMESTAMP
-             WHERE reconciliation_id = ' . (int) $id,
+            "UPDATE {$this->tableRecon} SET jev_id = {$jid}, jev_no = " . $this->str($jev['jev_no']) . ', updated_at = CURRENT_TIMESTAMP
+             WHERE reconciliation_id = ' . $rid,
             'DB'
         );
 
-        // NOT posted here. The JEV is only SUBMITTED into the normal Journal Entry review chain
-        // (DRAFT -> FOR_SECTION_CHIEF -> FOR_DIVISION_MANAGER -> FOR_DEPARTMENT_MANAGER -> POSTED); the last
-        // approver's approval posts it to the General Ledger (DisbursementVoucherService::changeJevStatus()).
-        // The Cash-line "cleared" marking happens at that moment — see onJevPosted().
-        $submit = $voucher->changeJevStatus($jevId, 'FOR_SECTION_CHIEF', $userId);
-        if (!($submit['success'] ?? false)) {
-            return $this->ok(['jev_id' => $jevId, 'jev_no' => $jevNo, 'submitted' => false, 'message' => "Adjusting JEV {$jevNo} was created as a Draft but could not be submitted for review: " . ($submit['message'] ?? 'unknown error') . ' Submit it from the Journal Entry Voucher screen.']);
-        }
-
-        return $this->ok(['jev_id' => $jevId, 'jev_no' => $jevNo, 'submitted' => true, 'message' => "Adjusting JEV {$jevNo} created and submitted for review — it posts to the General Ledger once the Department Manager approves it."]);
+        return $this->ok(['jev_id' => $jid, 'jev_no' => $jev['jev_no']]);
     }
 
     /**

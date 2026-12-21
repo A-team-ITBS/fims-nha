@@ -1180,6 +1180,7 @@ function vf_bindEvents() {
    (print-preview-readone.php) as a voucher-shaped object, so the paper reads exactly as it will once saved. Only the newest
    request may fill the pane (vf_previewSeq), and the page keeps its scroll position across refreshes. */
 let vf_previewSeq   = 0;
+let vf_previewUrl   = null;   // blob URL of the PDF shown when the server can't draw page images
 let vf_previewTimer = null;
 
 /** The form's current state as the object GET voucher/read/{id} would return (what prp_dvPayload() reads). */
@@ -1205,7 +1206,7 @@ function vf_previewDv() {
         cert_officer_title: $vf('vf-cert-title').value.trim(),
         fmd_officer_name: $vf('vf-fc-name').value.trim(),
         rfa_ids: vf_selectedRfaIds.slice(), dv_id: vf_id || 0,   // Box B's budget block is worked out server-side from these …
-        box_b: VF_SHOW_BOX_B ? {                                  // … unless FMD typed over a figure in the Obligation card
+        box_b: VF_SHOW_BOX_B && !vf_remittanceId && !vf_dvRemit ? {   // … unless FMD typed over a figure in the Obligation card (none on a remittance DV: no RFA, no COB)
             program_source: $vf('vf-bb-source').value.trim(), source_of_fund: $vf('vf-bb-fund').value.trim(),
             approved_cob: $vf('vf-bb-cob').value, obligated: $vf('vf-bb-obl').value, disbursement: $vf('vf-bb-disb').value,
         } : null,
@@ -1247,11 +1248,33 @@ async function vf_loadPreview() {
             method: 'POST', credentials: 'same-origin', headers,
             body: JSON.stringify(Object.assign({}, prp_dvPayload(vf_previewDv()), { format: 'pdf', part: '', preview: true })),
         });
-        const json = await res.json().catch(() => ({}));
-        if (!res.ok || !json.success || !Array.isArray(json.pages)) throw new Error(json.message || `Request failed (${res.status}).`);
+        const raw  = await res.text();
+        let json;
+        try { json = JSON.parse(raw); } catch (_) {
+            // not JSON — usually a PHP warning/fatal printed into the response; show its start so it can be diagnosed
+            throw new Error(`Server returned a non-JSON response (${res.status}): ` + raw.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 200));
+        }
+        if (!res.ok || !json.success || !(Array.isArray(json.pages) || json.data)) throw new Error(json.message || `Request failed (${res.status}).`);
         if (seq !== vf_previewSeq) return;
         const zoomBar = prp_zoomBar(pane.querySelector('.vf-preview-hdr'), () => $vf('vf-preview-frame'));
-        zoomBar.el.hidden = false;
+        zoomBar.el.hidden = !Array.isArray(json.pages);
+        if (!Array.isArray(json.pages)) {
+            // the server couldn't draw page images (needs Imagick + Ghostscript) and sent the PDF instead — show that
+            const bin = atob(json.data);
+            const bytes = new Uint8Array(bin.length);
+            for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+            if (vf_previewUrl) URL.revokeObjectURL(vf_previewUrl);
+            vf_previewUrl = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
+            const pdfFrame = frame.cloneNode(false);
+            pdfFrame.removeAttribute('srcdoc');
+            pdfFrame.removeAttribute('sandbox');
+            pdfFrame.hidden = false;
+            pdfFrame.src = vf_previewUrl + '#view=FitH';
+            frame.replaceWith(pdfFrame);
+            msg.hidden = true;
+            state.textContent = '';
+            return;
+        }
         const scrollY = shown ? (frame.contentWindow?.scrollY || 0) : 0;
         frame = prp_showPages(frame, json.pages, zoomBar.zoom());
         if (scrollY) frame.addEventListener('load', () => frame.contentWindow?.scrollTo(0, scrollY), { once: true });
@@ -3244,6 +3267,10 @@ function vf_markRemittanceFields(d) {
     show($vf('vf-claimant-address').closest('.nha-fg'));
     show($vf('vf-rfa-col'));
     show($vf('vf-ded-section')); // the Deductions + ATC rows and pills (the RFA Breakdown box above them stays: it is empty without an RFA)
+    // Obligation (Box B) and Object Code (Box B) read an RFA's COB line — a remittance DV has none (its budget was the payroll's), so
+    // they would only show zeros and a negative balance; FMD's Funds Certification card stays (FMD still certifies it)
+    show($vf('vf-sec-box-b'));
+    show($vf('vf-sec-objcode'));
     // layout: no RFA column, so section A spans the whole card; a month's remittance DV (dvRemit) also drops what only repeats the figures
     // (the vendor card, the second Status cell, the empty RFA breakdown box and the Gross / Less / Net table — the amount is shown once, in section B)
     $vf('vf-claimant-grid').classList.toggle('vf-remit-on', !!d);
