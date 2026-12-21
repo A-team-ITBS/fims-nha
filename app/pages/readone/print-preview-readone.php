@@ -424,6 +424,10 @@ async function prp_open(payload, opts = {}) {
         alert(PRP_PAUSED[String(opts.type).toUpperCase()]);
         return;
     }
+    // The modal is position:fixed, but a hidden ancestor still hides it: a page that includes this file inside a tab pane (Check Preparation includes it
+    // with the FTLA tab, then opens it from the Remittances tab) would open it invisibly. Lift it to <body> so it shows whichever pane opened it.
+    const root = $prp('prp-root');
+    if (root && root.parentNode !== document.body) document.body.appendChild(root);
     prp_type = PRP_TYPES[String(opts.type || '').toUpperCase()] ? String(opts.type).toUpperCase() : 'CBA';
     const coe = String(payload?.document_type || '').toUpperCase() === 'COE';             // CBA / LAA have a COE version
     const regional = String(payload?.issuing_office || '').toUpperCase() === 'REGIONAL';  // CBA / CAF have a regional version
@@ -464,7 +468,7 @@ async function prp_open(payload, opts = {}) {
     dialog.classList.toggle('prp-full', full);   // + a taller preview frame
     $prp('prp-overlay').classList.add('open');
     if (pdfOnly && PRP_TYPES[prp_type].prefill) {   // its Edit Form tab first (prefilled values), the PDF on Form Preview
-        await prp_ffOpen();
+        await prp_ffOpen(opts.previewOnly === true);
         return;
     }
     $prp('prp-tabs').hidden = true;
@@ -563,9 +567,11 @@ function prp_ffTin(v) {
     return [d.slice(0, 3), d.slice(3, 6), d.slice(6, 9), d.slice(9)].filter(Boolean).join('-');
 }
 
-async function prp_ffOpen() {
+/* previewOnly (prp_open opts.previewOnly — e.g. Treasury's BIR returns, which are looked at, not edited): the form's values are still read and seeded into the
+   payload, but no Edit Form / Form Preview tabs are offered — the preview opens straight on the PDF and Download PDF prints it as prefilled. */
+async function prp_ffOpen(previewOnly = false) {
     const box = $prp('prp-ff');
-    $prp('prp-tabs').hidden = false;
+    $prp('prp-tabs').hidden = previewOnly;
     prp_ffDirty = false;
     if (prp_pdfUrl) { URL.revokeObjectURL(prp_pdfUrl); prp_pdfUrl = null; }
     prp_ffTab('edit');
@@ -580,6 +586,7 @@ async function prp_ffOpen() {
         return false;
     }
     window[PRP_TYPES[prp_type].form](box, prp_ffData);   // the form's own Edit Form layout (prp_ffForm2307 / prp_ffForm2316)
+    if (previewOnly) { prp_ffTab('preview'); return true; }   // the PDF renders and enables Download PDF itself
     prp_setReady(true);
     return true;
 }
