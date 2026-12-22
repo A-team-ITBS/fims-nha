@@ -7,6 +7,9 @@ namespace PHPMaker2024\FIMS;
 // of the exact figures that were printed; "Check for changes" re-opens the Balance Sheet for the same
 // filters and compares the live figures against that snapshot, so you can tell whether anything was edited
 // after the copy was printed. "View printed copy" shows the stored figures as they were.
+// Every print starts a DRAFT -> PREPARED -> REVIEWED -> CERTIFIED approval chain (same shape as Trial
+// Balance's / Bank Reconciliation's); the grid shows CERTIFIED ("Approved") rows by default, with a
+// Status filter to review/act on rows still in progress.
 //   API: app/routes/balance_sheet_print_log.php → BalanceSheetPrintLogService (table fims.report_print_log). Prefix: bph_ / bph-.
 $_bph_api = rtrim((string) Config('API.FIMS_URL'), '/');
 $_bph_api = preg_match('~/api$~', $_bph_api) ? $_bph_api : $_bph_api . '/api';
@@ -58,6 +61,14 @@ $_bph_api = preg_match('~/api$~', $_bph_api) ? $_bph_api : $_bph_api . '/api';
                 <label class="nha-filter-label" for="bph-filter-search">Printed By</label>
                 <input type="text" id="bph-filter-search" class="nha-filter-select" placeholder="Search by name…">
             </div>
+            <div class="nha-filter-group">
+                <label class="nha-filter-label" for="bph-filter-status">Status</label>
+                <select id="bph-filter-status" class="nha-filter-select">
+                    <option value="approved">Approved (Certified)</option>
+                    <option value="pending">In progress (Draft/Prepared/Reviewed)</option>
+                    <option value="all">All</option>
+                </select>
+            </div>
         </div>
     </div>
 
@@ -73,11 +84,12 @@ $_bph_api = preg_match('~/api$~', $_bph_api) ? $_bph_api : $_bph_api . '/api';
                         <th>View</th>
                         <th>Period Covered</th>
                         <th class="text-center">Action</th>
+                        <th class="text-center">Status</th>
                         <th class="text-end">Check</th>
                     </tr>
                 </thead>
                 <tbody id="bph-tbody">
-                    <tr><td colspan="7"><div class="nha-loader"><div class="nha-spinner-sm"></div> Loading…</div></td></tr>
+                    <tr><td colspan="8"><div class="nha-loader"><div class="nha-spinner-sm"></div> Loading…</div></td></tr>
                 </tbody>
             </table>
         </div>
@@ -122,6 +134,7 @@ function bph_boot() {
     $bph('bph-refresh')?.addEventListener('click', bph_load);
     $bph('bph-filter-fy')?.addEventListener('change', bph_load);
     $bph('bph-filter-search')?.addEventListener('input', () => { clearTimeout(bph_timer); bph_timer = setTimeout(bph_load, 300); });
+    $bph('bph-filter-status')?.addEventListener('change', bph_load);
     $bph('bph-x-close')?.addEventListener('click', bph_closeModal);
     $bph('bph-overlay')?.addEventListener('click', e => { if (e.target === $bph('bph-overlay')) bph_closeModal(); });
     document.addEventListener('keydown', e => { if (e.key === 'Escape') bph_closeModal(); });
@@ -133,12 +146,14 @@ else bph_boot();
 async function bph_load() {
     bph_hideError();
     const tbody = $bph('bph-tbody');
-    tbody.innerHTML = `<tr><td colspan="7"><div class="nha-loader"><div class="nha-spinner-sm"></div> Loading…</div></td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="8"><div class="nha-loader"><div class="nha-spinner-sm"></div> Loading…</div></td></tr>`;
     const params = new URLSearchParams({ report_type: 'BS', limit: '200' });
     const fy = $bph('bph-filter-fy').value;
     const search = $bph('bph-filter-search').value.trim();
+    const approval = $bph('bph-filter-status').value || 'approved';
     if (fy) params.set('fiscal_year', fy);
     if (search) params.set('search', search);
+    params.set('approval', approval);
     try {
         const res = await bph_authFetch(`${BPH_API}?${params}`);
         if (!res.ok) throw new Error('HTTP ' + res.status);
@@ -147,7 +162,7 @@ async function bph_load() {
         bph_fillYears(json.data || []);
         bph_render(json.data || []);
     } catch (e) {
-        tbody.innerHTML = `<tr><td colspan="7"><div class="nha-empty nha-empty-sm"><span class="nha-empty-title">Could not load print history.</span></div></td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="8"><div class="nha-empty nha-empty-sm"><span class="nha-empty-title">Could not load print history.</span></div></td></tr>`;
         bph_showError(e.message);
     }
 }
@@ -160,15 +175,35 @@ function bph_fillYears(rows) {
     sel.innerHTML = '<option value="">All Years</option>' + years.map(y => `<option value="${y}">${y}</option>`).join('');
 }
 
+const BPH_STAGE_NEXT = { DRAFT: 'prepare', PREPARED: 'review', REVIEWED: 'certify' };
+const BPH_STAGE_NEXT_LABEL = { DRAFT: 'Prepare', PREPARED: 'Review', REVIEWED: 'Certify (Approve)' };
+
 function bph_render(rows) {
     const tbody = $bph('bph-tbody');
     if (!rows.length) {
-        tbody.innerHTML = `<tr><td colspan="7"><div class="nha-empty nha-empty-sm"><span class="nha-empty-title">No prints recorded yet.</span></div></td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="8"><div class="nha-empty nha-empty-sm"><span class="nha-empty-title">No prints recorded yet.</span></div></td></tr>`;
         return;
     }
     const viewLabel = v => v ? (v.charAt(0).toUpperCase() + v.slice(1)) : '—';
     const period = r => (r.period_from || r.period_to) ? `${bph_date(r.period_from) || '…'} – ${bph_date(r.period_to) || '…'}` : '—';
-    tbody.innerHTML = rows.map(r => `
+    tbody.innerHTML = rows.map(r => {
+        const a = r.approval || {};
+        const status = a.status || 'DRAFT';
+        const signOff = ['prepared', 'reviewed', 'certified']
+            .filter(k => a[k])
+            .map(k => `${k[0].toUpperCase() + k.slice(1)} by ${a[k].name}${a[k].position ? ' (' + a[k].position + ')' : ''} on ${bph_datetime(a[k].at)}`)
+            .join(' · ');
+        const badge = `<span class="nha-bdg" style="background:${a.color || '#6B7280'}22;color:${a.color || '#6B7280'};" title="${bph_esc(signOff)}">${bph_esc(status[0] + status.slice(1).toLowerCase())}</span>`;
+        const nextAction = BPH_STAGE_NEXT[status];
+        const canNext = nextAction === 'prepare' ? a.can_prepare : nextAction === 'review' ? a.can_review : nextAction === 'certify' ? a.can_certify : false;
+        let actionBtn = '';
+        if (nextAction && canNext) {
+            actionBtn = `<button type="button" class="nha-btn nha-btn-primary nha-btn-sm" onclick="bph_workflow(${r.print_log_id},'${nextAction}')">${BPH_STAGE_NEXT_LABEL[status]}</button>`;
+        }
+        const returnBtn = (status !== 'DRAFT' && a.can_return)
+            ? `<button type="button" class="nha-btn nha-btn-outline nha-btn-sm" onclick="bph_workflow(${r.print_log_id},'return')">Return to Draft</button>`
+            : '';
+        return `
         <tr>
             <td style="white-space:nowrap;">${bph_datetime(r.printed_at)}</td>
             <td>${bph_esc(r.printed_by_name || '—')}</td>
@@ -179,11 +214,25 @@ function bph_render(rows) {
                 <span class="nha-bdg ${r.action === 'download' ? 'nha-bdg-gray' : 'nha-bdg-green'}">${r.action === 'download' ? 'Download' : 'Print'}</span>
                 <small style="color:#888;">${(r.format || '').toUpperCase()}</small>
             </td>
+            <td class="text-center" style="white-space:nowrap;">${badge}<br>${actionBtn}${returnBtn}</td>
             <td class="text-end" style="white-space:nowrap;">
                 <button type="button" class="nha-btn nha-btn-outline nha-btn-sm" onclick="bph_viewCopy(${r.print_log_id})">View printed copy</button>
                 <button type="button" class="nha-btn nha-btn-primary nha-btn-sm" onclick="bph_checkChanges(${r.print_log_id})">Check for changes</button>
             </td>
-        </tr>`).join('');
+        </tr>`;
+    }).join('');
+}
+
+/* Move a print through the approval chain: prepare | review | certify | return. Re-loads the grid so
+   a row that just got Certified appears/disappears per the current Status filter. */
+async function bph_workflow(id, action) {
+    bph_hideError();
+    try {
+        const res = await bph_authFetch(`${BPH_API}/${id}/${action}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+        const json = await res.json();
+        if (!json.success) throw new Error(json.message || 'Could not update this print.');
+        bph_load();
+    } catch (e) { bph_showError(e.message); }
 }
 
 /* Re-open the Balance Sheet for the filters this copy was printed with, in verify mode (?verifyLog=ID).

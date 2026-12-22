@@ -1100,17 +1100,26 @@ html.afims-dark[data-bs-theme="dark"] #brModule .br-jev-posted { background:#152
         recompute();
     }
     function openManualLineModal(side) {
-        if (!currentReconciliationId) { toast('Save the reconciliation first (Save as Draft), then add a line.', true); return; }
         if (approvalLocked) { toast('Locked — return the reconciliation to Draft to add a line.', true); return; }
-        manualLineModalSide = side;
-        document.getElementById('brManualLineModalSub').textContent = side === 'BANK'
-            ? 'A Per Bank item not covered by the categories above (e.g. a specific bank error with its own reference).'
-            : 'A Per Books item not covered by the categories above (e.g. a specific credit memo with its own reference).';
-        document.getElementById('field-manual-particulars').value = '';
-        document.getElementById('field-manual-doc-type').value = '';
-        document.getElementById('field-manual-ref-no').value = '';
-        setAmt('field-manual-amount', 0);
-        openModal('m-br-manual-line');
+        const proceed = function () {
+            manualLineModalSide = side;
+            document.getElementById('brManualLineModalSub').textContent = side === 'BANK'
+                ? 'A Per Bank item not covered by the categories above (e.g. a specific bank error with its own reference).'
+                : 'A Per Books item not covered by the categories above (e.g. a specific credit memo with its own reference).';
+            document.getElementById('field-manual-particulars').value = '';
+            document.getElementById('field-manual-doc-type').value = '';
+            document.getElementById('field-manual-ref-no').value = '';
+            setAmt('field-manual-amount', 0);
+            openModal('m-br-manual-line');
+        };
+        // A brand-new worksheet has no reconciliation_id yet — a manual line needs one to attach to (same
+        // "save first" rule as the adjusting JEV panel), so save it as a Draft first instead of just
+        // blocking with an error; saveRecon() itself validates Bank/Month are picked.
+        if (!currentReconciliationId) {
+            saveRecon(false).then(function (ok) { if (ok) proceed(); });
+            return;
+        }
+        proceed();
     }
     document.getElementById('brAddLineBtn').addEventListener('click', function () { openManualLineModal('BOOKS'); });
     document.getElementById('brAddLineBankBtn').addEventListener('click', function () { openManualLineModal('BANK'); });
@@ -1254,11 +1263,13 @@ html.afims-dark[data-bs-theme="dark"] #brModule .br-jev-posted { background:#152
     }
 
     // Save as Draft (thenSubmit = false), or Submit (true): save, then mark it Prepared so it enters the review chain.
+    // Returns a promise resolving true on a successful save (and, if thenSubmit, a successful submit too),
+    // false otherwise — so a caller like openManualLineModal() can save-then-proceed instead of just erroring.
     function saveRecon(thenSubmit) {
         const bankAccountId = document.getElementById('field-bank-account-id').value;
         const period = document.getElementById('field-period').value;
-        if (!bankAccountId) { toast('Select a Bank.', true); return; }
-        if (!period) { toast('Select the reconciliation month.', true); return; }
+        if (!bankAccountId) { toast('Select a Bank.', true); return Promise.resolve(false); }
+        if (!period) { toast('Select the reconciliation month.', true); return Promise.resolve(false); }
         const [year, month] = period.split('-').map(Number);
 
         const payload = {
@@ -1281,10 +1292,10 @@ html.afims-dark[data-bs-theme="dark"] #brModule .br-jev-posted { background:#152
         };
 
         setSaveButtons(true);
-        fetch(API + '/save', { method: 'POST', headers: jsonHeaders(), body: JSON.stringify(payload) })
+        return fetch(API + '/save', { method: 'POST', headers: jsonHeaders(), body: JSON.stringify(payload) })
             .then(r => r.json())
             .then(function (json) {
-                if (!json || !json.success) { toast((json && json.message) || 'Save failed.', true); return null; }
+                if (!json || !json.success) { toast((json && json.message) || 'Save failed.', true); return false; }
                 currentReconciliationId = json.data.reconciliation_id;
                 dirty = false;
                 document.getElementById('field-bank-account-id').disabled = true; // now an existing record
@@ -1292,7 +1303,7 @@ html.afims-dark[data-bs-theme="dark"] #brModule .br-jev-posted { background:#152
                 if (!thenSubmit) {
                     toast(json.data.approval_reset ? 'Saved as draft — the Prepared sign-off was cleared because the reconciliation changed.' : 'Saved as draft.');
                     loadList();
-                    return refreshApproval(currentReconciliationId);
+                    return refreshApproval(currentReconciliationId).then(() => true);
                 }
                 // Submit: the draft is saved; now mark it Prepared (the server checks it is Reconciled and who may prepare).
                 return fetch(API + '/' + currentReconciliationId + '/workflow', { method: 'POST', headers: jsonHeaders(), body: JSON.stringify({ action: 'prepare' }) })
@@ -1302,9 +1313,9 @@ html.afims-dark[data-bs-theme="dark"] #brModule .br-jev-posted { background:#152
                         toast('Saved as draft, but not submitted: ' + ((w && w.message) || 'it could not be marked Prepared.'), true);
                         return refreshApproval(currentReconciliationId);
                     })
-                    .then(() => loadList());
+                    .then(() => { loadList(); return true; });
             })
-            .catch(() => toast('Could not reach the server.', true))
+            .catch(() => { toast('Could not reach the server.', true); return false; })
             .finally(() => setSaveButtons(false));
     }
     function setSaveButtons(busy) {

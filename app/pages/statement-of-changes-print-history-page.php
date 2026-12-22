@@ -6,6 +6,9 @@ namespace PHPMaker2024\FIMS;
 // explicitly printed or downloaded (statement-of-changes-page.php records one here on each Print / Download).
 // Each row keeps a snapshot of the exact figures printed; "Check for changes" re-opens the statement for the
 // same filters and compares the live figures against that snapshot. "View printed copy" shows the stored figures.
+// Every print starts a DRAFT -> PREPARED -> REVIEWED -> CERTIFIED approval chain (same shape as Trial
+// Balance's / Balance Sheet's / Income Statement's); the grid shows CERTIFIED ("Approved") rows by
+// default, with a Status filter to review/act on rows still in progress.
 //   API: app/routes/statement_of_changes_print_log.php → BalanceSheetPrintLogService (fims.report_print_log, report_type='SC'). Prefix: sch_ / sch-.
 $_sch_api = rtrim((string) Config('API.FIMS_URL'), '/');
 $_sch_api = preg_match('~/api$~', $_sch_api) ? $_sch_api : $_sch_api . '/api';
@@ -57,6 +60,14 @@ $_sch_api = preg_match('~/api$~', $_sch_api) ? $_sch_api : $_sch_api . '/api';
                 <label class="nha-filter-label" for="sch-filter-search">Printed By</label>
                 <input type="text" id="sch-filter-search" class="nha-filter-select" placeholder="Search by name…">
             </div>
+            <div class="nha-filter-group">
+                <label class="nha-filter-label" for="sch-filter-status">Status</label>
+                <select id="sch-filter-status" class="nha-filter-select">
+                    <option value="approved">Approved (Certified)</option>
+                    <option value="pending">In progress (Draft/Prepared/Reviewed)</option>
+                    <option value="all">All</option>
+                </select>
+            </div>
         </div>
     </div>
 
@@ -71,11 +82,12 @@ $_sch_api = preg_match('~/api$~', $_sch_api) ? $_sch_api : $_sch_api . '/api';
                         <th class="text-center">Fiscal Year</th>
                         <th>Period Covered</th>
                         <th class="text-center">Action</th>
+                        <th class="text-center">Status</th>
                         <th class="text-end">Check</th>
                     </tr>
                 </thead>
                 <tbody id="sch-tbody">
-                    <tr><td colspan="6"><div class="nha-loader"><div class="nha-spinner-sm"></div> Loading…</div></td></tr>
+                    <tr><td colspan="7"><div class="nha-loader"><div class="nha-spinner-sm"></div> Loading…</div></td></tr>
                 </tbody>
             </table>
         </div>
@@ -120,6 +132,7 @@ function sch_boot() {
     $sch('sch-refresh')?.addEventListener('click', sch_load);
     $sch('sch-filter-fy')?.addEventListener('change', sch_load);
     $sch('sch-filter-search')?.addEventListener('input', () => { clearTimeout(sch_timer); sch_timer = setTimeout(sch_load, 300); });
+    $sch('sch-filter-status')?.addEventListener('change', sch_load);
     $sch('sch-x-close')?.addEventListener('click', sch_closeModal);
     $sch('sch-overlay')?.addEventListener('click', e => { if (e.target === $sch('sch-overlay')) sch_closeModal(); });
     document.addEventListener('keydown', e => { if (e.key === 'Escape') sch_closeModal(); });
@@ -131,12 +144,14 @@ else sch_boot();
 async function sch_load() {
     sch_hideError();
     const tbody = $sch('sch-tbody');
-    tbody.innerHTML = `<tr><td colspan="6"><div class="nha-loader"><div class="nha-spinner-sm"></div> Loading…</div></td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="7"><div class="nha-loader"><div class="nha-spinner-sm"></div> Loading…</div></td></tr>`;
     const params = new URLSearchParams({ report_type: 'SC', limit: '200' });
     const fy = $sch('sch-filter-fy').value;
     const search = $sch('sch-filter-search').value.trim();
+    const approval = $sch('sch-filter-status').value || 'approved';
     if (fy) params.set('fiscal_year', fy);
     if (search) params.set('search', search);
+    params.set('approval', approval);
     try {
         const res = await sch_authFetch(`${SCH_API}?${params}`);
         if (!res.ok) throw new Error('HTTP ' + res.status);
@@ -145,7 +160,7 @@ async function sch_load() {
         sch_fillYears(json.data || []);
         sch_render(json.data || []);
     } catch (e) {
-        tbody.innerHTML = `<tr><td colspan="6"><div class="nha-empty nha-empty-sm"><span class="nha-empty-title">Could not load print history.</span></div></td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="7"><div class="nha-empty nha-empty-sm"><span class="nha-empty-title">Could not load print history.</span></div></td></tr>`;
         sch_showError(e.message);
     }
 }
@@ -158,14 +173,34 @@ function sch_fillYears(rows) {
     sel.innerHTML = '<option value="">All Years</option>' + years.map(y => `<option value="${y}">${y}</option>`).join('');
 }
 
+const SCH_STAGE_NEXT = { DRAFT: 'prepare', PREPARED: 'review', REVIEWED: 'certify' };
+const SCH_STAGE_NEXT_LABEL = { DRAFT: 'Prepare', PREPARED: 'Review', REVIEWED: 'Certify (Approve)' };
+
 function sch_render(rows) {
     const tbody = $sch('sch-tbody');
     if (!rows.length) {
-        tbody.innerHTML = `<tr><td colspan="6"><div class="nha-empty nha-empty-sm"><span class="nha-empty-title">No prints recorded yet.</span></div></td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="7"><div class="nha-empty nha-empty-sm"><span class="nha-empty-title">No prints recorded yet.</span></div></td></tr>`;
         return;
     }
     const period = r => (r.period_from || r.period_to) ? `${sch_date(r.period_from) || '…'} – ${sch_date(r.period_to) || '…'}` : '—';
-    tbody.innerHTML = rows.map(r => `
+    tbody.innerHTML = rows.map(r => {
+        const a = r.approval || {};
+        const status = a.status || 'DRAFT';
+        const signOff = ['prepared', 'reviewed', 'certified']
+            .filter(k => a[k])
+            .map(k => `${k[0].toUpperCase() + k.slice(1)} by ${a[k].name}${a[k].position ? ' (' + a[k].position + ')' : ''} on ${sch_datetime(a[k].at)}`)
+            .join(' · ');
+        const badge = `<span class="nha-bdg" style="background:${a.color || '#6B7280'}22;color:${a.color || '#6B7280'};" title="${sch_esc(signOff)}">${sch_esc(status[0] + status.slice(1).toLowerCase())}</span>`;
+        const nextAction = SCH_STAGE_NEXT[status];
+        const canNext = nextAction === 'prepare' ? a.can_prepare : nextAction === 'review' ? a.can_review : nextAction === 'certify' ? a.can_certify : false;
+        let actionBtn = '';
+        if (nextAction && canNext) {
+            actionBtn = `<button type="button" class="nha-btn nha-btn-primary nha-btn-sm" onclick="sch_workflow(${r.print_log_id},'${nextAction}')">${SCH_STAGE_NEXT_LABEL[status]}</button>`;
+        }
+        const returnBtn = (status !== 'DRAFT' && a.can_return)
+            ? `<button type="button" class="nha-btn nha-btn-outline nha-btn-sm" onclick="sch_workflow(${r.print_log_id},'return')">Return to Draft</button>`
+            : '';
+        return `
         <tr>
             <td style="white-space:nowrap;">${sch_datetime(r.printed_at)}</td>
             <td>${sch_esc(r.printed_by_name || '—')}</td>
@@ -175,11 +210,25 @@ function sch_render(rows) {
                 <span class="nha-bdg ${r.action === 'download' ? 'nha-bdg-gray' : 'nha-bdg-green'}">${r.action === 'download' ? 'Download' : 'Print'}</span>
                 <small style="color:#888;">${(r.format || '').toUpperCase()}</small>
             </td>
+            <td class="text-center" style="white-space:nowrap;">${badge}<br>${actionBtn}${returnBtn}</td>
             <td class="text-end" style="white-space:nowrap;">
                 <button type="button" class="nha-btn nha-btn-outline nha-btn-sm" onclick="sch_viewCopy(${r.print_log_id})">View printed copy</button>
                 <button type="button" class="nha-btn nha-btn-primary nha-btn-sm" onclick="sch_checkChanges(${r.print_log_id})">Check for changes</button>
             </td>
-        </tr>`).join('');
+        </tr>`;
+    }).join('');
+}
+
+/* Move a print through the approval chain: prepare | review | certify | return. Re-loads the grid so
+   a row that just got Certified appears/disappears per the current Status filter. */
+async function sch_workflow(id, action) {
+    sch_hideError();
+    try {
+        const res = await sch_authFetch(`${SCH_API}/${id}/${action}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+        const json = await res.json();
+        if (!json.success) throw new Error(json.message || 'Could not update this print.');
+        sch_load();
+    } catch (e) { sch_showError(e.message); }
 }
 
 /* Re-open the Statement of Changes for the filters this copy was printed with, in verify mode (?verifyLog=ID). */

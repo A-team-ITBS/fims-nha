@@ -7,6 +7,9 @@ namespace PHPMaker2024\FIMS;
 // keeps a snapshot of the exact figures printed; "Check for changes" re-opens the statement for the same
 // filters (incl. View + Method) and compares the live figures against that snapshot. "View printed copy"
 // shows the stored figures.
+// Every print starts a DRAFT -> PREPARED -> REVIEWED -> CERTIFIED approval chain (same shape as Trial
+// Balance's / Balance Sheet's / Income Statement's / Statement of Changes's); the grid shows
+// CERTIFIED ("Approved") rows by default, with a Status filter to review/act on rows still in progress.
 //   API: app/routes/cash_flow_print_log.php → BalanceSheetPrintLogService (fims.report_print_log, report_type='CF'). Prefix: cfh_ / cfh-.
 $_cfh_api = rtrim((string) Config('API.FIMS_URL'), '/');
 $_cfh_api = preg_match('~/api$~', $_cfh_api) ? $_cfh_api : $_cfh_api . '/api';
@@ -58,6 +61,14 @@ $_cfh_api = preg_match('~/api$~', $_cfh_api) ? $_cfh_api : $_cfh_api . '/api';
                 <label class="nha-filter-label" for="cfh-filter-search">Printed By</label>
                 <input type="text" id="cfh-filter-search" class="nha-filter-select" placeholder="Search by name…">
             </div>
+            <div class="nha-filter-group">
+                <label class="nha-filter-label" for="cfh-filter-status">Status</label>
+                <select id="cfh-filter-status" class="nha-filter-select">
+                    <option value="approved">Approved (Certified)</option>
+                    <option value="pending">In progress (Draft/Prepared/Reviewed)</option>
+                    <option value="all">All</option>
+                </select>
+            </div>
         </div>
     </div>
 
@@ -73,11 +84,12 @@ $_cfh_api = preg_match('~/api$~', $_cfh_api) ? $_cfh_api : $_cfh_api . '/api';
                         <th>View / Method</th>
                         <th>Period Covered</th>
                         <th class="text-center">Action</th>
+                        <th class="text-center">Status</th>
                         <th class="text-end">Check</th>
                     </tr>
                 </thead>
                 <tbody id="cfh-tbody">
-                    <tr><td colspan="7"><div class="nha-loader"><div class="nha-spinner-sm"></div> Loading…</div></td></tr>
+                    <tr><td colspan="8"><div class="nha-loader"><div class="nha-spinner-sm"></div> Loading…</div></td></tr>
                 </tbody>
             </table>
         </div>
@@ -122,6 +134,7 @@ function cfh_boot() {
     $cfh('cfh-refresh')?.addEventListener('click', cfh_load);
     $cfh('cfh-filter-fy')?.addEventListener('change', cfh_load);
     $cfh('cfh-filter-search')?.addEventListener('input', () => { clearTimeout(cfh_timer); cfh_timer = setTimeout(cfh_load, 300); });
+    $cfh('cfh-filter-status')?.addEventListener('change', cfh_load);
     $cfh('cfh-x-close')?.addEventListener('click', cfh_closeModal);
     $cfh('cfh-overlay')?.addEventListener('click', e => { if (e.target === $cfh('cfh-overlay')) cfh_closeModal(); });
     document.addEventListener('keydown', e => { if (e.key === 'Escape') cfh_closeModal(); });
@@ -133,12 +146,14 @@ else cfh_boot();
 async function cfh_load() {
     cfh_hideError();
     const tbody = $cfh('cfh-tbody');
-    tbody.innerHTML = `<tr><td colspan="7"><div class="nha-loader"><div class="nha-spinner-sm"></div> Loading…</div></td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="8"><div class="nha-loader"><div class="nha-spinner-sm"></div> Loading…</div></td></tr>`;
     const params = new URLSearchParams({ report_type: 'CF', limit: '200' });
     const fy = $cfh('cfh-filter-fy').value;
     const search = $cfh('cfh-filter-search').value.trim();
+    const approval = $cfh('cfh-filter-status').value || 'approved';
     if (fy) params.set('fiscal_year', fy);
     if (search) params.set('search', search);
+    params.set('approval', approval);
     try {
         const res = await cfh_authFetch(`${CFH_API}?${params}`);
         if (!res.ok) throw new Error('HTTP ' + res.status);
@@ -147,7 +162,7 @@ async function cfh_load() {
         cfh_fillYears(json.data || []);
         cfh_render(json.data || []);
     } catch (e) {
-        tbody.innerHTML = `<tr><td colspan="7"><div class="nha-empty nha-empty-sm"><span class="nha-empty-title">Could not load print history.</span></div></td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="8"><div class="nha-empty nha-empty-sm"><span class="nha-empty-title">Could not load print history.</span></div></td></tr>`;
         cfh_showError(e.message);
     }
 }
@@ -162,14 +177,34 @@ function cfh_fillYears(rows) {
 
 function cfh_cap(s) { return s ? (s.charAt(0).toUpperCase() + s.slice(1)) : ''; }
 
+const CFH_STAGE_NEXT = { DRAFT: 'prepare', PREPARED: 'review', REVIEWED: 'certify' };
+const CFH_STAGE_NEXT_LABEL = { DRAFT: 'Prepare', PREPARED: 'Review', REVIEWED: 'Certify (Approve)' };
+
 function cfh_render(rows) {
     const tbody = $cfh('cfh-tbody');
     if (!rows.length) {
-        tbody.innerHTML = `<tr><td colspan="7"><div class="nha-empty nha-empty-sm"><span class="nha-empty-title">No prints recorded yet.</span></div></td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="8"><div class="nha-empty nha-empty-sm"><span class="nha-empty-title">No prints recorded yet.</span></div></td></tr>`;
         return;
     }
     const period = r => (r.period_from || r.period_to) ? `${cfh_date(r.period_from) || '…'} – ${cfh_date(r.period_to) || '…'}` : '—';
-    tbody.innerHTML = rows.map(r => `
+    tbody.innerHTML = rows.map(r => {
+        const a = r.approval || {};
+        const status = a.status || 'DRAFT';
+        const signOff = ['prepared', 'reviewed', 'certified']
+            .filter(k => a[k])
+            .map(k => `${k[0].toUpperCase() + k.slice(1)} by ${a[k].name}${a[k].position ? ' (' + a[k].position + ')' : ''} on ${cfh_datetime(a[k].at)}`)
+            .join(' · ');
+        const badge = `<span class="nha-bdg" style="background:${a.color || '#6B7280'}22;color:${a.color || '#6B7280'};" title="${cfh_esc(signOff)}">${cfh_esc(status[0] + status.slice(1).toLowerCase())}</span>`;
+        const nextAction = CFH_STAGE_NEXT[status];
+        const canNext = nextAction === 'prepare' ? a.can_prepare : nextAction === 'review' ? a.can_review : nextAction === 'certify' ? a.can_certify : false;
+        let actionBtn = '';
+        if (nextAction && canNext) {
+            actionBtn = `<button type="button" class="nha-btn nha-btn-primary nha-btn-sm" onclick="cfh_workflow(${r.print_log_id},'${nextAction}')">${CFH_STAGE_NEXT_LABEL[status]}</button>`;
+        }
+        const returnBtn = (status !== 'DRAFT' && a.can_return)
+            ? `<button type="button" class="nha-btn nha-btn-outline nha-btn-sm" onclick="cfh_workflow(${r.print_log_id},'return')">Return to Draft</button>`
+            : '';
+        return `
         <tr>
             <td style="white-space:nowrap;">${cfh_datetime(r.printed_at)}</td>
             <td>${cfh_esc(r.printed_by_name || '—')}</td>
@@ -180,11 +215,25 @@ function cfh_render(rows) {
                 <span class="nha-bdg ${r.action === 'download' ? 'nha-bdg-gray' : 'nha-bdg-green'}">${r.action === 'download' ? 'Download' : 'Print'}</span>
                 <small style="color:#888;">${(r.format || '').toUpperCase()}</small>
             </td>
+            <td class="text-center" style="white-space:nowrap;">${badge}<br>${actionBtn}${returnBtn}</td>
             <td class="text-end" style="white-space:nowrap;">
                 <button type="button" class="nha-btn nha-btn-outline nha-btn-sm" onclick="cfh_viewCopy(${r.print_log_id})">View printed copy</button>
                 <button type="button" class="nha-btn nha-btn-primary nha-btn-sm" onclick="cfh_checkChanges(${r.print_log_id})">Check for changes</button>
             </td>
-        </tr>`).join('');
+        </tr>`;
+    }).join('');
+}
+
+/* Move a print through the approval chain: prepare | review | certify | return. Re-loads the grid so
+   a row that just got Certified appears/disappears per the current Status filter. */
+async function cfh_workflow(id, action) {
+    cfh_hideError();
+    try {
+        const res = await cfh_authFetch(`${CFH_API}/${id}/${action}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+        const json = await res.json();
+        if (!json.success) throw new Error(json.message || 'Could not update this print.');
+        cfh_load();
+    } catch (e) { cfh_showError(e.message); }
 }
 
 /* Re-open the Statement of Cash Flows for the filters this copy was printed with, in verify mode

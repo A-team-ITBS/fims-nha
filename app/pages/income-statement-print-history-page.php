@@ -7,6 +7,9 @@ namespace PHPMaker2024\FIMS;
 // of the exact figures that were printed; "Check for changes" re-opens the Income Statement for the same
 // filters and compares the live figures against that snapshot, so you can tell whether anything was edited
 // after the copy was printed. "View printed copy" shows the stored figures as they were.
+// Every print starts a DRAFT -> PREPARED -> REVIEWED -> CERTIFIED approval chain (same shape as Trial
+// Balance's / Balance Sheet's / Bank Reconciliation's); the grid shows CERTIFIED ("Approved") rows by
+// default, with a Status filter to review/act on rows still in progress.
 //   API: app/routes/income_statement_print_log.php → BalanceSheetPrintLogService (table fims.report_print_log, report_type='IS'). Prefix: iph_ / iph-.
 $_iph_api = rtrim((string) Config('API.FIMS_URL'), '/');
 $_iph_api = preg_match('~/api$~', $_iph_api) ? $_iph_api : $_iph_api . '/api';
@@ -58,6 +61,14 @@ $_iph_api = preg_match('~/api$~', $_iph_api) ? $_iph_api : $_iph_api . '/api';
                 <label class="nha-filter-label" for="iph-filter-search">Printed By</label>
                 <input type="text" id="iph-filter-search" class="nha-filter-select" placeholder="Search by name…">
             </div>
+            <div class="nha-filter-group">
+                <label class="nha-filter-label" for="iph-filter-status">Status</label>
+                <select id="iph-filter-status" class="nha-filter-select">
+                    <option value="approved">Approved (Certified)</option>
+                    <option value="pending">In progress (Draft/Prepared/Reviewed)</option>
+                    <option value="all">All</option>
+                </select>
+            </div>
         </div>
     </div>
 
@@ -73,11 +84,12 @@ $_iph_api = preg_match('~/api$~', $_iph_api) ? $_iph_api : $_iph_api . '/api';
                         <th>View</th>
                         <th>Period Covered</th>
                         <th class="text-center">Action</th>
+                        <th class="text-center">Status</th>
                         <th class="text-end">Check</th>
                     </tr>
                 </thead>
                 <tbody id="iph-tbody">
-                    <tr><td colspan="7"><div class="nha-loader"><div class="nha-spinner-sm"></div> Loading…</div></td></tr>
+                    <tr><td colspan="8"><div class="nha-loader"><div class="nha-spinner-sm"></div> Loading…</div></td></tr>
                 </tbody>
             </table>
         </div>
@@ -122,6 +134,7 @@ function iph_boot() {
     $iph('iph-refresh')?.addEventListener('click', iph_load);
     $iph('iph-filter-fy')?.addEventListener('change', iph_load);
     $iph('iph-filter-search')?.addEventListener('input', () => { clearTimeout(iph_timer); iph_timer = setTimeout(iph_load, 300); });
+    $iph('iph-filter-status')?.addEventListener('change', iph_load);
     $iph('iph-x-close')?.addEventListener('click', iph_closeModal);
     $iph('iph-overlay')?.addEventListener('click', e => { if (e.target === $iph('iph-overlay')) iph_closeModal(); });
     document.addEventListener('keydown', e => { if (e.key === 'Escape') iph_closeModal(); });
@@ -133,12 +146,14 @@ else iph_boot();
 async function iph_load() {
     iph_hideError();
     const tbody = $iph('iph-tbody');
-    tbody.innerHTML = `<tr><td colspan="7"><div class="nha-loader"><div class="nha-spinner-sm"></div> Loading…</div></td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="8"><div class="nha-loader"><div class="nha-spinner-sm"></div> Loading…</div></td></tr>`;
     const params = new URLSearchParams({ report_type: 'IS', limit: '200' });
     const fy = $iph('iph-filter-fy').value;
     const search = $iph('iph-filter-search').value.trim();
+    const approval = $iph('iph-filter-status').value || 'approved';
     if (fy) params.set('fiscal_year', fy);
     if (search) params.set('search', search);
+    params.set('approval', approval);
     try {
         const res = await iph_authFetch(`${IPH_API}?${params}`);
         if (!res.ok) throw new Error('HTTP ' + res.status);
@@ -147,7 +162,7 @@ async function iph_load() {
         iph_fillYears(json.data || []);
         iph_render(json.data || []);
     } catch (e) {
-        tbody.innerHTML = `<tr><td colspan="7"><div class="nha-empty nha-empty-sm"><span class="nha-empty-title">Could not load print history.</span></div></td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="8"><div class="nha-empty nha-empty-sm"><span class="nha-empty-title">Could not load print history.</span></div></td></tr>`;
         iph_showError(e.message);
     }
 }
@@ -160,15 +175,35 @@ function iph_fillYears(rows) {
     sel.innerHTML = '<option value="">All Years</option>' + years.map(y => `<option value="${y}">${y}</option>`).join('');
 }
 
+const IPH_STAGE_NEXT = { DRAFT: 'prepare', PREPARED: 'review', REVIEWED: 'certify' };
+const IPH_STAGE_NEXT_LABEL = { DRAFT: 'Prepare', PREPARED: 'Review', REVIEWED: 'Certify (Approve)' };
+
 function iph_render(rows) {
     const tbody = $iph('iph-tbody');
     if (!rows.length) {
-        tbody.innerHTML = `<tr><td colspan="7"><div class="nha-empty nha-empty-sm"><span class="nha-empty-title">No prints recorded yet.</span></div></td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="8"><div class="nha-empty nha-empty-sm"><span class="nha-empty-title">No prints recorded yet.</span></div></td></tr>`;
         return;
     }
     const viewLabel = v => v ? (v.charAt(0).toUpperCase() + v.slice(1)) : '—';
     const period = r => (r.period_from || r.period_to) ? `${iph_date(r.period_from) || '…'} – ${iph_date(r.period_to) || '…'}` : '—';
-    tbody.innerHTML = rows.map(r => `
+    tbody.innerHTML = rows.map(r => {
+        const a = r.approval || {};
+        const status = a.status || 'DRAFT';
+        const signOff = ['prepared', 'reviewed', 'certified']
+            .filter(k => a[k])
+            .map(k => `${k[0].toUpperCase() + k.slice(1)} by ${a[k].name}${a[k].position ? ' (' + a[k].position + ')' : ''} on ${iph_datetime(a[k].at)}`)
+            .join(' · ');
+        const badge = `<span class="nha-bdg" style="background:${a.color || '#6B7280'}22;color:${a.color || '#6B7280'};" title="${iph_esc(signOff)}">${iph_esc(status[0] + status.slice(1).toLowerCase())}</span>`;
+        const nextAction = IPH_STAGE_NEXT[status];
+        const canNext = nextAction === 'prepare' ? a.can_prepare : nextAction === 'review' ? a.can_review : nextAction === 'certify' ? a.can_certify : false;
+        let actionBtn = '';
+        if (nextAction && canNext) {
+            actionBtn = `<button type="button" class="nha-btn nha-btn-primary nha-btn-sm" onclick="iph_workflow(${r.print_log_id},'${nextAction}')">${IPH_STAGE_NEXT_LABEL[status]}</button>`;
+        }
+        const returnBtn = (status !== 'DRAFT' && a.can_return)
+            ? `<button type="button" class="nha-btn nha-btn-outline nha-btn-sm" onclick="iph_workflow(${r.print_log_id},'return')">Return to Draft</button>`
+            : '';
+        return `
         <tr>
             <td style="white-space:nowrap;">${iph_datetime(r.printed_at)}</td>
             <td>${iph_esc(r.printed_by_name || '—')}</td>
@@ -179,11 +214,25 @@ function iph_render(rows) {
                 <span class="nha-bdg ${r.action === 'download' ? 'nha-bdg-gray' : 'nha-bdg-green'}">${r.action === 'download' ? 'Download' : 'Print'}</span>
                 <small style="color:#888;">${(r.format || '').toUpperCase()}</small>
             </td>
+            <td class="text-center" style="white-space:nowrap;">${badge}<br>${actionBtn}${returnBtn}</td>
             <td class="text-end" style="white-space:nowrap;">
                 <button type="button" class="nha-btn nha-btn-outline nha-btn-sm" onclick="iph_viewCopy(${r.print_log_id})">View printed copy</button>
                 <button type="button" class="nha-btn nha-btn-primary nha-btn-sm" onclick="iph_checkChanges(${r.print_log_id})">Check for changes</button>
             </td>
-        </tr>`).join('');
+        </tr>`;
+    }).join('');
+}
+
+/* Move a print through the approval chain: prepare | review | certify | return. Re-loads the grid so
+   a row that just got Certified appears/disappears per the current Status filter. */
+async function iph_workflow(id, action) {
+    iph_hideError();
+    try {
+        const res = await iph_authFetch(`${IPH_API}/${id}/${action}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+        const json = await res.json();
+        if (!json.success) throw new Error(json.message || 'Could not update this print.');
+        iph_load();
+    } catch (e) { iph_showError(e.message); }
 }
 
 /* Re-open the Income Statement for the filters this copy was printed with, in verify mode (?verifyLog=ID).
