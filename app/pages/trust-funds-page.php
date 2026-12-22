@@ -895,7 +895,16 @@ async function tfl_view(id) {
             tfl_vrow(type === TFL_OR ? 'Date' : 'Date of SARO', has(d.date) ? tfl_esc(tfl_fmtDate(d.date)) : tfl_dash),
         ];
         if (has(d.description)) info.unshift(tfl_vrow('Name / Title', tfl_esc(d.description)));
-        if (has(d.bank_account_no)) info.push(tfl_vrow('Bank Account No.', tfl_esc(d.bank_account_no)));
+        // the Funding Agency's bank account, kept on the Trust Fund (bank_account_id; the API reads the account's details) — right under the agency; an old record with only a typed number keeps that row
+        const bank = d.bank_account;
+        if (type === TFL_TRUST && (bank || !has(d.bank_account_no))) {
+            const tp = { CURRENT: 'Current', SAVINGS: 'Savings', NON_DRAWING_SAVINGS: 'Non-Drawing Savings', TIME_DEPOSIT: 'Time Deposit', TRUST: 'Trust' }[String(bank?.account_type || '').trim().toUpperCase()] || String(bank?.account_type || '').trim();
+            const desc = bank ? [String(bank.bank_name || '').trim(), tp].filter(Boolean).join(' · ') : '';
+            info.splice(1, 0, tfl_vrow('Bank Account', bank
+                ? `<span class="nha-mono">${tfl_esc(bank.account_number || '')}</span>${desc ? ` <span class="tflv-muted">— ${tfl_esc(desc)}</span>` : ''}${String(bank.account_name || '').trim() ? `<div class="tflv-muted">${tfl_esc(bank.account_name)}</div>` : ''}`
+                : tfl_dash));
+        }
+        if (has(d.bank_account_no) && !(type === TFL_TRUST && bank)) info.push(tfl_vrow('Bank Account No.', tfl_esc(d.bank_account_no)));
         if (has(d.remarks)) info.push(tfl_vrow('Remarks', tfl_esc(d.remarks)));
         html += tfl_vsec('Fund Information', `<div class="tflv-info">${info.join('')}</div>`);
 

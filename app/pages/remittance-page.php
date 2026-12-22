@@ -2,7 +2,7 @@
 
 namespace PHPMaker2024\FIMS;
 
-/**
+/*
  * remittance-page.php — Remittance (Payroll menu; page title "Deductions & Remittances"). The deductions withheld in each
  * imported payroll month (Payroll Management) are what is remitted. ONE row per month; expanding it lists its agencies,
  * each with its own "Create DV" (one remittance DV per agency: claimant = the agency, Dr its Due to … and government share,
@@ -12,7 +12,7 @@ namespace PHPMaker2024\FIMS;
  */
 @session_start();
 $_dr_api = rtrim((string) Config('API.FIMS_URL'), '/');
-$_dr_api = preg_match('~/api$~', $_dr_api) ? $_dr_api : $_dr_api . '/api';
+$_dr_api = preg_match('~/api$~', $_dr_api) ? $_dr_api : $_dr_api.'/api';
 ?>
 <link rel="stylesheet" href="<?php echo GetUrl('_shared/css/nha-fims.css'); ?>?v=<?php echo @filemtime(dirname(__DIR__, 2).'/_shared/css/nha-fims.css'); ?>" />
 <style>
@@ -163,8 +163,8 @@ $_dr_api = preg_match('~/api$~', $_dr_api) ? $_dr_api : $_dr_api . '/api';
 /* ══════════════════════════════════════════════════════════════
    DEDUCTIONS & REMITTANCES   prefix: dr_
 ═══════════════════════════════════════════════════════════════ */
-const DR_API = <?= json_encode($_dr_api) ?>;
-const DR_VOUCHER_URL = <?= json_encode(GetUrl('Voucher')) ?>; // DVs: ?remittance= (new remittance DV), ?dv= (view)
+const DR_API = <?php echo json_encode($_dr_api); ?>;
+const DR_VOUCHER_URL = <?php echo json_encode(GetUrl('Voucher')); ?>; // DVs: ?remittance= (new remittance DV), ?dv= (view)
 const DR_MONTHS = ['January','February','March','April','May','June','July','August','September','October','November','December'];
 // an agency of a month
 const DR_STATUS = {
@@ -603,5 +603,5 @@ else dr_boot();
 </script>
 <?php
 // the BIR line's BIR 1601-C through the shared print preview (prp_open({ fiscal_yr, month }, { type: 'BIR1601C' }))
-include_once __DIR__ . '/readone/print-preview-readone.php';
+include_once __DIR__.'/readone/print-preview-readone.php';
 ?>

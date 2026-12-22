@@ -1,4 +1,5 @@
 <?php
+
 namespace PHPMaker2024\FIMS;
 
 // Disbursement Voucher VIEW modal — a partial included by app/pages/voucher.php (not a page of its
@@ -12,7 +13,7 @@ namespace PHPMaker2024\FIMS;
 // Fonts and nha-fims.css are loaded by the including page.
 if (!isset($_vr_api)) {
     $_vr_api = rtrim((string) Config('API.FIMS_URL'), '/');
-    $_vr_api = preg_match('~/api$~', $_vr_api) ? $_vr_api : $_vr_api . '/api';
+    $_vr_api = preg_match('~/api$~', $_vr_api) ? $_vr_api : $_vr_api.'/api';
 }
 // Mirrors DisbursementVoucherService::authorizeTransition() for UX only (hiding a button here is
 // cosmetic — the API is what actually enforces it); superadmin (uac.users.user_level_id = '-1')
@@ -21,15 +22,15 @@ if (!isset($_vr_api)) {
 // inlined the same way $_vr_rcId already was. NOT IsSysAdmin(), which only tracks PHPMaker's own
 // hardcoded admin-login path and is never true for a DB-authenticated user.
 $_vr_currentUserId = (int) CurrentUserID();
-$_vr_userRow        = $_vr_currentUserId > 0
+$_vr_userRow = $_vr_currentUserId > 0
     ? ExecuteRow("SELECT user_level_id, rc_id FROM uac.users WHERE user_id = {$_vr_currentUserId}", 'DB')
     : null;
-$_vr_isSysAdmin    = !$_vr_userRow || SameText((string) $_vr_userRow['user_level_id'], '-1');
-$_vr_rcId          = $_vr_isSysAdmin ? null : ($_vr_userRow['rc_id'] ?? null);
+$_vr_isSysAdmin = !$_vr_userRow || SameText((string) $_vr_userRow['user_level_id'], '-1');
+$_vr_rcId = $_vr_isSysAdmin ? null : ($_vr_userRow['rc_id'] ?? null);
 // Which role cards this user sees ($_vf_showBoxA / $_vf_showBoxB / $_vf_showAcct) — the SAME cards the add / edit form shows while the DV is a draft;
 // once it is submitted they live here (the View modal is the DV's form from FMD on).
 if (!isset($_vf_showBoxA)) {
-    include __DIR__ . '/card-roles.php';
+    include __DIR__.'/card-roles.php';
 }
 ?>
 
@@ -401,20 +402,20 @@ if (!isset($_vf_showBoxA)) {
    DISBURSEMENT VOUCHER VIEW / PRINT MODAL   prefix: vr_
 ═══════════════════════════════════════════════════════════════ */
 
-const VR_API = <?= json_encode($_vr_api) ?>;
-const VR_IS_SYSADMIN     = <?= json_encode((bool) $_vr_isSysAdmin) ?>;
-const VR_CURRENT_USER_ID = <?= json_encode($_vr_currentUserId) ?>;
-const VR_RC_ID           = <?= json_encode($_vr_rcId) ?>;
+const VR_API = <?php echo json_encode($_vr_api); ?>;
+const VR_IS_SYSADMIN     = <?php echo json_encode((bool) $_vr_isSysAdmin); ?>;
+const VR_CURRENT_USER_ID = <?php echo json_encode($_vr_currentUserId); ?>;
+const VR_RC_ID           = <?php echo json_encode($_vr_rcId); ?>;
 // Mirrors DisbursementVoucherService::STAGE_HOLDER_RC — UX only, server is authoritative.
 const VR_STAGE_HOLDER_RC = { FOR_FMD_REVIEW: '013', FOR_ACCOUNTING: '012', FOR_DIVISION_MANAGER: '012', FOR_DEPARTMENT_MANAGER: '012', FOR_TREASURY: '014' };
 // Role cards (card-roles.php): Box A = Originating, Box B = FMD, Acct = Accounting — each + superadmin. Display only.
-const VR_SHOW_BOX_A = <?= $_vf_showBoxA ? 'true' : 'false' ?>;
-const VR_SHOW_BOX_B = <?= $_vf_showBoxB ? 'true' : 'false' ?>;
-const VR_SHOW_ACCT  = <?= $_vf_showAcct ? 'true' : 'false' ?>;
+const VR_SHOW_BOX_A = <?php echo $_vf_showBoxA ? 'true' : 'false'; ?>;
+const VR_SHOW_BOX_B = <?php echo $_vf_showBoxB ? 'true' : 'false'; ?>;
+const VR_SHOW_ACCT  = <?php echo $_vf_showAcct ? 'true' : 'false'; ?>;
 // The FORM shows only the viewer's own cards (FMD: Obligation, Object Code, Funds Certification; Accounting: Accounting Entry, Pre-Audit, Journal, Accounting Certification).
 // The PRINT PREVIEW is cumulative — Originating → FMD → Accounting — so Accounting still sees FMD's Obligation / Object Code boxes there (not as cards).
 const VR_SEE_BOX_B  = VR_SHOW_BOX_B || VR_SHOW_ACCT;   // preview only
-const VR_ME = { name: <?= json_encode($_vf_meName, JSON_UNESCAPED_UNICODE) ?>, title: <?= json_encode($_vf_meTitle, JSON_UNESCAPED_UNICODE) ?> };   // the signed-in user — the certifying-officer boxes fill in with them
+const VR_ME = { name: <?php echo json_encode($_vf_meName, JSON_UNESCAPED_UNICODE); ?>, title: <?php echo json_encode($_vf_meTitle, JSON_UNESCAPED_UNICODE); ?> };   // the signed-in user — the certifying-officer boxes fill in with them
 const VR_RO_OBL     = true;   // the Obligation (Box B) figures come from the COB / RFA records — nobody types them
 const $vr = id => document.getElementById(id);
 let vr_id  = 0;
@@ -462,11 +463,10 @@ async function vr_open(id) {
     }
 }
 
-/* ── Live Print Preview (right pane) ── the official DV PDF (DvPrintService, POST print/dv with format pdf — the same payload
-   vr_print() opens in the shared print preview, prp_dvPayload()), shown beside the details like Process RFA's preview. The
-   modal widens to full size while it shows. Only the newest load may fill the pane (vr_previewSeq). */
+/* ── Live Print Preview (right pane) ── the DV as HTML (DvHtmlService, POST print/dv with preview — the same payload vr_print()
+   opens in the shared print preview, prp_dvPayload()), shown beside the details like Process RFA's preview. The modal widens
+   to full size while it shows. Only the newest load may fill the pane (vr_previewSeq). */
 let vr_previewSeq = 0;
-let vr_previewUrl = null;
 
 async function vr_loadPreview(dv) {
     const seq   = ++vr_previewSeq;
@@ -498,24 +498,10 @@ async function vr_loadPreview(dv) {
         }
         if (!res.ok || !json.success || !(json.data || Array.isArray(json.pages))) throw new Error(json.message || `Request failed (${res.status}).`);
         if (seq !== vr_previewSeq) return;
-        // page images (like the RFA preview — no PDF viewer controls, the zoom in the pane's header); else the PDF
+        // the form as HTML (like the RFA preview — no PDF viewer controls, the zoom in the pane's header)
         const zoomBar = prp_zoomBar(pane.querySelector('.vr-preview-hdr'), () => $vr('vr-preview-frame'));
-        zoomBar.el.hidden = !Array.isArray(json.pages);
-        if (Array.isArray(json.pages)) {
-            if (vr_previewUrl) { URL.revokeObjectURL(vr_previewUrl); vr_previewUrl = null; }
-            prp_showPages(frame, json.pages, zoomBar.zoom());
-            msg.hidden = true;
-            return;
-        }
-        frame.removeAttribute('sandbox');
-        frame.removeAttribute('srcdoc');
-        const bin = atob(json.data);
-        const bytes = new Uint8Array(bin.length);
-        for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-        if (vr_previewUrl) URL.revokeObjectURL(vr_previewUrl);
-        vr_previewUrl = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
-        frame.src = vr_previewUrl + '#view=FitH';
-        frame.hidden = false;
+        zoomBar.el.hidden = false;
+        prp_showHtml(frame, json.html, zoomBar.zoom());
         msg.hidden = true;
     } catch (e) {
         if (seq !== vr_previewSeq) return;
@@ -530,7 +516,6 @@ function vr_hidePreview() {
     if (pane) pane.hidden = true;
     const frame = $vr('vr-preview-frame');
     if (frame) { frame.hidden = true; frame.removeAttribute('src'); frame.removeAttribute('srcdoc'); }
-    if (vr_previewUrl) { URL.revokeObjectURL(vr_previewUrl); vr_previewUrl = null; }
     const modal = $vr('vr-overlay').querySelector('.nha-modal');
     modal?.classList.remove('u-modal-full');
     modal?.classList.add('u-modal-xl');
@@ -2800,5 +2785,5 @@ function vr_esc(text) {
 </script>
 <?php
 // Print → the shared print preview (prp_open + the prp_dvPayload helper).
-include_once __DIR__ . '/../readone/print-preview-readone.php';
+include_once __DIR__.'/../readone/print-preview-readone.php';
 ?>

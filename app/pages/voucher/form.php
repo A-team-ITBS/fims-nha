@@ -1,4 +1,5 @@
 <?php
+
 namespace PHPMaker2024\FIMS;
 
 // Disbursement Voucher ADD / EDIT modal — a partial included by app/pages/voucher.php (not a page of
@@ -18,11 +19,11 @@ namespace PHPMaker2024\FIMS;
 // Fonts and nha-fims.css are loaded by the including page.
 if (!isset($_vf_api)) {
     $_vf_api = rtrim((string) Config('API.FIMS_URL'), '/');
-    $_vf_api = preg_match('~/api$~', $_vf_api) ? $_vf_api : $_vf_api . '/api';
+    $_vf_api = preg_match('~/api$~', $_vf_api) ? $_vf_api : $_vf_api.'/api';
 }
 
 if (!isset($_vf_showBoxA)) {
-    include __DIR__ . '/card-roles.php';   // $_vf_showBoxA / $_vf_showBoxB / $_vf_showAcct — who sees which role card
+    include __DIR__.'/card-roles.php';   // $_vf_showBoxA / $_vf_showBoxB / $_vf_showAcct — who sees which role card
 }
 ?>
 
@@ -607,7 +608,7 @@ html.afims-dark[data-bs-theme="dark"] #vf-root :is(input, select, textarea):is(:
                      Dr each RFA account line, Cr each deduction's / ATC's payable account, Cr Accounts Payable for the net.
                      Display only — nothing here is sent on save; Accounting still prepares the real entry at FOR_ACCOUNTING.
                      The monthly Remittance DV shows this same section for its own entry (Dr the liabilities, Cr Accounts Payable — vf_renderRemitEntry()). ══ -->
-                <div class="vf-doc-section" id="vf-sec-acct-prev"<?= $_vf_showAcct ? '' : ' hidden' ?>>
+                <div class="vf-doc-section" id="vf-sec-acct-prev"<?php echo $_vf_showAcct ? '' : ' hidden'; ?>>
                     <p class="vf-doc-section-hdr" id="vf-sec-acct-hdr">Accounting Entry (Box B)</p>
                     <div class="vf-card vf-ap-card">
                         <table class="vf-ap-table">
@@ -651,7 +652,7 @@ html.afims-dark[data-bs-theme="dark"] #vf-root :is(input, select, textarea):is(:
                 <!-- ══ CERTIFICATION (BOX A) — the Originating office's certifying officer, printed in Box A of the DV form
                      (DvPrintService: cert_officer1_name / _title). Typed in for now: it feeds the live preview, and is not saved
                      with the voucher yet. ══ -->
-                <div class="vf-doc-section" id="vf-sec-box-a"<?= $_vf_showBoxA ? '' : ' hidden style="display:none"' ?>>
+                <div class="vf-doc-section" id="vf-sec-box-a"<?php echo $_vf_showBoxA ? '' : ' hidden style="display:none"'; ?>>
                     <p class="vf-doc-section-hdr">Certification (Box A)</p>
                     <div class="vf-card">
                         <div class="vf-grid2">
@@ -675,7 +676,7 @@ html.afims-dark[data-bs-theme="dark"] #vf-root :is(input, select, textarea):is(:
                      Year, Available Amount. vf_refreshBoxB() fills it from GET /voucher/box-b (DisbursementVoucherService::fetchBoxB(),
                      the COB's own balance figures) whenever the selected RFAs change; FMD checks each figure and may type over it,
                      Available Amount follows. Not saved with the voucher yet. ══ -->
-                <div class="vf-doc-section" id="vf-sec-box-b"<?= $_vf_showBoxB ? '' : ' hidden style="display:none"' ?>>
+                <div class="vf-doc-section" id="vf-sec-box-b"<?php echo $_vf_showBoxB ? '' : ' hidden style="display:none"'; ?>>
                     <p class="vf-doc-section-hdr">Obligation (Box B)</p>
                     <p class="vf-hint" style="margin:0 0 10px;font-size:var(--fs-base);">Filled in by FIMS from the COB and RFA records — read only.</p>
                     <div class="vf-card vf-bb-card">
@@ -699,7 +700,7 @@ html.afims-dark[data-bs-theme="dark"] #vf-root :is(input, select, textarea):is(:
                 <!-- ══ OBJECT CODE (BOX B) + FUNDS CERTIFICATION — FMD's / superadmin's, with Obligation (Box B) above. The first card
                      reads off the form (DV no., the selected RFA(s), what they have left, what this DV takes: vf_refreshObjCode());
                      the certification is typed in for now — its officer prints as Box B's FMD signer (fmd_officer_name), not saved yet. ══ -->
-                <div class="vf-doc-section" id="vf-sec-objcode"<?= $_vf_showBoxB ? '' : ' hidden style="display:none"' ?>>
+                <div class="vf-doc-section" id="vf-sec-objcode"<?php echo $_vf_showBoxB ? '' : ' hidden style="display:none"'; ?>>
                     <p class="vf-doc-section-hdr">Object Code (Box B)</p>
                     <div class="vf-card vf-bb-card">
                         <table class="vf-ledger vf-bb vf-oc"><tbody>
@@ -712,7 +713,7 @@ html.afims-dark[data-bs-theme="dark"] #vf-root :is(input, select, textarea):is(:
                     </div>
                 </div>
 
-                <div class="vf-doc-section" id="vf-sec-fundscert"<?= $_vf_showBoxB ? '' : ' hidden style="display:none"' ?>>
+                <div class="vf-doc-section" id="vf-sec-fundscert"<?php echo $_vf_showBoxB ? '' : ' hidden style="display:none"'; ?>>
                     <p class="vf-doc-section-hdr">Funds Certification</p>
                     <div class="vf-card">
                         <!-- the SARO the RFA(s) draw on + its NCAs' bank accounts (fetchBoxB's fund_saro), read-only; FMD picks the bank in the View modal -->
@@ -741,7 +742,7 @@ html.afims-dark[data-bs-theme="dark"] #vf-root :is(input, select, textarea):is(:
                      Typed / ticked in for now, not saved with the voucher; the certifying officer prints as Box B's accountant (accountant_name).
                      The checklist's tax line names the DV's own ATC codes
                      (vf_refreshAcctChecklist(), re-run by vf_schedulePreview()); the RFA line is ticked once an RFA is selected. ══ -->
-                <div class="vf-doc-section" id="vf-sec-preaudit"<?= $_vf_showAcct ? '' : ' hidden style="display:none"' ?>>
+                <div class="vf-doc-section" id="vf-sec-preaudit"<?php echo $_vf_showAcct ? '' : ' hidden style="display:none"'; ?>>
                     <p class="vf-doc-section-hdr">Pre-Audit Checklist</p>
                     <div class="vf-card">
                         <div class="vf-chk-list" id="vf-pa-list">
@@ -756,7 +757,7 @@ html.afims-dark[data-bs-theme="dark"] #vf-root :is(input, select, textarea):is(:
                     </div>
                 </div>
 
-                <div class="vf-doc-section" id="vf-sec-journal"<?= $_vf_showAcct ? '' : ' hidden style="display:none"' ?>>
+                <div class="vf-doc-section" id="vf-sec-journal"<?php echo $_vf_showAcct ? '' : ' hidden style="display:none"'; ?>>
                     <p class="vf-doc-section-hdr">Journal</p>
                     <div class="vf-card">
                         <div class="vf-grid3">
@@ -785,7 +786,7 @@ html.afims-dark[data-bs-theme="dark"] #vf-root :is(input, select, textarea):is(:
                     </div>
                 </div>
 
-                <div class="vf-doc-section" id="vf-sec-acctcert"<?= $_vf_showAcct ? '' : ' hidden style="display:none"' ?>>
+                <div class="vf-doc-section" id="vf-sec-acctcert"<?php echo $_vf_showAcct ? '' : ' hidden style="display:none"'; ?>>
                     <p class="vf-doc-section-hdr">Accounting Certification</p>
                     <div class="vf-card">
                         <div class="vf-grid2">
@@ -870,7 +871,7 @@ html.afims-dark[data-bs-theme="dark"] #vf-root :is(input, select, textarea):is(:
    DISBURSEMENT VOUCHER FORM MODAL   prefix: vf_
 ═══════════════════════════════════════════════════════════════ */
 
-const VF_API      = <?= json_encode($_vf_api) ?>;
+const VF_API      = <?php echo json_encode($_vf_api); ?>;
 const VF_EDITABLE = ['DRAFT', 'REJECTED'];
 
 const $vf = id => document.getElementById(id);
@@ -1276,7 +1277,7 @@ async function vf_loadPreview() {
             return;
         }
         const scrollY = shown ? (frame.contentWindow?.scrollY || 0) : 0;
-        frame = prp_showPages(frame, json.pages, zoomBar.zoom());
+        frame = prp_showHtml(frame, json.html, zoomBar.zoom());
         if (scrollY) frame.addEventListener('load', () => frame.contentWindow?.scrollTo(0, scrollY), { once: true });
         msg.hidden = true;
         state.textContent = '';
@@ -3710,7 +3711,7 @@ function vf_liveFormatMoney(el) {
    Program Source / Approved COB / Obligated for the Year come from the COB line(s) the selected RFA(s) are allotted against
    (GET voucher/box-b); they are re-read only when the SET of RFAs changes, so what FMD typed over is not overwritten by an
    unrelated re-render. Available Amount is always Approved COB - Obligated. */
-const VF_ME = { name: <?= json_encode($_vf_meName, JSON_UNESCAPED_UNICODE) ?>, title: <?= json_encode($_vf_meTitle, JSON_UNESCAPED_UNICODE) ?> };   // the signed-in user
+const VF_ME = { name: <?php echo json_encode($_vf_meName, JSON_UNESCAPED_UNICODE); ?>, title: <?php echo json_encode($_vf_meTitle, JSON_UNESCAPED_UNICODE); ?> };   // the signed-in user
 /* The role cards the user sees fill in by themselves: the certifying officer is the signed-in user (Box A's designation their position) — only where
    nothing is typed / saved yet — and the Certified boxes are ticked. Not in the read-only look. */
 function vf_seedMe() {
@@ -3720,9 +3721,9 @@ function vf_seedMe() {
     if (VF_SHOW_BOX_B) { fill('vf-fc-name', VF_ME.name); $vf('vf-fc-ok').checked = true; }
     if (VF_SHOW_ACCT)  { fill('vf-ac-name', VF_ME.name); $vf('vf-ac-ok').checked = true; }
 }
-const VF_SHOW_BOX_A = <?= $_vf_showBoxA ? 'true' : 'false' ?>;   // Originating / superadmin only (see the top of this file)
-const VF_SHOW_ACCT = <?= $_vf_showAcct ? 'true' : 'false' ?>;   // Accounting / superadmin only (see the top of this file)
-const VF_SHOW_BOX_B = <?= $_vf_showBoxB ? 'true' : 'false' ?>;   // FMD / superadmin only (see the top of this file)
+const VF_SHOW_BOX_A = <?php echo $_vf_showBoxA ? 'true' : 'false'; ?>;   // Originating / superadmin only (see the top of this file)
+const VF_SHOW_ACCT = <?php echo $_vf_showAcct ? 'true' : 'false'; ?>;   // Accounting / superadmin only (see the top of this file)
+const VF_SHOW_BOX_B = <?php echo $_vf_showBoxB ? 'true' : 'false'; ?>;   // FMD / superadmin only (see the top of this file)
 let vf_boxBKey = '', vf_boxBSeq = 0;
 function vf_boxBRecalc() {
     $vf('vf-bb-avail').textContent = vf_peso(vf_numVal($vf('vf-bb-cob').value) - vf_numVal($vf('vf-bb-obl').value));
@@ -3842,5 +3843,5 @@ function vf_esc(text) {
 <?php
 // prp_dvPayload() / prp_showPages() / prp_zoomBar() / PRP_API for the live paper preview (vf_loadPreview()) — the View modal's own helpers; include_once, so a page that
 // also includes voucher/readone.php (or its own copy) loads them only once.
-include_once __DIR__ . '/../readone/print-preview-readone.php';
+include_once __DIR__.'/../readone/print-preview-readone.php';
 ?>

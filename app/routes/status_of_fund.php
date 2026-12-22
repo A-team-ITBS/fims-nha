@@ -16,7 +16,7 @@ use PHPMaker2024\FIMS\Service\StatusOfFundService;
  *   GET /status_of_fund/saros?fiscal_year=         the SAROs a statement can be printed for
  *   GET /status_of_fund/statement/{id}?rc_id=      the statement of one SARO — the SARO, its NCAs and the RFAs / LAAs obligated under it; rc_id keeps one RC's
  *
- * fiscal_year omitted = every year combined. The statement is printed as a PDF: POST /print/sof (PrintService, StatusOfFundPrintService).
+ * fiscal_year omitted = every year combined. The statement is printed as a PDF: POST /print/sof (PrintService, StatusOfFundPrintService), or taken as an Excel file: POST /print/sof/excel (app/routes/print.php → StatusOfFundPrintService::xlsx()). The same statement also prints as the List of Due and Demandable Accounts Payable: POST /print/due, POST /print/due/excel (DueAccountsPayablePrintService).
  */
 
 $StatusOfFundService = new StatusOfFundService();

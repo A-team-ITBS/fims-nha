@@ -22,6 +22,10 @@ namespace PHPMaker2024\FIMS;
  * "GL: …" / "Selected: …" boxes, the "no child accounts yet" note, New Sub-Ledger Title + Create). That block is ONE piece of code (fag_block) used by both windows, ids prefixed
  * fag-form- (the form) and fag-lk- (Link SL). The pickers still read /agency/gl-options and /agency/sl-options — they keep the agency's rules (Active accounts, a 4-segment GL).
  *
+ * Bank Account (12-21): the agency's bank account is a fourth, optional field of the Add / Edit form (a searchable list of fims.bank_accounts — GET /bank-management/all, read when the form opens —
+ * saved as fims.agency.bank_account_id, "02 - alter_table/110"), and a column of the table. The Trust Fund / NDRRMC form shows it when that agency is picked and saves it on the fund record
+ * (fims.fund_tracking.bank_account_id); changing it here does not rewrite fund records already saved — each keeps the account it was saved with.
+ *
  * No tables of its own: the GL / SL are columns of the agency, and the two pickers read the chart of accounts. The table lists every agency (name, acronym, status,
  * GL and Sub-Ledger); Edit changes all of it. The agency's NAME is stored as text on the fund records that use it, so the API still counts them (`fund_count`, not shown in the table): a rename
  * follows into those records, and an agency a fund record names cannot be deleted — the form says so and disables Delete (set it Inactive). Prefix: fag_ / FAG_. API: GET /agency/register, /agency/gl-options, /agency/sl-options/{gl account_id}; POST /agency/add; PATCH /agency/update/{id};
@@ -191,7 +195,7 @@ html.afims-dark[data-bs-theme="dark"] .nha-root .fag-agency { background: #0F245
             </div>
             <div class="nha-filter-group">
                 <label class="nha-filter-label" for="fag-f-search">Search</label>
-                <input type="text" id="fag-f-search" class="nha-filter-select" style="min-width:0;" placeholder="Agency, acronym or GL / SL code…" autocomplete="off">
+                <input type="text" id="fag-f-search" class="nha-filter-select" style="min-width:0;" placeholder="Agency, acronym, GL / SL code or bank account…" autocomplete="off">
             </div>
         </div>
     </div>
@@ -205,10 +209,11 @@ html.afims-dark[data-bs-theme="dark"] .nha-root .fag-agency { background: #0F245
                         <th>Status</th>
                         <th>GL Account</th>
                         <th>Sub-Ledger</th>
+                        <th>Bank Account</th>
                         <th>Actions</th>
                     </tr>
                 </thead>
-                <tbody id="fag-tbody"><tr><td colspan="5"><div class="nha-loader"><div class="nha-spinner-sm"></div> Loading…</div></td></tr></tbody>
+                <tbody id="fag-tbody"><tr><td colspan="6"><div class="nha-loader"><div class="nha-spinner-sm"></div> Loading…</div></td></tr></tbody>
             </table>
         </div>
         <div class="nha-pag-wrap">
@@ -244,6 +249,14 @@ html.afims-dark[data-bs-theme="dark"] .nha-root .fag-agency { background: #0F245
                         <div>
                             <label class="fag-lbl" for="fag-cluster">Fund Cluster <span class="fag-opt">(optional)</span></label>
                             <input type="text" class="fag-in" id="fag-cluster" maxlength="100" placeholder="e.g. 01 - Regular Agency Fund">
+                        </div>
+                        <div class="full">
+                            <label class="fag-lbl" for="fag-bank">Bank Account <span class="fag-opt">(optional)</span></label>
+                            <div class="fag-combo">
+                                <input type="text" class="fag-in" id="fag-bank" placeholder="Search account number, bank name or account name…" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="fag-bank-list" aria-autocomplete="list">
+                                <ul class="fag-pick" id="fag-bank-list" role="listbox" hidden></ul>
+                            </div>
+                            <div class="fag-hint">The bank account of this agency. A Trust Fund or NDRRMC record shows it, and keeps it, when this agency is picked as its Funding Agency.</div>
                         </div>
                         <div class="full">
                             <label class="fag-check" for="fag-active"><input type="checkbox" id="fag-active" checked> Active <span class="fag-opt">— offered on the fund forms</span></label>
@@ -300,7 +313,7 @@ const FAG_API  = FAG_BASE + '/agency';
 const $fag = id => document.getElementById(id);
 
 // form / link = the two GL → SL blocks (fag_block: the Edit form's and the Link SL window's), made in fag_bind()
-const FAG = { page: 1, size: 15, rows: [], editId: null, linkRow: null, busy: false, form: null, link: null };
+const FAG = { page: 1, size: 15, rows: [], editId: null, linkRow: null, busy: false, form: null, link: null, bank: null, banks: null };
 
 /* ── helpers ──────────────────────────────────────────────────────────────── */
 function fag_esc(t) {
@@ -528,7 +541,7 @@ function fag_blockFromRow(block, row) {
 /* ══ the register ═══════════════════════════════════════════════════════════ */
 async function fag_load() {
     const tbody = $fag('fag-tbody');
-    tbody.innerHTML = '<tr><td colspan="5"><div class="nha-loader"><div class="nha-spinner-sm"></div> Loading…</div></td></tr>';
+    tbody.innerHTML = '<tr><td colspan="6"><div class="nha-loader"><div class="nha-spinner-sm"></div> Loading…</div></td></tr>';
     const p = new URLSearchParams({ page: FAG.page, limit: FAG.size });
     [['status', 'fag-f-status'], ['search', 'fag-f-search']].forEach(([k, id]) => { const v = $fag(id).value.trim(); if (v) p.set(k, v); });
     try {
@@ -542,7 +555,7 @@ async function fag_load() {
         fag_renderTable(FAG.rows);
         fag_renderPagination(json.pagination || { total: 0, per_page: FAG.size, current_page: 1, last_page: 1 });
     } catch (e) {
-        tbody.innerHTML = `<tr><td colspan="5"><div class="nha-empty nha-empty-sm"><span class="nha-empty-title">Could not load the agencies.</span><div class="nha-td-sub">${fag_esc(e.message)}</div></div></td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="6"><div class="nha-empty nha-empty-sm"><span class="nha-empty-title">Could not load the agencies.</span><div class="nha-td-sub">${fag_esc(e.message)}</div></div></td></tr>`;
         fag_toast('Could not load the agencies: ' + e.message, 'error');
     }
 }
@@ -560,6 +573,16 @@ function fag_slCell(r) {
     if (!r.sl_code) return '<span class="nha-bdg nha-bdg-gray">None</span>';
     return `<span class="nha-bdg nha-bdg-green">${fag_esc(r.sl_account_code || r.sl_code)}</span>${fag_off(r.sl_account_status)}${r.sl_account_title ? `<div class="nha-td-sub">${fag_esc(r.sl_account_title)}</div>` : ''}`;
 }
+// The agency's bank account (fims.bank_accounts): "<number> — <bank name> · <type>" in the picker and the form, the number with the bank and account name under it in the table.
+const FAG_BANK_TYPES = { CURRENT: 'Current', SAVINGS: 'Savings', NON_DRAWING_SAVINGS: 'Non-Drawing Savings', TIME_DEPOSIT: 'Time Deposit', TRUST: 'Trust' };
+const fag_bankDesc = b => [String(b.bank_name || '').trim(), FAG_BANK_TYPES[String(b.account_type || '').trim().toUpperCase()] || String(b.account_type || '').trim()].filter(Boolean).join(' · ');
+const fag_bankLabel = b => { const d = fag_bankDesc(b); return String(b.account_number || '').trim() + (d ? ' — ' + d : ''); };
+function fag_bankCell(r) {
+    if (!r.bank_account_id || !r.bank_account_number) return '<span class="nha-bdg nha-bdg-gray">None</span>';
+    const d = fag_bankDesc({ bank_name: r.bank_name, account_type: r.bank_account_type });
+    return `<code class="nha-code">${fag_esc(r.bank_account_number)}</code>${d ? `<div class="nha-td-sub">${fag_esc(d)}</div>` : ''}${r.bank_account_name ? `<div class="nha-td-sub">${fag_esc(r.bank_account_name)}</div>` : ''}`;
+}
+
 // the Actions menu of the Vendor page (nha-tools-menu): Edit, Link SL, Delete. The items are <a>, not <button> (custom.css turns any button in a table cell into a pill).
 // An agency that a fund record names cannot be deleted (the API refuses too): its Delete item is greyed out, with the reason as a tooltip.
 const FAG_USED_MSG = 'A fund record names this agency — set it Inactive instead';
@@ -602,7 +625,7 @@ function fag_closeMenus() { document.querySelectorAll('#fag-root .nha-tools-drop
 function fag_renderTable(rows) {
     const tbody = $fag('fag-tbody');
     if (!rows.length) {
-        tbody.innerHTML = '<tr><td colspan="5"><div class="nha-empty nha-empty-sm"><span class="nha-empty-title">No agencies found.</span></div></td></tr>';
+        tbody.innerHTML = '<tr><td colspan="6"><div class="nha-empty nha-empty-sm"><span class="nha-empty-title">No agencies found.</span></div></td></tr>';
         return;
     }
     tbody.innerHTML = rows.map(r => `<tr>
@@ -610,6 +633,7 @@ function fag_renderTable(rows) {
         <td>${fag_statusBadge(r)}</td>
         <td>${fag_glCell(r)}</td>
         <td>${fag_slCell(r)}</td>
+        <td>${fag_bankCell(r)}</td>
         <td>${fag_actionMenu(r)}</td>
     </tr>`).join('');
 }
@@ -634,6 +658,8 @@ function fag_openForm(row) {
     $fag('fag-cluster').value = row?.fund_cluster || '';
     FAG.form.reset();   // the GL / SL start blank on Add; Edit fills them from the agency
     fag_blockFromRow(FAG.form, row);
+    FAG.banks = null;   // the bank account list is read again for this open (accounts may have been added since)
+    FAG.bank.set(row && row.bank_account_id ? { bank_account_id: row.bank_account_id, account_number: row.bank_account_number, account_name: row.bank_account_name, bank_name: row.bank_name, account_type: row.bank_account_type } : null);
     $fag('fag-active').checked = row ? !(row.is_active === false || row.is_active === 'f' || row.is_active === 0) : true;
     $fag('fag-name-hint').textContent = row && Number(row.fund_count) > 0 ? `${row.fund_count} fund record${Number(row.fund_count) > 1 ? 's' : ''} name this agency — a new name is carried over to them.` : '';
     const del = $fag('fag-delete');
@@ -651,7 +677,8 @@ async function fag_saveAgency() {
     const gl = FAG.form.gl.get(), sl = FAG.form.sl.get();
     // always sent, so that emptying a picker clears the account; the API checks a GL / SL only when it is new or changed
     const body = { name, acronym: $fag('fag-acronym').value.trim(), fund_cluster: $fag('fag-cluster').value.trim(), is_active: $fag('fag-active').checked,
-                   coa_account_id: gl ? gl.account_id : '', sl_code: gl && sl ? sl.account_id : '' };
+                   coa_account_id: gl ? gl.account_id : '', sl_code: gl && sl ? sl.account_id : '',
+                   bank_account_id: FAG.bank.get() ? FAG.bank.get().bank_account_id : '' };   // '' clears it
     // a NEW agency with a GL and no SL gets its own sub-ledger (titled with its name, or the typed New Sub-Ledger Title) — made by the API in the same transaction as the agency.
     // With no GL picked nothing is sent for the chart of accounts: the agency is saved without a GL / SL.
     if (!FAG.editId && gl && !sl) {
@@ -745,6 +772,20 @@ function fag_bind() {
     $fag('fag-lk-form').addEventListener('submit', e => { e.preventDefault(); fag_saveLink(); });
     $fag('fag-lk-close').addEventListener('click', fag_closeLink);
     $fag('fag-lk-cancel').addEventListener('click', fag_closeLink);
+
+    // the Bank Account picker of the agency form: every bank account on file (GET /bank-management/all, read once per open), narrowed by what is typed — number, bank name, account name or type
+    FAG.bank = fag_picker({
+        input: 'fag-bank', list: 'fag-bank-list', empty: 'No bank accounts found',
+        fetch: async q => {
+            if (!FAG.banks) FAG.banks = (await fag_req(`${FAG_BASE}/bank-management/all`)).data || [];
+            const kw = q.toLowerCase();
+            return FAG.banks.filter(b => String(b.account_number || '').trim() !== ''
+                && (!kw || [b.account_number, b.account_name, b.bank_name, fag_bankDesc(b)].some(v => String(v || '').toLowerCase().includes(kw))));
+        },
+        label: fag_bankLabel,
+        sub: b => [String(b.account_name || '').trim(), b.status && String(b.status).toUpperCase() !== 'ACTIVE' ? String(b.status).toLowerCase() : ''].filter(Boolean).join(' · '),
+        onPick: () => fag_showErr('fag-form-error', ''),
+    });
 
     // the GL → SL block of each window
     FAG.form = fag_block('fag-form-', { err: m => fag_showErr('fag-form-error', m), isNew: () => !FAG.editId, agencyName: () => $fag('fag-name').value.trim() });
