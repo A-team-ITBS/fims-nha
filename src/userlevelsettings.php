@@ -331,7 +331,17 @@ $USER_LEVEL_PRIVS = [["{FIMS}audit_logs","-2","0"],
     ["{FIMS}index-of-payment-page.php","-2","0"],
     ["{FIMS}index-of-payment-page.php","0","0"],
     ["{FIMS}status-of-payment-page.php","-2","0"],
-    ["{FIMS}status-of-payment-page.php","0","0"]];
+    ["{FIMS}status-of-payment-page.php","0","0"],
+    ["{FIMS}far1-print-history-page.php","-2","0"],
+    ["{FIMS}far1-print-history-page.php","0","0"],
+    ["{FIMS}far2-print-history-page.php","-2","0"],
+    ["{FIMS}far2-print-history-page.php","0","0"],
+    ["{FIMS}far3-print-history-page.php","-2","0"],
+    ["{FIMS}far3-print-history-page.php","0","0"],
+    ["{FIMS}far4-print-history-page.php","-2","0"],
+    ["{FIMS}far4-print-history-page.php","0","0"],
+    ["{FIMS}far5-print-history-page.php","-2","0"],
+    ["{FIMS}far5-print-history-page.php","0","0"]];
 
 /**
  * Tables
@@ -498,4 +508,9 @@ $USER_LEVEL_TABLES = [["audit_logs","audit_logs","Audit Logs",false,"{FIMS}",""]
     ["ca-page.php","ca_page","Cash Advance",true,"{FIMS}","CaPage"],
     ["investmentmgmt-page.php","investmentmgmt_page","Investment Management",true,"{FIMS}","InvestmentmgmtPage"],
     ["index-of-payment-page.php","index_of_payment_page","Index of Payment",true,"{FIMS}","IndexOfPaymentPage"],
-    ["status-of-payment-page.php","status_of_payment_page","Status of Payment",true,"{FIMS}","StatusOfPaymentPage"]];
+    ["status-of-payment-page.php","status_of_payment_page","Status of Payment",true,"{FIMS}","StatusOfPaymentPage"],
+    ["far1-print-history-page.php","far1_print_history_page","FAR 1 Print History",true,"{FIMS}","Far1PrintHistoryPage"],
+    ["far2-print-history-page.php","far2_print_history_page","FAR 2 Print History",true,"{FIMS}","Far2PrintHistoryPage"],
+    ["far3-print-history-page.php","far3_print_history_page","FAR 3 Print History",true,"{FIMS}","Far3PrintHistoryPage"],
+    ["far4-print-history-page.php","far4_print_history_page","FAR 4 Print History",true,"{FIMS}","Far4PrintHistoryPage"],
+    ["far5-print-history-page.php","far5_print_history_page","FAR 5 Print History",true,"{FIMS}","Far5PrintHistoryPage"]];

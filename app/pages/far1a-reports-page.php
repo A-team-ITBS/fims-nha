@@ -114,17 +114,15 @@ $_far_api = preg_match('~/api$~', $_far_api) ? $_far_api : $_far_api . '/api';
             <p class="app-page-subtitle">DBM Financial Accountability Report No. 1-A: the budget figures grouped by type of expense (PS, MOOE and CO), down to each account.</p>
         </div>
         <div class="app-page-header-actions">
+            <a href="Far1aPrintHistoryPage" class="nha-btn-hdr" title="See every time FAR 1-A was printed or downloaded, and check whether figures changed since">
+                <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+                Print History
+            </a>
             <button id="far-refresh" type="button" class="nha-btn-hdr" title="Refresh">
                 <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
                 Refresh
             </button>
         </div>
-    </div>
-
-    <!-- Format menu of the Print / Export button (fixed, so the banner's rounded corners can't clip it) -->
-    <div id="far-export-menu" role="menu" class="nha-pop no-print" style="display:none;">
-        <button type="button" role="menuitem" class="nha-pop-item" data-format="xlsx"><strong>Excel</strong><small>Preview, then download (.xlsx)</small></button>
-        <button type="button" role="menuitem" class="nha-pop-item" data-format="pdf"><strong>PDF</strong><small>Preview, then print or download</small></button>
     </div>
 
     <!-- ── PRINT / EXPORT PREVIEW ─────────────────────────── -->
@@ -158,6 +156,10 @@ $_far_api = preg_match('~/api$~', $_far_api) ? $_far_api : $_far_api . '/api';
         <div><b>Summary by Object of Expenditure</b>The same figures as FAR 1, grouped by type of expense: PS (personnel), MOOE (operating expenses) and CO (capital outlay), down to each account.</div>
     </div>
 
+    <!-- Verify banner (shown only when opened from the Print History page with ?verifyLog=ID): compares the live
+         figures against the snapshot saved when this copy was printed, and reports whether anything changed since. -->
+    <div id="far-verify" class="no-print" style="display:none;"></div>
+
     <!-- ── FILTERS ────────────────────────────────────────── -->
     <div class="nha-filters no-print" style="display:flex; align-items:flex-end; gap:12px;">
         <div class="nha-filter-row" style="flex:1;">
@@ -175,10 +177,16 @@ $_far_api = preg_match('~/api$~', $_far_api) ? $_far_api : $_far_api . '/api';
                 </select>
             </div>
         </div>
-        <button id="far-export" type="button" class="nha-btn-hdr" title="Print or export FAR 1-A — PDF or Excel" aria-haspopup="true" aria-expanded="false" style="white-space:nowrap;">
-            <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M6 9V2h12v7M6 18H4a2 2 0 01-2-2v-5a2 2 0 012-2h16a2 2 0 012 2v5a2 2 0 01-2 2h-2M6 14h12v8H6v-8z"/></svg>
-            Print / Export &#9662;
-        </button>
+        <div style="display:flex; gap:8px;">
+            <button type="button" class="nha-btn nha-btn-outline" id="far-excel-btn" title="Export FAR 1-A to Excel (.xlsx) for the current filters" style="white-space:nowrap;">
+                <svg width="14" height="14" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1M12 4v12m0 0l-4-4m4 4l4-4"/></svg>
+                Excel
+            </button>
+            <button type="button" class="nha-btn" id="far-print-btn" title="Print FAR 1-A for the current filters" style="white-space:nowrap;">
+                <svg width="14" height="14" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M6 9V2h12v7M6 18H4a2 2 0 01-2-2v-5a2 2 0 012-2h16a2 2 0 012 2v5a2 2 0 01-2 2h-2M6 14h12v8H6v-8z"/></svg>
+                Print
+            </button>
+        </div>
     </div>
 
     <!-- ── SUMMARY CARDS ──────────────────────────────────── -->
@@ -239,8 +247,9 @@ function far_boot() {
     $far('far-fy').addEventListener('change', far_load);
     $far('far-quarter').addEventListener('change', far_load);
     $far('far-refresh').addEventListener('click', far_load);
+    far_applyUrlParams();   // Print History "Check for changes" opens this page on the printed filters
     far_bindExport();
-    far_load();
+    far_load().then(far_maybeVerify);   // if ?verifyLog=ID, compare the live figures against the printed snapshot
 }
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', far_boot);
 else far_boot();
@@ -295,7 +304,7 @@ function far_render(json) {
     $far('far-tfoot').innerHTML = `<tr><td>GRAND TOTAL</td>${cols(t)}</tr>`;
 }
 
-/* ── Print / Export: menu → preview → Print / Download ─────────────────────────────────────────
+/* ── Print / Excel: buttons → preview → Print / Download ─────────────────────────────────────────
    PDF   — the server renders it (POST /print/far1a → PrintService 'FAR1A' → Far1aPrintService, Dompdf, A4 landscape); the preview IS
            that PDF, so Print and Download give exactly what is shown.
    Excel — built here with ExcelJS from far_sheet(); the preview draws the SAME sheet model, so the two cannot drift.
@@ -304,17 +313,9 @@ function far_render(json) {
 const far_x = { format: 'pdf', seq: 0, file: null, url: null };   // file = { blob, filename } shown in the preview
 
 function far_bindExport() {
-    $far('far-export').addEventListener('click', e => { e.stopPropagation(); far_toggleMenu($far('far-export-menu').style.display === 'none'); });
-    $far('far-export-menu').addEventListener('click', e => {
-        e.stopPropagation();
-        const item = e.target.closest('.nha-pop-item');
-        if (!item) return;
-        far_toggleMenu(false);
-        far_openExport(item.dataset.format);
-    });
-    document.addEventListener('click', () => far_toggleMenu(false));
-    window.addEventListener('scroll', () => far_toggleMenu(false), true);
-    window.addEventListener('resize', () => far_toggleMenu(false));
+    // Print button in the filter bar → PDF preview (same as the Trial Balance); Excel → the sheet preview
+    $far('far-print-btn').addEventListener('click', () => far_openExport('pdf'));
+    $far('far-excel-btn').addEventListener('click', () => far_openExport('xlsx'));
     $far('far-x-close').addEventListener('click', far_closeExport);
     $far('far-overlay').addEventListener('click', e => { if (e.target === $far('far-overlay')) far_closeExport(); });
     $far('far-x-print').addEventListener('click', far_printPdf);
@@ -322,16 +323,6 @@ function far_bindExport() {
     document.addEventListener('keydown', e => {
         if (e.key === 'Escape' && $far('far-overlay').classList.contains('open')) { e.preventDefault(); far_closeExport(); }
     });
-}
-
-function far_toggleMenu(open) {
-    const menu = $far('far-export-menu'), btn = $far('far-export');
-    if (!open) { menu.style.display = 'none'; btn.setAttribute('aria-expanded', 'false'); return; }
-    menu.style.display = '';
-    const r = btn.getBoundingClientRect(), w = menu.offsetWidth || 230, h = menu.offsetHeight || 90;
-    menu.style.left = Math.max(8, Math.min(r.right - w, window.innerWidth - w - 8)) + 'px';
-    menu.style.top  = (r.bottom + 6 + h > window.innerHeight ? Math.max(8, r.top - h - 6) : r.bottom + 6) + 'px';
-    btn.setAttribute('aria-expanded', 'true');
 }
 
 /* The file name stem both formats share: FAR-1A_<year> (the server builds the same one for the PDF). */
@@ -422,6 +413,7 @@ function far_printPdf() {
     } catch (e) {
         if (far_x.url) window.open(far_x.url, '_blank');
     }
+    far_recordPrint('print', 'pdf');   // audit trail: this is an explicit print
 }
 
 function far_downloadFile() {
@@ -434,6 +426,133 @@ function far_downloadFile() {
     a.click();
     a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
+    far_recordPrint('download', far_x.format);   // audit trail: explicit download (PDF or Excel)
+}
+
+/* ══════════════════════════════════════════════════════════════
+   PRINT AUDIT TRAIL — record each explicit Print / Download, and (verify mode) check a printed copy against the
+   live figures. Snapshot = the exact figures on screen; the server hashes them so a later change to the books shows up as a difference.
+   Backed by app/routes/far_print_log.php (fims.report_print_log, report_type 'FAR1A'); the Print History page is Far1aPrintHistoryPage.
+   Note: the FAR reports are office-scoped (see far_report.php) — a copy is only comparable for a user who sees the same offices.
+═══════════════════════════════════════════════════════════════ */
+const FAR_LOG_API = FAR_BASE + '/far1a/print-log';
+
+/* Honour fiscal_year / quarter from the URL so a link can open the page on an exact scope (Print History verify). */
+function far_applyUrlParams() {
+    const q = new URLSearchParams(location.search);
+    const fy = q.get('fiscal_year');
+    if (fy && /^\d{4}$/.test(fy)) {
+        const sel = $far('far-fy');
+        if (![...sel.options].some(o => o.value === fy)) sel.add(new Option(fy, fy));   // an older year than the list offers
+        sel.value = fy;
+    }
+    const qt = q.get('quarter');
+    if (qt && /^[1-4]$/.test(qt)) $far('far-quarter').value = qt;
+}
+
+const FAR_LOG_Q = ['Q1 (Jan – Mar)', 'Q2 (Apr – Jun)', 'Q3 (Jul – Sep)', 'Q4 (Oct – Dec)'];
+const far_logQ = () => +(far_last.quarter || $far('far-quarter').value) || 4;
+const far_hasData = () => (far_last.data || []).length > 0;
+const far_logFy = () => far_last.fiscal_year || null;
+const far_logViewMode = () => 'q' + far_logQ();
+const far_logPeriodTo = () => null;
+const far_logTitle = () => 'FAR 1-A — Fiscal Year ' + far_last.fiscal_year + ' — ' + FAR_LOG_Q[far_logQ() - 1];
+
+/* The report title block, mirroring the printed one. */
+function far_titleLines() {
+    return [
+        { text: 'NATIONAL HOUSING AUTHORITY', bold: true },
+        { text: 'SUMMARY OF APPROPRIATIONS, ALLOTMENTS, OBLIGATIONS, DISBURSEMENTS AND BALANCES BY OBJECT OF EXPENDITURES', bold: true },
+        { text: 'FAR No. 1-A   |   Fiscal Year ' + far_last.fiscal_year + '   |   ' + FAR_LOG_Q[far_logQ() - 1], bold: false },
+    ];
+}
+
+/* The figures on screen as the snapshot the audit trail stores — built from the same data the table, the PDF and the Excel export use
+   (far_last). { title_lines, columns, rows:[{kind,title,values}] }; values line up with columns[1..]. */
+function far_snapshot() {
+    const columns = ['Account', 'Appropriation', 'Allotment', 'Obligation', 'Disbursement', 'Not yet released', 'Not yet obligated', 'Not yet paid'];
+    const amounts = r => FAR_KEYS.map(k => Number((r || {})[k]) || 0);
+    const out = [];
+    (far_last.data || []).forEach(g => {
+        out.push({ kind: 'major', title: FAR_NAMES[g.object_class] || g.object_class, values: [] });
+        (g.accounts || []).forEach(a => out.push({ kind: 'item', title: (a.account_code || '—') + '  ' + (a.account_title || ''), values: amounts(a) }));
+        out.push({ kind: 'subtotal', title: 'Subtotal ' + g.object_class, values: amounts(g.subtotal) });
+    });
+    out.push({ kind: 'total', title: 'GRAND TOTAL', values: amounts(far_last.totals) });
+    return { title_lines: far_titleLines(), columns, rows: out };
+}
+
+/* Record one print / download. Never blocks or breaks the actual print — any failure is swallowed. */
+async function far_recordPrint(action, format) {
+    try {
+        if (!far_hasData()) return;
+        const payload = {
+            report_type:  'FAR1A',
+            report_title: far_logTitle(),
+            fiscal_year:  far_logFy(),
+            book_id:      null,
+            view_mode:    far_logViewMode(),
+            period_from:  null,
+            period_to:    far_logPeriodTo(),
+            format:       (format || far_x.format) === 'xlsx' ? 'xlsx' : 'pdf',
+            action:       action,
+            snapshot:     far_snapshot(),
+        };
+        await far_authFetch(FAR_LOG_API, {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload),
+        });
+    } catch (e) { /* audit logging must never interrupt printing */ }
+}
+
+/* Verify mode: the Print History page links here with ?verifyLog=ID plus the filters that copy was printed with
+   (far_applyUrlParams reads them), so the same figures re-render. */
+async function far_maybeVerify() {
+    const id = new URLSearchParams(location.search).get('verifyLog');
+    if (!id) return;
+    if (!far_hasData()) { far_showVerify('warn', 'There are no figures for these filters, so this printed copy can’t be compared.'); return; }
+    try {
+        const res = await far_authFetch(`${FAR_LOG_API}/${encodeURIComponent(id)}/verify`, {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ snapshot: far_snapshot() }),
+        });
+        const json = await res.json();
+        if (!json.success) throw new Error(json.message || 'Verification failed.');
+        far_showVerifyResult(json.data);
+    } catch (e) {
+        far_showVerify('warn', 'Could not check this printed copy: ' + far_esc(e.message));
+    }
+}
+
+function far_showVerify(kind, html) {
+    const el = $far('far-verify');
+    const style = kind === 'ok'
+        ? 'background:#e8f5e9;border:1px solid #66bb6a;color:#1b5e20;'
+        : (kind === 'danger' ? 'background:#fdecea;border:1px solid #ef5350;color:#b71c1c;'
+                             : 'background:#fff8e1;border:1px solid #ffca28;color:#8a6d00;');
+    el.setAttribute('style', style + 'display:block;border-radius:8px;padding:12px 14px;margin:0 0 12px;font-size:13px;line-height:1.5;');
+    el.innerHTML = html;
+}
+
+function far_showVerifyResult(d) {
+    const who  = d.printed_by_name ? far_esc(d.printed_by_name) : 'someone';
+    const when = d.printed_at ? new Date(String(d.printed_at).replace(' ', 'T')).toLocaleString('en-PH') : 'an earlier date';
+    if (d.status === 'unchanged') {
+        far_showVerify('ok', `<strong>✓ Unchanged.</strong> These figures still match the copy printed by ${who} on ${when}.`);
+        return;
+    }
+    const cell = 'padding:3px 8px;border-top:1px solid #f0c0bc;';
+    const rows = (Array.isArray(d.differences) ? d.differences : []).map(x =>
+        `<tr><td style="${cell}">${far_esc(x.title)}</td><td style="${cell}">${far_esc(x.column)}</td>
+            <td style="${cell}text-align:right;white-space:nowrap;">${far_esc(x.printed)}</td>
+            <td style="${cell}text-align:right;white-space:nowrap;">${far_esc(x.current)}</td></tr>`).join('');
+    far_showVerify('danger',
+        `<strong>⚠ Figures changed.</strong> The numbers below differ from the copy printed by ${who} on ${when}.`
+        + (rows ? `<table style="width:100%;border-collapse:collapse;margin-top:8px;font-size:12px;">
+            <thead><tr style="text-align:left;">
+                <th style="padding:3px 8px;">Row</th><th style="padding:3px 8px;">Column</th>
+                <th style="padding:3px 8px;text-align:right;">Printed</th><th style="padding:3px 8px;text-align:right;">Now</th>
+            </tr></thead><tbody>${rows}</tbody></table>` : ''));
 }
 
 /* ── The sheet (shared by the Excel file and its preview) ───────────────────────────────────── */
