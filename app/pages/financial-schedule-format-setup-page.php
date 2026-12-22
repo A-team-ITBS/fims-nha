@@ -5,7 +5,7 @@ $_fsf_api = Config('API.FIMS_URL');
 /*
  * financial-schedule-format-setup-page.php — sub-route /FinancialSchedulesPage/format-setup of FinancialSchedulesPage.
  *
- * Lets any account code define its own Financial Schedules report layout (grouping dimension, columns,
+ * Lets any account code define its own Schedule of Accounts report layout (grouping dimension, columns,
  * optional sections, signature block, and where its rows come from: live GL/registry, or manually typed
  * rows) instead of a hardcoded JS/PHP branch per account. Read by FinancialScheduleService::schedule()
  * via FinancialScheduleFormatService::formatFor(); an account with no row here keeps its existing
@@ -56,11 +56,11 @@ $_fsf_api = Config('API.FIMS_URL');
             <svg width="22" height="22" fill="none" viewBox="0 0 24 24" stroke="#fff" stroke-width="1.8"><path stroke-linecap="round" stroke-linejoin="round" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065zM15 12a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
         </div>
         <div>
-            <h1 class="app-page-title">Financial Schedule Format Setup</h1>
-            <p class="app-page-subtitle">Define how each account's Financial Schedule is grouped, what columns it shows, and where its rows come from.</p>
+            <h1 class="app-page-title">Schedule of Accounts Format Setup</h1>
+            <p class="app-page-subtitle">Define how each account's Schedule of Accounts is grouped, what columns it shows, and where its rows come from.</p>
         </div>
         <div class="app-page-header-actions">
-            <a href="/FinancialSchedulesPage" class="nha-btn-hdr">&larr; Back to Financial Schedules</a>
+            <a href="/FinancialSchedulesPage" class="nha-btn-hdr">&larr; Back to Schedule of Accounts</a>
         </div>
     </div>
 
@@ -138,6 +138,10 @@ function fsf_renderForm() {
             <div class="fsf-f" id="fsf-regkind-wrap" style="${f.source_type === 'registry' ? '' : 'display:none;'}"><label class="fsf-lbl">Registry</label><select id="fsf-regkind">
                 <option value="petty_cash"${f.registry_kind === 'petty_cash' ? ' selected' : ''}>petty_cash</option>
                 <option value="collecting_officer"${f.registry_kind === 'collecting_officer' ? ' selected' : ''}>collecting_officer</option>
+            </select></div>
+            <div class="fsf-f"><label class="fsf-lbl">Normal side</label><select id="fsf-normside">
+                <option value="debit"${(f.normal_side || 'debit') === 'debit' ? ' selected' : ''}>debit (assets)</option>
+                <option value="credit"${f.normal_side === 'credit' ? ' selected' : ''}>credit (liabilities)</option>
             </select></div>
         </div>
         <div class="fsf-row">
@@ -230,6 +234,7 @@ async function fsf_save() {
         registry_kind: fsf_$('fsf-source').value === 'registry' ? fsf_$('fsf-regkind').value : null,
         title_template: fsf_$('fsf-title').value.trim(),
         grand_total_label: fsf_$('fsf-grandlabel').value.trim(),
+        normal_side: fsf_$('fsf-normside').value,
         footnote: fsf_$('fsf-footnote').value.trim(),
         show_signature_block: fsf_$('fsf-sigblock').checked,
         active: fsf_$('fsf-active').checked,

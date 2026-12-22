@@ -94,7 +94,7 @@ $_fsc_api = Config('API.FIMS_URL');
             </svg>
         </div>
         <div>
-            <h1 class="app-page-title">Financial Schedules</h1>
+            <h1 class="app-page-title">Schedule of Accounts</h1>
             <p class="app-page-subtitle">The schedule of an account by responsibility center and project, as of a date — like the General Ledger, grouped by sector and office.</p>
         </div>
         <div class="app-page-header-actions">

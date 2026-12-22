@@ -5,7 +5,7 @@ $_fse_api = Config('API.FIMS_URL');
 /*
  * financial-schedule-entries-page.php — sub-route /FinancialSchedulesPage/entries of FinancialSchedulesPage.
  *
- * The manual data-entry grid behind a 'manual'-source Financial Schedule Format (Financial Schedule
+ * The manual data-entry grid behind a 'manual'-source Schedule of Accounts Format (Schedule of Accounts
  * Format Setup page): pick an account that has one, pick an as-of date (a new one or an existing
  * snapshot), and type in its rows — section (if the format has them), group label (the bold header a
  * row falls under), and the format's own columns. Replaces the offline Excel working papers for
@@ -47,11 +47,11 @@ $_fse_api = Config('API.FIMS_URL');
             <svg width="22" height="22" fill="none" viewBox="0 0 24 24" stroke="#fff" stroke-width="1.8"><path stroke-linecap="round" stroke-linejoin="round" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/></svg>
         </div>
         <div>
-            <h1 class="app-page-title">Financial Schedule Manual Entries</h1>
-            <p class="app-page-subtitle">Type in the rows of a manually-maintained Financial Schedule — one snapshot per as-of date.</p>
+            <h1 class="app-page-title">Schedule of Accounts Manual Entries</h1>
+            <p class="app-page-subtitle">Type in the rows of a manually-maintained Schedule of Accounts — one snapshot per as-of date.</p>
         </div>
         <div class="app-page-header-actions">
-            <a href="/FinancialSchedulesPage" class="nha-btn-hdr">&larr; Back to Financial Schedules</a>
+            <a href="/FinancialSchedulesPage" class="nha-btn-hdr">&larr; Back to Schedule of Accounts</a>
             <a href="/FinancialSchedulesPage/format-setup" class="nha-btn-hdr">Manage Formats</a>
         </div>
     </div>

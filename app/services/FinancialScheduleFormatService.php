@@ -71,6 +71,7 @@ class FinancialScheduleFormatService
             'section_labels'       => $this->decodeJson($r['section_labels']),
             'title_template'       => $r['title_template'],
             'grand_total_label'    => $r['grand_total_label'],
+            'normal_side'          => in_array($r['normal_side'] ?? '', ['debit', 'credit'], true) ? $r['normal_side'] : 'debit',
             'show_signature_block' => !empty($r['show_signature_block']) && $r['show_signature_block'] !== 'f',
             'source_type'          => $r['source_type'],
             'registry_kind'        => $r['registry_kind'] ?? null,
@@ -104,9 +105,9 @@ class FinancialScheduleFormatService
         $id = $this->db()->executeQuery(
             'INSERT INTO ' . $this->table . '
                 (account_code, format_name, group_dimension, columns, has_sections, section_labels,
-                 title_template, grand_total_label, show_signature_block, source_type, registry_kind, footnote, active)
+                 title_template, grand_total_label, normal_side, show_signature_block, source_type, registry_kind, footnote, active)
              VALUES (:account_code, :format_name, :group_dimension, CAST(:columns AS jsonb), :has_sections,
-                 CAST(:section_labels AS jsonb), :title_template, :grand_total_label, :show_signature_block, :source_type, :registry_kind, :footnote, :active)
+                 CAST(:section_labels AS jsonb), :title_template, :grand_total_label, :normal_side, :show_signature_block, :source_type, :registry_kind, :footnote, :active)
              RETURNING format_id',
             $this->bind($d)
         )->fetchOne();
@@ -138,7 +139,7 @@ class FinancialScheduleFormatService
                 account_code = :account_code, format_name = :format_name, group_dimension = :group_dimension,
                 columns = CAST(:columns AS jsonb), has_sections = :has_sections,
                 section_labels = CAST(:section_labels AS jsonb), title_template = :title_template,
-                grand_total_label = :grand_total_label, show_signature_block = :show_signature_block,
+                grand_total_label = :grand_total_label, normal_side = :normal_side, show_signature_block = :show_signature_block,
                 source_type = :source_type, registry_kind = :registry_kind,
                 footnote = :footnote, active = :active, updated_at = now()
              WHERE format_id = :id',
@@ -199,6 +200,7 @@ class FinancialScheduleFormatService
             'section_labels'       => $hasSections ? $sections : [],
             'title_template'       => trim((string) ($in['title_template'] ?? '')) ?: null,
             'grand_total_label'    => trim((string) ($in['grand_total_label'] ?? '')) ?: null,
+            'normal_side'          => ($in['normal_side'] ?? '') === 'credit' ? 'credit' : 'debit',
             'show_signature_block' => (bool) ($in['show_signature_block'] ?? false),
             'source_type'          => in_array($in['source_type'] ?? '', self::SOURCE_TYPES, true) ? $in['source_type'] : 'manual',
             'registry_kind'        => in_array($in['registry_kind'] ?? '', self::REGISTRY_KINDS, true) ? $in['registry_kind'] : null,
@@ -218,6 +220,7 @@ class FinancialScheduleFormatService
             'section_labels'       => json_encode($d['section_labels']),
             'title_template'       => $d['title_template'],
             'grand_total_label'    => $d['grand_total_label'],
+            'normal_side'          => $d['normal_side'],
             'show_signature_block' => $d['show_signature_block'] ? 'true' : 'false',
             'source_type'          => $d['source_type'],
             'registry_kind'        => $d['registry_kind'],

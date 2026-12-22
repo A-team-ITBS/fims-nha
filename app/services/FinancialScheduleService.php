@@ -44,9 +44,13 @@ class FinancialScheduleService
     public function searchAccounts(string $search = ''): array
     {
         try {
-            // only the accounts that are posted to directly: an account that has sub-ledgers (1-04-03-020 Work-in-Process Inventory → -01 … -04) is not offered — its schedule is the one of each sub-ledger
-            $where = "COALESCE(c.posting_allowed, TRUE)
-                      AND NOT EXISTS (SELECT 1 FROM fims.chart_of_accounts ch WHERE ch.parent_account_id = c.account_id AND COALESCE(ch.posting_allowed, TRUE))";
+            // only the accounts that are posted to directly: an account that has sub-ledgers (1-04-03-020 Work-in-Process Inventory → -01 … -04) is not offered — its schedule is the one of each sub-ledger.
+            // EXCEPT an account with its own custom Financial Schedule Format (e.g. Accounts Payable, 2-01-01-010 — it has
+            // per-vendor posting-allowed sub-ledgers like any other payable, but a 'manual'/'registry'/'gl' format was
+            // deliberately defined directly on the parent, so it must stay choosable regardless of its children.
+            $where = "((COALESCE(c.posting_allowed, TRUE)
+                      AND NOT EXISTS (SELECT 1 FROM fims.chart_of_accounts ch WHERE ch.parent_account_id = c.account_id AND COALESCE(ch.posting_allowed, TRUE)))
+                      OR EXISTS (SELECT 1 FROM fims.financial_schedule_formats f WHERE f.account_code = c.account_code AND f.active))";
             if (trim($search) !== '') {
                 $s      = $this->q('%' . trim($search) . '%');
                 $where .= " AND (c.account_code ILIKE {$s} OR c.account_title ILIKE {$s})";
@@ -505,10 +509,12 @@ class FinancialScheduleService
                  HAVING ROUND(SUM(gl.debit - gl.credit), 2) <> 0",
                 'DB'
             ) ?: [];
-            $rows = array_map(function ($r) use ($prefix) {
-                $name = str_starts_with($r['account_title'], $prefix) ? substr($r['account_title'], strlen($prefix)) : $r['account_title'];
+            $flip = ($format['normal_side'] ?? 'debit') === 'credit';
+            $rows = array_map(function ($r) use ($prefix, $flip) {
+                $name   = str_starts_with($r['account_title'], $prefix) ? substr($r['account_title'], strlen($prefix)) : $r['account_title'];
+                $amount = $flip ? -(float) $r['amount'] : (float) $r['amount'];
 
-                return ['rc_id' => $r['rc_id'], 'amount' => (float) $r['amount'], 'row_data' => ['name' => $name, 'amount' => (float) $r['amount']]];
+                return ['rc_id' => $r['rc_id'], 'amount' => $amount, 'row_data' => ['name' => $name, 'amount' => $amount]];
             }, $data);
             $tree = $this->registryTree($rows);
             $meta = $this->formatMeta($format);
@@ -548,12 +554,10 @@ class FinancialScheduleService
             $bookWhere = ctype_digit(trim($bookId)) ? (' AND gl.book_id = ' . (int) $bookId) : '';
             $monthKeys = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
 
-            $rows = [];
-            foreach ($banks as $b) {
-                $code      = $b['account_code'] ?: $acc['account_code'];
+            // the beginning/monthly/ending roll-forward for one SQL predicate on gl.account_code (an exact bank code, or the "every posting not tagged to a registered bank" fallback below)
+            $rollForward = function (string $codeWhere) use ($year, $asOfMonth, $bookWhere, $monthKeys): array {
                 $beginning = (float) (App\ExecuteScalar(
-                    "SELECT COALESCE(SUM(gl.debit - gl.credit), 0) FROM fims.general_ledger gl
-                      WHERE gl.account_code = " . $this->q($code) . ' AND gl.posting_date < ' . $this->q($year . '-01-01') . $bookWhere,
+                    "SELECT COALESCE(SUM(gl.debit - gl.credit), 0) FROM fims.general_ledger gl WHERE ({$codeWhere}) AND gl.posting_date < " . $this->q($year . '-01-01') . $bookWhere,
                     'DB'
                 ) ?? 0);
                 $monthly = [];
@@ -567,17 +571,41 @@ class FinancialScheduleService
                     $from = sprintf('%04d-%02d-01', $year, $m);
                     $to   = date('Y-m-t', strtotime($from));
                     $net  = (float) (App\ExecuteScalar(
-                        "SELECT COALESCE(SUM(gl.debit - gl.credit), 0) FROM fims.general_ledger gl
-                          WHERE gl.account_code = " . $this->q($code) . ' AND gl.posting_date BETWEEN ' . $this->q($from) . ' AND ' . $this->q($to) . $bookWhere,
+                        "SELECT COALESCE(SUM(gl.debit - gl.credit), 0) FROM fims.general_ledger gl WHERE ({$codeWhere}) AND gl.posting_date BETWEEN " . $this->q($from) . ' AND ' . $this->q($to) . $bookWhere,
                         'DB'
                     ) ?? 0);
                     $monthly[$key] = round($net, 2);
                     $running += $net;
                 }
-                $label  = trim(($b['bank_name'] ?: '') . ($b['account_number'] ? ' - ' . $b['account_number'] : ''));
-                $rows[] = ['rc_id' => $b['rc_id'], 'amount' => round($running, 2), 'row_data' => [
-                    'bank' => $label, 'beginning' => round($beginning, 2), 'movement' => $monthly, 'ending' => round($running, 2),
+
+                return ['beginning' => round($beginning, 2), 'monthly' => $monthly, 'ending' => round($running, 2)];
+            };
+
+            $rows        = [];
+            $bankCodes   = [];
+            foreach ($banks as $b) {
+                $code        = $b['account_code'] ?: $acc['account_code'];
+                $bankCodes[] = $code;
+                $rf          = $rollForward('gl.account_code = ' . $this->q($code));
+                $label       = trim(($b['bank_name'] ?: '') . ($b['account_number'] ? ' - ' . $b['account_number'] : ''));
+                $rows[]      = ['rc_id' => $b['rc_id'], 'amount' => $rf['ending'], 'row_data' => [
+                    'bank' => $label, 'beginning' => $rf['beginning'], 'movement' => $rf['monthly'], 'ending' => $rf['ending'],
                 ]];
+            }
+            // postings on this account's own code (or an unregistered child code) that aren't any registered bank's own sub-ledger —
+            // real check/ADA/other payments can post straight to the parent account without naming a specific bank. Surfaced as its own
+            // row (not silently dropped) so the schedule's total always reconciles to the account's true GL balance. Only meaningful
+            // consolidated (no rc_id filter): these postings carry no rc_id of their own to filter by.
+            if ($rcId === '') {
+                $family  = '(gl.account_code = ' . $this->q($acc['account_code']) . ' OR gl.account_code LIKE ' . $this->q($acc['account_code'] . '-%') . ')';
+                $exclude = $bankCodes ? (' AND gl.account_code NOT IN (' . implode(',', array_map(fn ($c) => $this->q($c), $bankCodes)) . ')') : '';
+                $unassigned = $rollForward($family . $exclude);
+                if ($unassigned['beginning'] != 0.0 || $unassigned['ending'] != 0.0 || array_filter($unassigned['monthly'])) {
+                    $rows[] = ['rc_id' => null, 'amount' => $unassigned['ending'], 'row_data' => [
+                        'bank' => '(Unassigned — posted directly to the account, not to a specific bank)',
+                        'beginning' => $unassigned['beginning'], 'movement' => $unassigned['monthly'], 'ending' => $unassigned['ending'],
+                    ]];
+                }
             }
             $tree = $this->registryTree($rows);
             $meta = $this->formatMeta($format);

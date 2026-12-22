@@ -35,6 +35,11 @@ CREATE TABLE IF NOT EXISTS fims.financial_schedule_formats (
     -- OFFICE"); defaults to "GRAND TOTAL". Every group/section subtotal above it is always printed bare
     -- (no caption), matching the reference working papers this format system replaces.
     grand_total_label    VARCHAR(255),
+    -- for 'gl'/'registry' sources only: which side of a posting counts as a positive balance on this
+    -- schedule — 'debit' (assets, the default — a cash/receivable/advance account) or 'credit' (liabilities
+    -- like Accounts Payable, where a normal payable balance is a credit and should still print as a
+    -- positive "amount owed", not a negative number).
+    normal_side           VARCHAR(10)   DEFAULT 'debit' CHECK (normal_side IN ('debit', 'credit')),
     show_signature_block BOOLEAN       NOT NULL DEFAULT FALSE,
     source_type          VARCHAR(10)   NOT NULL DEFAULT 'manual' CHECK (source_type IN ('gl', 'registry', 'manual')),
     -- which built-in registry computation to run when source_type = 'registry': 'petty_cash' | 'collecting_officer'
