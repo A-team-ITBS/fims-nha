@@ -1,6 +1,20 @@
 <?php
 namespace PHPMaker2024\FIMS;
 @session_start();
+
+// Sub-routes: /FinancialSchedulesPage/format-setup manages the per-account report layouts (Financial
+// Schedule Format Setup); /FinancialSchedulesPage/entries manages the manual rows behind a 'manual'
+// format (Financial Schedule Manual Entries). Both render instead of the report, same convention as
+// CashFlowPage's /setup sub-route.
+if (preg_match('~/FinancialSchedulesPage/format-setup~i', (string) ($_SERVER['REQUEST_URI'] ?? ''))) {
+    include __DIR__ . '/financial-schedule-format-setup-page.php';
+    return;
+}
+if (preg_match('~/FinancialSchedulesPage/entries~i', (string) ($_SERVER['REQUEST_URI'] ?? ''))) {
+    include __DIR__ . '/financial-schedule-entries-page.php';
+    return;
+}
+
 $_fsc_api = Config('API.FIMS_URL');
 /*
  * financial-schedules-page.php — Financial Schedules (PHPMaker page FinancialSchedulesPage, view views/FinancialSchedulesPage.php).
@@ -67,6 +81,7 @@ $_fsc_api = Config('API.FIMS_URL');
 #fsc-root .fsc-grid .fsc-ctr { text-align:center; }
 #fsc-root .fsc-empty { padding:36px 12px;text-align:center;color:var(--afims-text-muted, #62657E);font-size:13px; }
 #fsc-root .fsc-neg { color:#B91C1C; }
+#fsc-root .fsc-section-title { font-weight:700;text-transform:uppercase;margin:10px 0 6px; }
 </style>
 
 <div id="fsc-root" class="nha-root">
@@ -83,6 +98,14 @@ $_fsc_api = Config('API.FIMS_URL');
             <p class="app-page-subtitle">The schedule of an account by responsibility center and project, as of a date — like the General Ledger, grouped by sector and office.</p>
         </div>
         <div class="app-page-header-actions">
+            <a href="/FinancialSchedulesPage/entries" class="nha-btn-hdr" title="Type in the rows behind a manually-maintained schedule">
+                <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/></svg>
+                Manual Entries
+            </a>
+            <a href="/FinancialSchedulesPage/format-setup" class="nha-btn-hdr" title="Define or edit an account's schedule format">
+                <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"/><path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
+                Manage Formats
+            </a>
             <button id="fsc-print" type="button" class="nha-btn-hdr" title="Print preview of the schedule" disabled>
                 <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z"/></svg>
                 Print Preview
@@ -222,8 +245,100 @@ function fsc_monthLabel(d) {
     return x.toLocaleDateString('en-US', { month: 'short' }) + '-' + String(x.getFullYear()).slice(-2);   // Jul-26
 }
 
+/* ── Generic, format-driven rendering (d.layout === 'manual' | 'registry'; d.format.columns[] drives the table) ──
+   Any account with a row in fims.financial_schedule_formats (Financial Schedule Format Setup page) renders through
+   here instead of a per-account branch: 'manual' rows come from fims.financial_schedule_entries (flat groups, or
+   d.sections[] when the format splits into labelled sections like "01 - ADVANCES"); 'registry' rows come from an
+   officer registry (Petty Cash / Collecting Officers), grouped by responsibility center like the GL schedules. */
+const FSC_MONTH_KEYS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+const fsc_colSpan = cols => cols.reduce((n, c) => n + (c.type === 'aging' ? 4 : (c.type === 'monthly' ? 12 : 1)), 0);
+const fsc_colHeadHtml = cols => cols.map(c => {
+    if (c.type === 'aging') return '<th>TOTAL</th><th>CURRENT</th><th>LONG TERM</th><th>DORMANT</th>';
+    if (c.type === 'monthly') return FSC_MONTH_KEYS.map(k => `<th>${k.toUpperCase()}</th>`).join('');
+    return `<th>${fsc_esc(c.label)}</th>`;
+}).join('');
+function fsc_cellHtml(col, row) {
+    const v = row ? row[col.key] : undefined;
+    const cell = x => `<td class="fsc-amt">${x === null || x === undefined || x === '' ? '' : fsc_money(x)}</td>`;
+    if (col.type === 'aging') {
+        const a = (v && typeof v === 'object') ? v : {};
+        return cell(a.total) + cell(a.current) + cell(a.long_term) + cell(a.dormant);
+    }
+    if (col.type === 'monthly') {
+        const m = (v && typeof v === 'object') ? v : {};
+        return FSC_MONTH_KEYS.map(k => cell(m[k])).join('');
+    }
+    if (col.type === 'money') return `<td class="fsc-amt${Number(v) < 0 ? ' fsc-neg' : ''}">${v === null || v === undefined || v === '' ? '' : fsc_money(v)}</td>`;
+    if (col.type === 'date') return `<td>${fsc_esc(String(v || '').split('T')[0])}</td>`;
+    return `<td>${fsc_esc(v ?? '')}</td>`;
+}
+const fsc_genericRowHtml = (cols, row, cls) => `<tr class="${cls || ''}">${cols.map(c => fsc_cellHtml(c, row)).join('')}</tr>`;
+
+/* groups[].offices[].projects[] — the 'registry' layout, same tree shape as the GL schedules. Every group/office
+   subtotal is printed bare (no "Total X" caption) and only the schedule's one final total is captioned — matches
+   the reference working papers (Petty Cash, Collecting Officers, ...) this generic renderer recreates. */
+function fsc_genericRegistryHtml(d) {
+    const cols = d.format.columns, n = fsc_colSpan(cols), rows = [];
+    d.groups.forEach(g => {
+        rows.push(`<tr class="fsc-g1"><td colspan="${n}">${fsc_esc(g.name)}</td></tr>`);
+        g.offices.forEach(o => {
+            if (o.name) rows.push(`<tr class="fsc-g3"><td colspan="${n}">${fsc_esc(o.name)}</td></tr>`);
+            o.projects.forEach(row => rows.push(fsc_genericRowHtml(cols, row, 'fsc-p')));
+        });
+        rows.push(`<tr class="fsc-tot"><td colspan="${n - 1}"></td><td class="fsc-amt">${fsc_money(g.total)}</td></tr>`);
+    });
+    const label = (d.format && d.format.grand_total_label) || 'GRAND TOTAL';
+    rows.push(`<tr class="fsc-grand"><td colspan="${n - 1}" class="fsc-tl">${fsc_esc(label)}</td><td class="fsc-amt">${fsc_money(d.total)}</td></tr>`);
+    return `<table class="fsc-tbl"><thead><tr>${fsc_colHeadHtml(cols)}</tr></thead><tbody>${rows.join('')}</tbody></table>`;
+}
+/* groups[].rows[] — the flat 'manual' layout (no responsibility-center/office nesting). A blank group.name (no
+   group_label typed on those rows) renders with no header row at all — rows sit directly under the section, their
+   bare subtotal the only rollup shown (the "RETAINED EARNINGS" / "PRIOR YEARS' ADJUSTMENTS" rollup-statement style).
+   totalLabel === null skips the trailing total row entirely (used per-section; the schedule's one true grand total
+   is rendered once, after every section, by fsc_genericHtml). */
+function fsc_genericFlatHtml(cols, groups, total, totalLabel) {
+    const n = fsc_colSpan(cols), rows = [];
+    groups.forEach(g => {
+        if (g.name) rows.push(`<tr class="fsc-g1"><td colspan="${n}">${fsc_esc(g.name)}</td></tr>`);
+        (g.subgroups || []).forEach(sg => {
+            if (sg.name) rows.push(`<tr class="fsc-g2"><td colspan="${n}">${fsc_esc(sg.name)}</td></tr>`);
+            sg.rows.forEach(row => rows.push(fsc_genericRowHtml(cols, row, 'fsc-p')));
+            if (sg.name) rows.push(`<tr class="fsc-tot"><td colspan="${n - 1}"></td><td class="fsc-amt">${fsc_money(sg.total)}</td></tr>`);
+        });
+        rows.push(`<tr class="fsc-tot"><td colspan="${n - 1}"></td><td class="fsc-amt">${fsc_money(g.total)}</td></tr>`);
+    });
+    if (totalLabel !== null) rows.push(`<tr class="fsc-grand"><td colspan="${n - 1}" class="fsc-tl">${fsc_esc(totalLabel)}</td><td class="fsc-amt">${fsc_money(total)}</td></tr>`);
+    return `<table class="fsc-tbl"><thead><tr>${fsc_colHeadHtml(cols)}</tr></thead><tbody>${rows.join('')}</tbody></table>`;
+}
+function fsc_genericHtml(d) {
+    const label = (d.format && d.format.grand_total_label) || 'GRAND TOTAL';
+    if (d.sections) {
+        const cols = d.format.columns, n = fsc_colSpan(cols);
+        const blocks = d.sections.map(s => `<div class="fsc-section-title">${fsc_esc(s.label)}</div>${fsc_genericFlatHtml(cols, s.groups, s.total, null)}`);
+        blocks.push(`<table class="fsc-tbl"><tbody><tr class="fsc-grand"><td colspan="${n - 1}" class="fsc-tl">${fsc_esc(label)}</td><td class="fsc-amt">${fsc_money(d.total)}</td></tr></tbody></table>`);
+        return blocks.join('<div style="height:10px;"></div>');
+    }
+    if (d.groups.length && d.groups[0].offices) return fsc_genericRegistryHtml(d);
+
+    return fsc_genericFlatHtml(d.format.columns, d.groups, d.total, label);
+}
+/* the footnote + Prepared by / Reviewed by / Certified Correct block a custom format can turn on */
+function fsc_footerHtml(d) {
+    if (!d.format) return '';
+    let html = '';
+    if (d.format.footnote) html += `<div style="margin-top:14px;font-size:11px;font-style:italic;">${fsc_esc(d.format.footnote)}</div>`;
+    if (d.format.show_signature_block) {
+        html += `<div style="margin-top:36px;display:flex;gap:40px;">
+            <div style="flex:1;">Prepared by:<div style="margin-top:36px;border-top:1px solid #000;"></div></div>
+            <div style="flex:1;">Reviewed by:<div style="margin-top:36px;border-top:1px solid #000;"></div></div>
+        </div><div style="margin-top:28px;width:45%;">Certified Correct:<div style="margin-top:36px;border-top:1px solid #000;"></div></div>`;
+    }
+    return html;
+}
+
 /* the schedule as an HTML table (the same markup is used on the page and in the print window) */
 function fsc_tableHtml(d) {
+    if (d.layout === 'manual' || d.layout === 'registry') return fsc_genericHtml(d);
     if (fsc_isMi(d) && d.books) return fsc_miHtml(d);
     const ip = fsc_isIp(d), wip = ip || fsc_isWip(d), n = ip ? 6 : (wip ? 5 : 3);   // wip = the sector-only layouts (Work-in-Process / CIP, Investment Property)
     const blanks = k => '<td></td>'.repeat(k);
@@ -262,8 +377,12 @@ function fsc_tableHtml(d) {
         <thead><tr><th>PROJECT/LOCATION</th><th>CONTRACT</th><th>AMOUNT</th></tr></thead><tbody>${rows.join('')}</tbody></table>`;
 }
 function fsc_titleHtml(d) {
-    const title = String(d.account.title || '').toUpperCase().replace(/\s+AND\s+/g, ' & ');
     const asOf = new Date(d.as_of + 'T00:00:00').toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' }).toUpperCase();
+    if (d.layout === 'manual' || d.layout === 'registry') {
+        const t = String((d.format && (d.format.title_template || d.format.format_name)) || d.account.title || '').toUpperCase();
+        return `<div>NATIONAL HOUSING AUTHORITY</div><div>${fsc_esc(t)}</div><div>${fsc_esc(d.account.code)}</div><div>AS OF ${fsc_esc(asOf)}</div>`;
+    }
+    const title = String(d.account.title || '').toUpperCase().replace(/\s+AND\s+/g, ' & ');
     const head = fsc_isMi(d) ? `<div>SCHEDULE OF ${/^1-04-02-090/.test(d.account.code) ? 'PROPERTY AND EQUIPMENT FOR DISTRIBUTION' : 'MERCHANDISE INVENTORY'}</div><div>${fsc_esc(title)}</div>` : `<div>SCHEDULE OF ${fsc_esc(title)}</div>`;   // Merchandise Inventory: the schedule, then the category
     return `<div>NATIONAL HOUSING AUTHORITY</div>${head}<div>${fsc_esc(d.account.code)}</div><div>AS OF ${fsc_esc(asOf)}</div>${d.book ? `<div style="font-weight:400;">BOOK: ${fsc_esc(String(d.book).toUpperCase())}</div>` : ''}`;
 }
@@ -281,12 +400,13 @@ async function fsc_load() {
         const json = await res.json();
         if (!json.success) throw new Error(json.message || 'Failed to load the schedule.');
         const d = json.data;
-        if (!d.groups.length) {
+        const empty = d.sections ? !d.sections.some(s => s.groups.length) : !(d.groups || []).length;
+        if (empty) {
             sheet.innerHTML = `<div class="fsc-title">${fsc_titleHtml(d)}</div><div class="fsc-empty">No balance on this account as of that date.</div>`;
             return;
         }
         fsc_data = d;
-        sheet.innerHTML = `<div class="fsc-title">${fsc_titleHtml(d)}</div>${fsc_tableHtml(d)}`;
+        sheet.innerHTML = `<div class="fsc-title">${fsc_titleHtml(d)}</div>${fsc_tableHtml(d)}${fsc_footerHtml(d)}`;
         fsc_$('fsc-print').disabled = false;
     } catch (e) {
         sheet.innerHTML = `<div class="fsc-empty">${fsc_esc(e.message)}</div>`;
@@ -337,11 +457,12 @@ function fsc_print() {
         .fsc-grid .fsc-sp td { padding:6px 8px; }
         .fsc-grid .fsc-gt td { font-weight:700; text-transform:uppercase; border-bottom:4px double #000; } .fsc-grid .fsc-gt td:nth-child(2) { padding-left:30px; }
         .fsc-mono { font-family:'Courier New', monospace; white-space:nowrap; } .fsc-ctr { text-align:center; }
+        .fsc-section-title { font-weight:700; text-transform:uppercase; margin:10px 0 6px; }
         tr { page-break-inside:avoid; }
         @media print { .no-print { display:none !important; } .wrap { padding:0; } }
     </style></head><body>
         <div class="tb no-print"><span class="hint">Preview of the schedule. Click Print to print it or save it as PDF.</span><button type="button" onclick="window.print()">Print</button><button type="button" class="s" onclick="window.close()">Close</button></div>
-        <div class="wrap"><div class="title">${fsc_titleHtml(d)}</div>${fsc_tableHtml(d)}</div>
+        <div class="wrap"><div class="title">${fsc_titleHtml(d)}</div>${fsc_tableHtml(d)}${fsc_footerHtml(d)}</div>
     </body></html>`);
     doc.close();
 }
