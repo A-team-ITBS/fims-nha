@@ -74,13 +74,14 @@ class PrintService
         'FAR3' => ['service' => Far3PrintService::class, 'paper' => 'A4', 'orientation' => 'landscape', 'font' => 'Helvetica'],   // FAR No. 3 (DBM) — html / pdf only; payload { as_of, rows } (the unpaid RFA / LAA rows GET /far_report/far3 returns)
         'FAR4' => ['service' => Far4PrintService::class, 'paper' => 'A4', 'orientation' => 'landscape', 'font' => 'Helvetica'],   // FAR No. 4 (DBM) — html / pdf only; payload { fiscal_year, month, rows, summary } (what GET /far_report/far4p returns)
         'FAR5' => ['service' => Far5PrintService::class, 'paper' => 'A4', 'orientation' => 'landscape', 'font' => 'Helvetica'],   // FAR No. 5 (DBM) — html / pdf only; payload { fiscal_year, quarter, unit, rows [{ key, target, q }], deposits { btr, agdb } } (what GET /far_report/far5 returns + the typed targets)
-        'SOF' => ['service' => StatusOfFundPrintService::class, 'paper' => 'A4', 'font' => 'Helvetica'],   // Status of Funds of one SARO (the client's `for print` sheet) — PDF only on the page (html also works, no DOCX); payload { saro, ncas, obligations, rc_name, as_of, note }
+        'SOF' => ['service' => StatusOfFundPrintService::class, 'paper' => 'A4', 'font' => 'Helvetica'],   // Status of Funds of one SARO (the client's `for print` sheet) — PDF only on the page (html also works, no DOCX); payload { saro, ncas, obligations, rc_name, as_of, note }; Excel: POST /print/sof/excel (StatusOfFundPrintService::xlsx)
+        'DUE' => ['service' => DueAccountsPayablePrintService::class, 'paper' => 'A4', 'orientation' => 'landscape', 'font' => 'Helvetica'],   // List of Due and Demandable Accounts Payable of one SARO (the DUE tab of the client's per-SARO workbooks; the Status of Funds page's second report) — html / pdf, no DOCX; payload as SOF's (saro, obligations, rc_name, as_of, unit, note); Excel: POST /print/due/excel (DueAccountsPayablePrintService::xlsx)
         'FTLA' => ['service' => FtlaPrintService::class, 'script' => 'gen_ftla_docx.js', 'paper' => 'A4', 'font' => 'Helvetica'],
         'FTLAREQ' => ['service' => FtlaRequestPrintService::class, 'script' => 'gen_laareq_docx.js', 'paper' => 'letter', 'font' => 'Helvetica'],   // the LAA release request's memo layout
         'CFA' => ['service' => CfaPrintService::class, 'script' => 'gen_laareq_docx.js', 'paper' => 'A4', 'font' => 'Helvetica'],   // funding-request memo, the shared memo layout
         'MEMO' => ['service' => MemoRequestPrintService::class, 'script' => 'gen_laareq_docx.js', 'paper' => 'A4', 'font' => 'Helvetica'],   // the originating unit's memo request (non-FMD), the shared memo layout        // PDF-only forms ('pdf_only'): an official PDF form filled by the service's own
         // pdf() — no HTML / DOCX layout and no letterhead (the form has its own).
-        'DV'  => ['service' => DvPrintService::class, 'pdf_only' => true],
+        'DV'  => ['service' => DvPrintService::class, 'pdf_only' => true, 'preview_html' => DvHtmlService::class],   // the on-screen preview is the form as HTML (DvHtmlService); the download is the filled PDF
         'BIR2307' => ['service' => Bir2307PrintService::class, 'pdf_only' => true],   // a DV's Certificate of Creditable Tax Withheld at Source — payload { dv_id }
         'BIR2316' => ['service' => Bir2316PrintService::class, 'pdf_only' => true],
         'BIR1601C' => ['service' => Bir1601cPrintService::class, 'pdf_only' => true],
@@ -141,13 +142,11 @@ class PrintService
         }
 
         if (!empty($cfg['pdf_only'])) {
-            // the on-screen preview (payload `preview`) of a form that draws one as page images (DvPrintService::previewPages()):
-            // `pages` (base64 PNGs) instead of the PDF; when it can't, the PDF below
-            if (!empty($model['preview']) && method_exists($cfg['service'], 'previewPages')) {
-                $pages = (new $cfg['service']())->previewPages($model);
-                if ($pages) {
-                    return ['success' => true, 'filename' => $model['file_base'] . '.pdf', 'mime' => 'image/png', 'pages' => $pages];
-                }
+            // the on-screen preview (payload `preview`) of a form that draws one as HTML (DvHtmlService): `html` — a whole page,
+            // with no PDF viewer and nothing to rasterise — instead of the PDF
+            if (!empty($model['preview']) && !empty($cfg['preview_html'])) {
+                return ['success' => true, 'filename' => $model['file_base'] . '.html', 'mime' => 'text/html',
+                        'html' => (new $cfg['preview_html']())->html($model, new $cfg['service']())];
             }
             $bytes = (new $cfg['service']())->pdf($model);
 

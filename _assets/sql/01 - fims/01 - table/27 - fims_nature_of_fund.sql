@@ -1,5 +1,5 @@
 -- Lookup for nature of fund classification (Insertions, Equity, GAAAO,
--- Unprogrammed, Supplemental). No longer referenced by fund tracking (fims.fund_tracking.nature_of_fund_id was dropped by "03 - alter_table/94"); kept for its own settings page / API.
+-- Unprogrammed, Supplemental). Referenced by fims.fund_tracking.nature_of_fund_id (dropped by "03 - alter_table/94" on 12-08, back from "03 - alter_table/109"); also has its own settings page / API.
 CREATE TABLE IF NOT EXISTS fims.nature_of_fund (
     nature_of_fund_id SERIAL PRIMARY KEY,
     name VARCHAR(100) NOT NULL,

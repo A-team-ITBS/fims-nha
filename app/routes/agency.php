@@ -23,6 +23,8 @@ use PHPMaker2024\FIMS\Service\AgencyServices;
 //  GET    /agency/gl-options               GL accounts to pick from (?search): Active chart-of-accounts accounts whose code has 4 segments (x-xx-xx-xxx)
 //  GET    /agency/sl-options/{gl_id}       SL accounts of that GL account (?search): its Active children with the 5th segment (x-xx-xx-xxx-xx); {gl_id} = the GL's chart_of_accounts.account_id
 //  The agency's GL / SL are saved with POST /agency/add and PATCH /agency/update/{id}: coa_account_id (the GL's account_id) and sl_code (the SL's account_id), both optional; fund_cluster is free text.
+//  Its bank account too: bank_account_id (a fims.bank_accounts id, optional — '' / null clears it; 400 when it matches no bank account; "02 - alter_table/110"). The register rows carry
+//  bank_account_number / bank_account_name / bank_name / bank_account_type; /agency/all (public) carries only the bank_account_id.
 //  POST /agency/add also takes auto_ledger (+ sl_title): the agency gets its own sub-ledger under its GL (Accounts Payable when no GL is sent), titled with its name — see AgencyServices::create().
 // =============================================================================
 

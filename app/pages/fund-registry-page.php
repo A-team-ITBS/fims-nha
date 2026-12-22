@@ -31,7 +31,7 @@ namespace PHPMaker2024\FIMS;
  * with that Trust Fund (NDRRMC record) picked — as on the pages above. Two forms, both modals in their own files, included below:
  *   form/saro-processing-form.php   SARO, NCA and OR             window.sarModal.open(id?, { type, parent })   → calls window.sr_reload() after a save
  *   form/trust-fund-form.php        Trust Fund and NDRRMC        window.trustFundModal.open(id?, { type })     → calls window.tfl_reload() after a save
- * Both are shown the same way (a modal, sections, the same fields where a kind has them); a kind shows only the fields it has — a SARO its
+ * Both are shown the same way (a modal, sections, the same fields where a kind has them); a kind shows only the fields it has — a SARO its Nature of Fund (optional) and
  * Project (and its Part 2), an NCA its SARO, an OR its Trust Fund. A Trust Fund and an NDRRMC record — the funds received other than a SARO — are the one
  * form: Part 1 General Information, the funding agreement (Reference ID, Fiscal Year, Fund Source, Funding Agency, Type of Funding Authority, Document Reference
  * No., Date of Agreement, Subject to Liquidation → Liquidation Deadline, Approved Funding Amount; "02 - alter_table/91" adds the columns). The SARO form is
@@ -45,6 +45,10 @@ namespace PHPMaker2024\FIMS;
  * The list asks for the tab's tracking types (type=…, repeatable); a tree tab adds roots_only=1 so paging walks the parent rows (a parent's children are
  * never split across pages), and the SARO tab root_type=SARO (an NCA with no SARO is on the All tab only). Every request leaves out records whose
  * is_supplemental is set (exclude_supplemental=1) — those are listed on supplemental-funds-page.php.
+ * The All and SARO tabs have a Nature of Fund column (a SARO's optional nature_of_fund — back 12-21 after being dropped 12-08; "03 - alter_table/109" brings the column back). It is a plain
+ * label, not the Supplemental marker: a record's nature never decides which register or page it is on. The SARO tab also has a Nature of Fund FILTER (a select in
+ * the filters bar, shown on that tab only): it asks the list for nature_of_fund=<id> (or `none`: SAROs with no nature) and so narrows the SAROs — their NCAs come
+ * along as ever. Like the search it narrows the table only: the summary cards and the Export (which has its own filters) do not follow it.
  * The summary cards and the counts on the tabs come from the one summary request (government_funds, special_funds, ndrrmc_funds, or_funds), so they cover
  * every matching record, not just the page on screen; they follow the Fiscal Year range.
  *
@@ -215,6 +219,11 @@ if ($_fr_userId > 0) {
                     <select id="fr-fy-to" class="nha-filter-select"><option value="">To</option></select>
                 </div>
             </div>
+            <!-- Nature of Fund: the SARO tab only (a SARO's optional nature — nature_of_fund). "— None —" = the SAROs that have no nature -->
+            <div class="nha-filter-group" id="fr-nature-group" style="display:none;">
+                <label class="nha-filter-label" for="fr-nature">Nature of Fund</label>
+                <select id="fr-nature" class="nha-filter-select"><option value="">All</option></select>
+            </div>
             <!-- Agency: the Trust Fund tab only (a Trust Fund is found by the agency that downloaded it — agency_or_program_search) -->
             <div class="nha-filter-group nha-filter-group-search" id="fr-agency-group" style="display:none;">
                 <label class="nha-filter-label" for="fr-agency">Agency</label>
@@ -274,7 +283,7 @@ if ($_fr_userId > 0) {
             <table class="nha-tbl nha-ft fr-tbl" id="fr-tbl">
                 <thead id="fr-thead"></thead>
                 <tbody id="fr-tbody">
-                    <tr><td colspan="11"><div class="nha-loader"><div class="nha-spinner-sm"></div> Loading…</div></td></tr>
+                    <tr><td colspan="12"><div class="nha-loader"><div class="nha-spinner-sm"></div> Loading…</div></td></tr>
                 </tbody>
             </table>
         </div>
@@ -321,11 +330,14 @@ if ($_fr_userId > 0) {
     // or the picker), so it shows no Tracking Type choice and a record's type can't be switched from it; $sarTypeFirst makes a SARO the form with no parent and an NCA the form
     // whose one link is the SARO it was released under; $sarOrForm makes an OR the form with no Bank Account No. whose link is the Trust Fund.
     // $sarExcludeSupplemental: a Supplemental fund is not offered as a Parent Fund (its own page lists those). $sarSupplementalFields = false keeps the plain fields.
-    // $sarParentTypes: what a Parent Fund search could offer. There is no Nature of Fund on the form or in this register any more (12-08).
+    // $sarParentTypes: what a Parent Fund search could offer. $sarShowNature: a SARO has the optional Nature of Fund field (back 12-21). $sarExcludeNatures: SUPPLEMENTAL is not
+    // offered in it — a Supplemental fund is made on its own page and marked by is_supplemental, so a SARO labelled that here would sit in this register with a nature that says otherwise.
     // A Trust Fund is the other form: trust-fund-form.php. The two call window.sr_reload() / window.tfl_reload() after a save — both defined below.
     $sarAllowedTypes = ['SARO', 'NCA', 'OR'];
     $sarExcludeSupplemental = true;
     $sarSupplementalFields = false;
+    $sarShowNature = true;
+    $sarExcludeNatures = ['SUPPLEMENTAL'];
     $sarParentTypes = ['SARO'];
     $sarTypeFirst = true;
     $sarLockType = true;
@@ -406,6 +418,7 @@ const FR_U = {
     years:    FR_API + '/fiscal_year/all',
     types:    FR_API + '/fund-tracking-type/all',
     agencies: FR_API + '/agency/all',
+    natures:  FR_API + '/nature-of-fund/all',
 };
 
 // Never a Supplemental fund (is_supplemental): Supplemental Funds have their own page. Sent as exclude_supplemental=1 on every request.
@@ -438,7 +451,7 @@ const FR_KID_TYPE = { SARO: 'NCA', [FR_TRUST]: 'OR', NDRRMC: 'OR' };
    which CHILDREN come back), whether it is a tree (roots_only: paging walks the parent rows) and which kind its roots are (rootType, SARO only: an NCA
    with no SARO is listed on the All tab instead), the kind its "+" adds (primary; null = ask), and its columns. */
 // `refno` = the Reference No. typed on the SARO form (fund_tracking.reference_no — the generated number, reference_id, is the SARO's "Reference ID"), right after the ID — a SARO only; every other row (NCA, Trust Fund, OR, NDRRMC) shows a dash
-const FR_ALL_COLS = ['ref', 'refno', 'desc', 'year', 'date', 'amount', 'recv', 'unrel', 'charged', 'balance', 'actions'];
+const FR_ALL_COLS = ['ref', 'refno', 'desc', 'nature', 'year', 'date', 'amount', 'recv', 'unrel', 'charged', 'balance', 'actions'];
 // the kinds that have Part 2 — Fund Allocation and Assignment (FundTrackingAllocationService)
 const FR_PART2_TYPES = ['SARO', FR_TRUST, 'NDRRMC'];
 const FR_TABS = {
@@ -446,12 +459,12 @@ const FR_TABS = {
         label: 'All', types: ['SARO', 'NCA', FR_TRUST, 'OR', 'NDRRMC'], tree: true, rootType: '', primary: null,
         cols: FR_ALL_COLS, idHead: 'Reference', descHead: 'Description / Agency', recvHead: 'Received (₱)',
         recvTitle: 'What a SARO has received as NCAs and what a Trust Fund or an NDRRMC record has received as ORs — an NCA or an OR row shows its own amount',
-        min: 1480, searchLabel: 'Reference ID', add: 'New record', kidsHint: 'its NCAs or ORs', empty: 'No fund records found.',
+        min: 1590, searchLabel: 'Reference ID', add: 'New record', kidsHint: 'its NCAs or ORs', empty: 'No fund records found.',
     },
     saro: {
         label: 'SARO', types: ['SARO', 'NCA'], tree: true, rootType: 'SARO', primary: 'SARO',
         cols: FR_ALL_COLS, idHead: 'SARO ID', descHead: 'Purpose / Particulars', dateHead: 'SARO Date', amountHead: 'SARO Amount (₱)', recvHead: 'NCA Received (₱)', recvTitle: '',
-        min: 1480, searchLabel: 'SARO ID', add: 'New SARO', kidsHint: 'its NCAs', empty: 'No SARO records found.',
+        min: 1590, searchLabel: 'SARO ID', add: 'New SARO', kidsHint: 'its NCAs', empty: 'No SARO records found.',
     },
     trust: {
         label: 'Trust Fund', types: [FR_TRUST, 'OR'], tree: true, rootType: '', primary: FR_TRUST,
@@ -473,7 +486,7 @@ const FR_TABS = {
 /* ── State ──────────────────────────────────────────────────── */
 const fr = {
     tab: FR_SHOW_ALL ? 'all' : 'saro',   // the open tab (a key of FR_TABS)
-    fyFrom: '', fyTo: '', search: '', agency: '',   // agency: the Trust Fund tab only
+    fyFrom: '', fyTo: '', search: '', nature: '', agency: '',   // nature: the SARO tab only; agency: the Trust Fund tab only
     page: 1, limit: 10,
     total: 0,                 // top-level rows matching the filters
     rows: [],                 // this page's rows, each with its `children` (the NCAs / ORs under a parent)
@@ -593,6 +606,14 @@ const fr_kidsOf = r => { const k = FR_KID_TYPE[fr_typeCode(r)]; return k ? fr_ki
 // a child that belongs on this register — /read returns every child, a Supplemental one included
 const fr_belongs = r => !r.is_supplemental;
 const fr_agencyName = r => String(r.agency?.name || r.agency_name || '').trim();
+// a record's bank account (`bank_account`, read from fims.bank_accounts by the id the record keeps — a Trust Fund / NDRRMC record takes its Funding Agency's): the number, then bank · type and the account name
+const FR_BANK_TYPES = { CURRENT: 'Current', SAVINGS: 'Savings', NON_DRAWING_SAVINGS: 'Non-Drawing Savings', TIME_DEPOSIT: 'Time Deposit', TRUST: 'Trust' };
+function fr_bankHtml(b) {
+    const type = FR_BANK_TYPES[String(b.account_type || '').trim().toUpperCase()] || String(b.account_type || '').trim();
+    const desc = [String(b.bank_name || '').trim(), type].filter(Boolean).join(' · ');
+    return `<span class="nha-mono">${fr_esc(b.account_number || '')}</span>${desc ? ` <span class="nha-vd-muted">— ${fr_esc(desc)}</span>` : ''}`
+        + (String(b.account_name || '').trim() ? `<div class="nha-vd-muted">${fr_esc(b.account_name)}</div>` : '');
+}
 
 function fr_findRecord(id) {
     for (const r of fr.rows) {
@@ -628,6 +649,11 @@ const fr_agencyCell = r => (fr_agencyName(r) ? `<span class="fr-agency">${fr_esc
 function fr_remarksCell(r) {
     const t = String(r.remarks ?? '').trim();
     return t ? `<span class="fr-remarks-col" title="${fr_esc(t)}">${fr_esc(t)}</span>` : fr_dash;
+}
+// only a SARO and an NDRRMC record have a Nature of Fund (an NCA, a Trust Fund and an OR have none)
+function fr_natureCell(r) {
+    const t = fr_typeCode(r);
+    return r.nature_of_fund && (t === 'SARO' || t === 'NDRRMC') ? `<span class="nha-bdg nha-bdg-navy">${fr_esc(r.nature_of_fund.name)}</span>` : fr_dash;
 }
 const fr_yearCell = r => (r.fiscal_year ? `<span style="font-size:11px;">FY ${fr_esc(r.fiscal_year)}</span>` : fr_dash);
 
@@ -708,6 +734,7 @@ function fr_cell(col, r, kids) {
         case 'desc':    return `<td>${fr_descCell(r)}</td>`;
         case 'agency':  return `<td>${fr_agencyCell(r)}</td>`;
         case 'remarks': return `<td>${fr_remarksCell(r)}</td>`;
+        case 'nature':  return `<td>${fr_natureCell(r)}</td>`;
         case 'year':    return `<td>${fr_yearCell(r)}</td>`;
         case 'date':    return fr_dateCell(r);
         case 'amount':  return `<td class="nha-reg-num">${fr_ownAmountCell(r)}</td>`;
@@ -782,6 +809,7 @@ const FR_HEAD = {
     refno:   () => '<th style="min-width:130px;" title="The Reference No. typed on the SARO form">Reference No.</th>',
     desc:    t => `<th style="min-width:240px;">${fr_esc(t.descHead)}</th>`,
     agency:  () => '<th style="min-width:170px;">Agency</th>',
+    nature:  () => '<th>Nature of Fund</th>',
     year:    () => '<th>Fiscal Year</th>',
     date:    t => `<th>${fr_esc(t.dateHead || 'Date')}</th>`,
     amount:  t => `<th style="text-align:right;">${fr_esc(t.amountHead || 'Amount (₱)')}</th>`,
@@ -996,6 +1024,20 @@ async function fr_loadYears() {
     } catch (e) { console.warn('[fr_loadYears]', e); }
 }
 
+// the Nature of Fund filter's choices: every nature of fund (SUPPLEMENTAL is not one of this register's — a Supplemental fund is on its own page), an inactive one
+// marked, then "— None —" for the SAROs that have no nature. The value is the nature's id.
+async function fr_loadNatures() {
+    try {
+        const json = await fr_api(FR_U.natures);
+        const opts = (json.data || [])
+            .filter(n => String(n.name || '').trim() !== '' && String(n.name).trim().toUpperCase() !== 'SUPPLEMENTAL')
+            .sort((a, b) => Number(a.nature_of_fund_id) - Number(b.nature_of_fund_id))
+            .map(n => `<option value="${fr_esc(n.nature_of_fund_id)}">${fr_esc(n.name)}${n.is_active === false ? ' (inactive)' : ''}</option>`);
+        opts.push('<option value="none">— None —</option>');
+        $fr('fr-nature').insertAdjacentHTML('beforeend', opts.join(''));
+    } catch (e) { console.warn('[fr_loadNatures]', e); }
+}
+
 // the agency names the Trust Fund tab's Agency box suggests (a native <datalist>)
 async function fr_loadAgencies() {
     try {
@@ -1057,6 +1099,7 @@ function fr_listParams(f = fr) {
     }
     if (f.search) p.set('search', f.search);
     if (f.agency && f.tab === 'trust') p.set('agency_or_program_search', f.agency);
+    if (f.nature && f.tab === 'saro') p.set('nature_of_fund', f.nature);   // an id, or 'none' (no nature) — the SARO tab only
     return fr_filterParams(p, f);
 }
 
@@ -1101,6 +1144,9 @@ function fr_setTab(tab, load = true) {
         b.classList.toggle('active', on);
         b.setAttribute('aria-selected', on ? 'true' : 'false');
     });
+    // the Nature of Fund filter belongs to the SARO tab: leaving it clears the choice (so it cannot narrow another tab unseen)
+    $fr('fr-nature-group').style.display = tab === 'saro' ? '' : 'none';
+    if (tab !== 'saro' && fr.nature) { fr.nature = ''; $fr('fr-nature').value = ''; }
     $fr('fr-agency-group').style.display = tab === 'trust' ? '' : 'none';
     if (tab !== 'trust' && fr.agency) { fr.agency = ''; $fr('fr-agency').value = ''; $fr('fr-agency-clear').hidden = true; }
     $fr('fr-search-label').textContent = t.searchLabel;
@@ -1134,6 +1180,7 @@ function fr_apply() {
     fr.fyTo = to;
     fr.search = $fr('fr-search').value.trim();
     fr.agency = fr.tab === 'trust' ? $fr('fr-agency').value.trim() : '';
+    fr.nature = fr.tab === 'saro' ? $fr('fr-nature').value : '';
     fr.limit = parseInt($fr('fr-limit').value) || 10;
     fr.expanded.clear();
     fr_reloadTable();
@@ -1142,7 +1189,7 @@ function fr_apply() {
 
 // Reset empties the filters; the tab stays (it is where you are, not a field)
 function fr_resetFilters() {
-    ['fr-fy-from', 'fr-fy-to', 'fr-search', 'fr-agency'].forEach(id => { $fr(id).value = ''; });
+    ['fr-fy-from', 'fr-fy-to', 'fr-search', 'fr-agency', 'fr-nature'].forEach(id => { $fr(id).value = ''; });
     $fr('fr-search-clear').hidden = true;
     $fr('fr-agency-clear').hidden = true;
     $fr('fr-limit').value = '10';
@@ -1240,6 +1287,8 @@ async function fr_view(id) {
         else if (received) classification.push(fr_vrow('Fund Source', d.fund_source_label ? fr_esc(d.fund_source_label) : fr_dash));
         // "Other External Funds" is named: the external fund the money came from
         if (received && String(d.external_fund_name || '').trim() !== '') classification.push(fr_vrow('External Fund', fr_esc(d.external_fund_name)));
+        // a SARO has a Nature of Fund; so does an NDRRMC record that was entered on the SARO form (the Trust Fund form has none)
+        if (type === 'SARO' || (type === 'NDRRMC' && d.nature_of_fund)) classification.push(fr_vrow('Nature of Fund', d.nature_of_fund ? fr_esc(d.nature_of_fund.name) : fr_dash));
         classification.push(fr_vrow('Fiscal Year', d.fiscal_year ? 'FY ' + fr_esc(d.fiscal_year) : fr_dash));
         // the project a SARO / Trust Fund / NDRRMC record was linked to (the register itself does not list it); the form saves its code and its sub-program's code
         // (one that has Part 2 lists all its projects in its own section below instead)
@@ -1259,11 +1308,14 @@ async function fr_view(id) {
         const info = [fr_vrow(type === 'SARO' ? 'SARO Date' : type === 'NCA' ? 'NCA Date' : received ? 'Date Recorded' : 'Date', has(d.date) ? fr_esc(fr_fmtDate(d.date)) : fr_dash)];
         if (type === 'SARO' && has(d.reference_no)) info.unshift(fr_vrow('Reference No.', `<span class="nha-mono">${fr_esc(d.reference_no)}</span>`));   // the number typed on the SARO form (the generated one is the title's SARO ID)
         if (received) info.unshift(fr_vrow('Funding Agency', agency ? fr_esc(agency) : fr_dash));
+        // the Funding Agency's bank account, kept on the record (bank_account_id) — right under the agency; a record saved without one shows a dash (unless it only has the old typed number, below)
+        const hasBank = !!d.bank_account;
+        if (received && (hasBank || !has(d.bank_account_no))) info.splice(1, 0, fr_vrow('Bank Account', hasBank ? fr_bankHtml(d.bank_account) : fr_dash));
         else if (type === 'OR') info.unshift(fr_vrow('Agency / LGU', agency ? fr_esc(agency) : fr_dash));
         else if (agency) info.push(fr_vrow('Agency', fr_esc(agency)));
         if (has(d.description)) info.unshift(fr_vrow(type === FR_TRUST ? 'Name / Title' : type === 'SARO' ? 'Purpose / Particulars' : 'Description', `<span style="white-space:pre-line;">${fr_esc(d.description)}</span>`));
         if (has(d.purpose)) info.push(fr_vrow('Purpose', fr_esc(d.purpose)));
-        if (has(d.bank_account_no) && type !== 'SARO') info.push(fr_vrow(type === 'NCA' ? 'Designated Bank' : 'Bank Account No.', fr_esc(d.bank_account_no)));
+        if (has(d.bank_account_no) && type !== 'SARO' && !(received && hasBank)) info.push(fr_vrow(type === 'NCA' ? 'Designated Bank' : 'Bank Account No.', fr_esc(d.bank_account_no)));
         if (has(d.remarks)) info.push(fr_vrow('Remarks', fr_esc(d.remarks)));
         html += fr_vsec('Fund Information', `<div class="nha-vd-info">${info.join('')}</div>`);
 
@@ -1307,15 +1359,15 @@ async function fr_view(id) {
 
             // the approved Fund Adjustments & Realignments of this fund — each with what it did to the projects' fund assignment (before → after, as it was approved)
             if (adjs.length) {
-                const ADJ_BDG = { REALIGNMENT: 'nha-bdg-purple', INCREASE: 'nha-bdg-green', REDUCTION: 'nha-bdg-amber' };
+                const ADJ_BDG = { REALIGNMENT: 'nha-bdg-purple', INCREASE: 'nha-bdg-green', REDUCTION: 'nha-bdg-amber', TRANSFER: 'nha-bdg-blue' };
                 html += fr_vsec(`Fund Adjustments & Realignments (${adjs.length})`, `<div class="nha-vd-tbl-wrap"><table class="nha-vd-tbl">
                     <thead><tr><th>Adjustment No.</th><th>Approved</th><th>Type</th><th>Project Fund Assignment</th><th class="r">Amount</th><th>Reason</th></tr></thead>
                     <tbody>${adjs.map(a => `<tr>
                         <td><span class="nha-mono">${fr_esc(a.adjustment_no)}</span>${a.document_ref_no ? `<div class="nha-vd-muted" style="font-size:11px;">${fr_esc(a.document_ref_no)}</div>` : ''}</td>
                         <td style="white-space:nowrap;">${fr_esc(fr_fmtDate(a.decided_at || a.adjustment_date))}</td>
-                        <td><span class="nha-bdg ${ADJ_BDG[a.adjustment_type] || 'nha-bdg-gray'} nha-bdg-xs">${fr_esc(a.type_label || a.adjustment_type)}</span></td>
+                        <td><span class="nha-bdg ${ADJ_BDG[a.adjustment_type] || 'nha-bdg-gray'} nha-bdg-xs">${fr_esc(a.type_label || a.adjustment_type)}</span>${a.transfer ? `<div class="nha-vd-muted" style="font-size:11px;">${a.transfer.direction === 'out' ? 'to' : 'from'} ${fr_esc(a.transfer.reference_id || '—')}</div>` : ''}</td>
                         <td>${(a.lines || []).map(l => `<div>${fr_esc(l.project_name || l.project_code)} <span class="nha-vd-muted nha-mono" style="font-size:11px;">${fr_esc(fr_pesoFull(l.current_assignment))} → ${fr_esc(fr_pesoFull(l.revised_assignment))}</span></div>`).join('') || fr_dash}</td>
-                        <td class="r">${a.adjustment_type === 'REALIGNMENT' ? fr_esc(fr_pesoFull(a.amount)) : fr_signedPeso(a.adjustment_type === 'REDUCTION' ? -a.amount : a.amount)}</td>
+                        <td class="r">${a.adjustment_type === 'REALIGNMENT' ? fr_esc(fr_pesoFull(a.amount)) : fr_signedPeso(a.adjustment_type === 'REDUCTION' || (a.transfer && a.transfer.direction === 'out') ? -a.amount : a.amount)}</td>
                         <td>${a.reason ? `<span style="white-space:pre-line;">${fr_esc(a.reason)}</span>` : fr_dash}</td>
                     </tr>`).join('')}</tbody></table></div>`);
             }
@@ -1585,8 +1637,8 @@ async function fr_fetchAll(f) {
     return rows;
 }
 
-const FR_EXPORT_HEAD = ['Reference No.', 'Tracking Type', 'Description / Agency', 'Fiscal Year', 'Amount', 'Date', 'Parent Reference', 'Remarks'];
-const FR_EXPORT_AMOUNT_COLS = [4];   // the Amount column's place in FR_EXPORT_HEAD
+const FR_EXPORT_HEAD = ['Reference No.', 'Tracking Type', 'Description / Agency', 'Nature of Fund', 'Fiscal Year', 'Amount', 'Date', 'Parent Reference', 'Remarks'];
+const FR_EXPORT_AMOUNT_COLS = [5];   // the Amount column's place in FR_EXPORT_HEAD
 
 // One flat line per record — the table's columns, with full, unabbreviated values. Amount is divided by the chosen unit.
 function fr_exportRows(records, unitKey) {
@@ -1599,6 +1651,7 @@ function fr_exportRows(records, unitKey) {
             fr_label(t),
             t === FR_TRUST || t === 'OR' ? (fr_agencyName(r) || String(r.description || '').trim())
                 : t === 'NDRRMC' ? (String(r.description || '').trim() || fr_agencyName(r)) : String(r.description || '').trim(),
+            r.nature_of_fund?.name || '',
             r.fiscal_year ? 'FY ' + r.fiscal_year : '',
             scale(r.amount),
             r.date ? fr_fmtDate(r.date) : '',
@@ -1706,7 +1759,7 @@ function fr_bind() {
 
     $fr('fr-apply').addEventListener('click', fr_apply);
     $fr('fr-reset').addEventListener('click', fr_resetFilters);
-    ['fr-fy-from', 'fr-fy-to', 'fr-limit'].forEach(id => $fr(id).addEventListener('change', fr_apply));
+    ['fr-fy-from', 'fr-fy-to', 'fr-limit', 'fr-nature'].forEach(id => $fr(id).addEventListener('change', fr_apply));
     $fr('fr-unit').addEventListener('change', e => fr_setUnit(e.target.value));
 
     // the two search boxes — the reference, and (Trust Fund tab) the agency: typing searches after a short pause
@@ -1752,7 +1805,7 @@ async function fr_boot() {
     fr_setTab(fr_tabAllowed(want) ? want : (FR_SHOW_ALL ? 'all' : 'saro'), false);   // draws the columns, the notice and the cards for it — the load below is its first
     fr_loadTable();
     fr_loadCards();
-    await Promise.all([fr_loadYears(), fr_checkTypes(), fr_loadAgencies()]);
+    await Promise.all([fr_loadYears(), fr_checkTypes(), fr_loadAgencies(), fr_loadNatures()]);
 }
 
 if (document.readyState === 'loading') {

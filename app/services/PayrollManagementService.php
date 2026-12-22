@@ -56,10 +56,10 @@ class PayrollManagementService
 
     // Cutoff of a Regular payroll (fims.payroll_periods.cutoff): imported twice a month, each cutoff its own period (RFA → DV → JEV,
     // remittance DVs). No whole-month Regular import; a Regular period without one predates cutoffs.
-    public const CUTOFFS = [1 => '1st Cutoff', 2 => '2nd Cutoff'];
+    public const CUTOFFS = [1 => '1st Half', 2 => '2nd Half'];
 
     /**
-     * "January 2026 – 1st Cutoff" for a Regular payroll ("January 2026" if it predates cutoffs), "January 2026 – Special: PBB 2025"
+     * "January 2026 – 1st Half" for a Regular payroll ("January 2026" if it predates cutoffs), "January 2026 – Special: PBB 2025"
      * for a Special one ($p: payroll_month, fiscal_yr, payroll_type, special_name, cutoff).
      */
     public static function periodLabel(array $p): string
@@ -2496,7 +2496,7 @@ class PayrollManagementService
         if ($t === self::REGULAR) {   // the Regular payroll: the 1st or the 2nd cutoff of the month (no whole-month import)
             $cutoff = (int) ($data['cutoff'] ?? 0);
             if (!isset(self::CUTOFFS[$cutoff])) {
-                return ['error' => 'Choose the cutoff (1st or 2nd) of the Regular payroll.'];
+                return ['error' => 'Choose the half of the month (1st Half or 2nd Half) of the Regular payroll.'];
             }
         } else {   // a Special payroll / a CoSW cut-off is named
             $name = preg_replace('/\s+/', ' ', trim((string) ($data['special_name'] ?? '')));

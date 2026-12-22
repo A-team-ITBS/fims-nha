@@ -7,7 +7,6 @@ use PHPMaker2024\FIMS\Service\DeductionRemittanceService;
 /**
  * Deductions & Remittances API — the page app/pages/remittance-page.php (Payroll menu "Remittance").
  *   GET  /deduction-remittance/list?year=&month=&status=           per month (agencies underneath) + KPIs + what the user may do
- *   GET  /deduction-remittance/detail/{periodId}/{agency}          items and employees of one month + agency
  *   POST /deduction-remittance/start-dv                            {payroll_period_id, agency} an agency's "Create DV" (Accounting)
  *                                                                  → {payroll_remittance_id, …} to open Voucher?remittance={id}
  *   POST /deduction-remittance/{id}/unschedule                     drop an agency row whose DV was never saved (Accounting)
@@ -29,16 +28,6 @@ $app->get('/deduction-remittance/list', function ($request, $response, $args) us
         return $dedRemJson($response, $DeductionRemittanceService->fetchList($request->getQueryParams()));
     } catch (\Exception $e) {
         LogError('GET /deduction-remittance/list ' . $e->getMessage());
-
-        return $response->withJson(['success' => false, 'message' => 'Internal server error'], 500);
-    }
-})->add($accessMiddleware)->add($jwtMiddleware);
-
-$app->get('/deduction-remittance/detail/{periodId:[0-9]+}/{agency:[A-Za-z]+}', function ($request, $response, $args) use ($DeductionRemittanceService, $dedRemJson) {
-    try {
-        return $dedRemJson($response, $DeductionRemittanceService->fetchDetail((int) $args['periodId'], (string) $args['agency']));
-    } catch (\Exception $e) {
-        LogError('GET /deduction-remittance/detail ' . $e->getMessage());
 
         return $response->withJson(['success' => false, 'message' => 'Internal server error'], 500);
     }

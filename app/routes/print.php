@@ -224,6 +224,50 @@ $app->post('/print/gcg/excel', function ($request, $response, $args) {
     }
 })->add($accessMiddleware)->add($jwtMiddleware);
 
+// The Status of Funds statement as Excel (the statement dialog's "Download Excel" on the Status of Funds page): the same payload as POST /print/sof (saro, ncas,
+// obligations, rc_name, note, unit — the amounts come out in that Amount Unit, as on the PDF) → { success, filename, mime, data (base64 .xlsx) }
+$app->post('/print/sof/excel', function ($request, $response, $args) {
+    try {
+        $body = $request->getParsedBody();
+        if (!is_array($body) || !$body) {
+            $body = json_decode((string) $request->getBody(), true) ?: [];
+        }
+        $svc = new Service\StatusOfFundPrintService();
+        $d   = $svc->model($body);
+
+        return $response->withJson(['success' => true, 'filename' => $d['file_base'] . '.xlsx',
+            'mime' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'data' => base64_encode($svc->xlsx($d))]);
+    } catch (\InvalidArgumentException $e) {
+        return $response->withJson(['success' => false, 'message' => $e->getMessage()], 400);
+    } catch (\Throwable $e) {
+        LogError('POST /print/sof/excel ' . $e->getMessage());
+
+        return $response->withJson(['success' => false, 'message' => 'Internal server error'], 500);
+    }
+})->add($accessMiddleware)->add($jwtMiddleware);
+
+// The List of Due and Demandable Accounts Payable of a SARO as Excel (the Status of Funds statement dialog's "Download Excel" when that report is picked): the same payload as
+// POST /print/due → { success, filename, mime, data (base64 .xlsx) }
+$app->post('/print/due/excel', function ($request, $response, $args) {
+    try {
+        $body = $request->getParsedBody();
+        if (!is_array($body) || !$body) {
+            $body = json_decode((string) $request->getBody(), true) ?: [];
+        }
+        $svc = new Service\DueAccountsPayablePrintService();
+        $d   = $svc->model($body);
+
+        return $response->withJson(['success' => true, 'filename' => $d['file_base'] . '.xlsx',
+            'mime' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'data' => base64_encode($svc->xlsx($d))]);
+    } catch (\InvalidArgumentException $e) {
+        return $response->withJson(['success' => false, 'message' => $e->getMessage()], 400);
+    } catch (\Throwable $e) {
+        LogError('POST /print/due/excel ' . $e->getMessage());
+
+        return $response->withJson(['success' => false, 'message' => 'Internal server error'], 500);
+    }
+})->add($accessMiddleware)->add($jwtMiddleware);
+
 // The BIR 2316 of an employee for a year, prefilled for the print preview's Edit Form (Bir2316PrintService::prefill()):
 // ?year=&employee_id= → { success, data: { editable, locked } } — 400 when the employee isn't annualized for that year.
 $app->get('/print/prefill/bir2316', function ($request, $response, $args) {

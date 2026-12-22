@@ -7,13 +7,13 @@ use PHPMaker2024\FIMS\Service\SalesRegisterService;
 $SalesRegisterService = new SalesRegisterService();
 
 // Merchandise Inventory page, tab "Sales Register" (app/pages/merchandise-inventory-page.php): the monthly Sales Register EXCEL is uploaded and its lines are PARKED
-// (fims.merchandise_inventory, type SR-UPLOAD) until the JEV is created. LIBIS is not called any more.
+// (fims.merchandise_inventory, type SALES_REGISTER) until the JEV is created. LIBIS is not called any more.
 
 // kind = SR (Sales Register) | CX (Cancellation of Sales) | TSP (Change in TSP / Lot Area) | ADJ (other adjustment)
 // Upload the workbook (multipart field sr_file + kind) → { parked, duplicates[], skipped[], period, label }
 $app->post('/sales-register/upload', function ($request, $response, $args) use ($SalesRegisterService) {
     $files  = $request->getUploadedFiles();
-    $result = $SalesRegisterService->upload($files['sr_file'] ?? null, (int) $request->getAttribute('user_id'), (string) (($request->getParsedBody() ?: [])['kind'] ?? 'SR'));
+    $result = $SalesRegisterService->upload($files['sr_file'] ?? null, (int) $request->getAttribute('user_id'), (string) (($request->getParsedBody() ?: [])['kind'] ?? 'SR'), (array) (json_decode((string) (($request->getParsedBody() ?: [])['rc_map'] ?? ''), true) ?: []), (array) (json_decode((string) (($request->getParsedBody() ?: [])['edits'] ?? ''), true) ?: []));
 
     return $response->withJson($result, $result['success'] ? 200 : 400);
 })->add($jwtMiddleware);
@@ -53,6 +53,22 @@ $app->post('/sales-register/proforma', function ($request, $response, $args) use
 $app->post('/sales-register/record', function ($request, $response, $args) use ($SalesRegisterService) {
     $body   = $request->getParsedBody() ?: [];
     $result = $SalesRegisterService->record($body, (int) $request->getAttribute('user_id'));
+
+    return $response->withJson($result, $result['success'] ? 200 : 400);
+})->add($jwtMiddleware);
+
+// The responsibility center the user selects for parked lines whose RC is not in the Responsibility Codes: { ids: [], rc_id, kind }
+$app->post('/sales-register/rc', function ($request, $response, $args) use ($SalesRegisterService) {
+    $body   = $request->getParsedBody() ?: [];
+    $result = $SalesRegisterService->setRc(is_array($body['ids'] ?? null) ? $body['ids'] : [], (string) ($body['rc_id'] ?? ''), (string) ($body['kind'] ?? 'SR'));
+
+    return $response->withJson($result, $result['success'] ? 200 : 400);
+})->add($jwtMiddleware);
+
+// Reads the chosen Excel file WITHOUT saving it (the preview of the Upload window): multipart sr_file + kind → { lines[], skipped[] } or the format error
+$app->post('/sales-register/preview', function ($request, $response, $args) use ($SalesRegisterService) {
+    $files  = $request->getUploadedFiles();
+    $result = $SalesRegisterService->preview($files['sr_file'] ?? null, (string) (($request->getParsedBody() ?: [])['kind'] ?? 'SR'));
 
     return $response->withJson($result, $result['success'] ? 200 : 400);
 })->add($jwtMiddleware);
