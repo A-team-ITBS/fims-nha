@@ -12,7 +12,7 @@
  *   - application/json
  *   fields: username, password.   (Not accepted in the query string: URLs end up in access logs.)
  *
- * Response 200:  { "JWT": "eyJ0eXAi...", "issued_at": "...", "expires_at": "..." }   — the only answer without the envelope
+ * Response 200:  { "JWT": "eyJ0eXAi..." }   — the only answer without the envelope
  *
  * Only a LIBIS account may log in: its uac.users.profile has "system":"LIBIS" (libis_is_libis_account()). Any other FIMS
  * account is answered 401 "Invalid credentials." — even with the right password, and with the same words as a wrong
@@ -151,8 +151,4 @@ try {
     // best effort
 }
 
-libis_respond(200, [
-    'JWT'        => $jwt,
-    'issued_at'  => date('c', $now),
-    'expires_at' => date('c', $expiresAt),
-]);
+libis_respond(200, ['JWT' => $jwt]);
