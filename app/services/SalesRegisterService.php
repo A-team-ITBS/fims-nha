@@ -20,7 +20,7 @@ use PHPMaker2024\FIMS as App;
  */
 class SalesRegisterService
 {
-    private const TYPES = ['SR' => 'SALES_REGISTER', 'CX' => 'SR-UPLOAD-CX', 'TSP' => 'SR-UPLOAD-TSP', 'ADJ' => 'SR-UPLOAD-ADJ'];   // Sales Register / Cancellation of Sales / Change in TSP - Lot Area / other adjustment
+    private const TYPES = ['SR' => 'SALES_REGISTER', 'CX' => 'SR-UPLOAD-CX', 'TSP' => 'SR-UPLOAD-TSP', 'ADJ' => 'SR-UPLOAD-ADJ', 'RB' => 'REBATES'];   // Sales Register / Cancellation of Sales / Change in TSP - Lot Area / other adjustment
     private string $kind = 'SR';
     private const DR_ACC = '1-03-01-270';
     private const DEFERRED = ['2-05-01-990-01', '2-05-01-990'];   // the file's account; the chart has only the parent when the sub-ledger was not created
@@ -37,7 +37,7 @@ class SalesRegisterService
 
     private function kindName(): string
     {
-        return ['SR' => 'Sales Register', 'CX' => 'Cancellation of Sales', 'TSP' => 'Change in TSP / Lot Area', 'ADJ' => 'Other Adjustment'][$this->kind];
+        return ['SR' => 'Sales Register', 'CX' => 'Cancellation of Sales', 'TSP' => 'Change in TSP / Lot Area', 'ADJ' => 'Other Adjustment', 'RB' => 'Rebates Transaction'][$this->kind];
     }
 
     private function type(): string
@@ -48,7 +48,226 @@ class SalesRegisterService
     /** TSP / ADJ: a flat table workbook (one row per lot) instead of the Sales Register layout. */
     private function flat(): bool
     {
-        return in_array($this->kind, ['TSP', 'ADJ'], true);
+        return in_array($this->kind, ['TSP', 'ADJ', 'RB'], true);
+    }
+
+    /** RB: the Rebates Transaction workbook (one row per project: DR 1/2 Amort Rebate + 20% Rebates, CR the receivables). Not matched to a Merchandise Inventory project. */
+    private function rebate(): bool
+    {
+        return $this->kind === 'RB';
+    }
+
+    private const RB_COLS = ['amort', 'rebate20', 'lr_house', 'lr_lot', 'inst', 'lr_hml', 'lr_lot_caip'];   // DR 5-05-05-020-01, DR 5-05-05-020-02, CR 1-03-01-280 ×4 (Loans Receivable House AFP/PNP, Lot AFP/PNP, HML-CAIP, Lot-CAIP: ONE account), CR 1-03-01-270 (Installment Sales Receivable)
+
+    /** The totals, the key and the entries of a rebate line from its amounts. Returns [line, error]. */
+    private function rbBuild(array $l): array
+    {
+        $dr = round($l['amort'] + $l['rebate20'], 2);
+        $cr = round($l['lr_house'] + $l['lr_lot'] + $l['inst'] + $l['lr_hml'] + $l['lr_lot_caip'], 2);
+        $ref = $l['project_ref'] !== '' ? $l['project_ref'] : $l['project'];
+        if ($l['project'] === '' && $l['project_ref'] === '') {
+            return [$l, 'The project name or the project code is required.'];
+        }
+        if ($dr <= 0) {
+            return [$l, $ref . ' has no rebate amount (1/2 Amort Rebate / 20% Rebates).'];
+        }
+        if (abs($dr - $cr) > 0.05) {
+            return [$l, $ref . ' does not balance (Debit ' . number_format($dr, 2) . ' vs Credit ' . number_format($cr, 2) . ').'];
+        }
+        $l['sr_ref']       = $ref;
+        $l['rebate_total'] = $dr;
+        $l['area']         = 0;
+        $l['key']          = strtolower($l['period'] . '|' . $l['project'] . '|' . $l['project_ref'] . '|' . $l['sale_date'] . '|' . number_format($dr, 2, '.', ''));
+        $l['entries']      = array_values(array_filter([
+            ['account_code' => '5-05-05-020-01', 'debit' => $l['amort'], 'credit' => 0], ['account_code' => '5-05-05-020-02', 'debit' => $l['rebate20'], 'credit' => 0],
+            ['account_code' => '1-03-01-280', 'debit' => 0, 'credit' => round($l['lr_house'] + $l['lr_lot'] + $l['lr_hml'] + $l['lr_lot_caip'], 2)],   // the four Loans Receivable columns are ONE account
+            ['account_code' => self::DR_ACC, 'debit' => 0, 'credit' => $l['inst']],
+        ], fn ($e) => $e['debit'] > 0 || $e['credit'] > 0));
+
+        return [$l, null];
+    }
+
+    /** A rebate line with the values the user edited in the preview → [line, error]. */
+    private function applyEditRb(array $l, array $e): array
+    {
+        foreach (['project', 'project_ref', 'rc'] as $k) {
+            if (array_key_exists($k, $e)) {
+                $l[$k] = trim((string) $e[$k]);
+            }
+        }
+        if (array_key_exists('sale_date', $e)) {
+            $d = $this->date((string) $e['sale_date']);
+            if ($d === null) {
+                return [$l, 'The date of ' . ($l['project_ref'] ?: $l['project']) . ' is not a date.'];
+            }
+            $l['sale_date'] = $d;
+        }
+        if (array_key_exists('accounts', $e)) {
+            $l['accounts'] = (int) round($this->num((string) $e['accounts']));
+        }
+        foreach (self::RB_COLS as $k) {
+            if (array_key_exists($k, $e)) {
+                $l[$k] = $this->num((string) $e[$k]);
+            }
+        }
+
+        return $this->rbBuild($l);
+    }
+
+    /** The Rebates Transaction template: Reported Period (optional), Project Name, Project Code, Responsibility Center, Date, No. of Records, then DR 1/2 Amort Rebate 5-05-05-020-01, DR 20% Rebates 5-05-05-020-02,
+     *  CR Loans Receivable House / Lot AFP/PNP, HML-CAIP, Lot-CAIP (all 1-03-01-280: added up as ONE account), Installment Sales Receivable 1-03-01-270. One row per project. */
+    /** The Rebates Transaction workbook: EVERY sheet is one responsibility center (its title: NATIONAL HOUSING AUTHORITY / the responsibility center / Summary of Reports on Rebates Granted / For the month of …). */
+    private function parseRebateBook(array $books): array
+    {
+        $lines = [];
+        $skipped = [];
+        $first = null;
+        $okSheets = 0;
+        foreach ($books as $b) {
+            [$l, , $sk, $err] = $this->parseRebates($b['rows'], (string) $b['name']);
+            if ($err !== null) {
+                $first ??= "Sheet \"{$b['name']}\": " . $err;
+                continue;
+            }
+            $okSheets++;
+            $lines = array_merge($lines, $l);
+            foreach ($sk as $m) {
+                $skipped[] = count($books) > 1 ? "Sheet \"{$b['name']}\" " . lcfirst($m) : $m;
+            }
+        }
+        if (!$okSheets) {
+            return [[], '', [], $first ?? 'The file has no sheet.'];
+        }
+        $periods = array_values(array_unique(array_column($lines, 'period')));
+
+        return [$lines, count($periods) === 1 ? $periods[0] : '', $skipped, null];
+    }
+
+    private function parseRebates(array $rows, string $sheetName = ''): array
+    {
+        $hdr = null;
+        $two = false;
+        foreach ($rows as $r => $cells) {
+            if ($r > 12) {
+                break;
+            }
+            $k = array_map(fn ($v) => preg_replace('/[^A-Z0-9]/', '', strtoupper((string) $v)), $cells);
+            if (in_array('PROJECTNAME', $k, true) && (in_array('PROJCODE', $k, true) || in_array('PROJECTCODE', $k, true))) {
+                $hdr  = $r;
+                $next = array_map(fn ($v) => preg_replace('/[^A-Z0-9]/', '', strtoupper((string) $v)), $rows[$r + 1] ?? []);
+                $two  = !array_filter($k, fn ($x) => str_contains($x, 'AMORT')) && array_filter($next, fn ($x) => str_contains($x, 'AMORT'));   // the amount labels are on the row under (the original report layout)
+                if (!$two && !array_filter($k, fn ($x) => str_contains($x, 'AMORT'))) {
+                    $hdr = null;
+                }
+                break;
+            }
+        }
+        if ($hdr === null) {
+            return [[], '', [], 'The file is not the Rebates Transaction template (a header row with Project Name, Project Code, Responsibility Center, Date, No. of Records and the rebate columns is expected).'];
+        }
+        $col = [];
+        foreach ($rows[$hdr] as $c => $v) {
+            $raw = strtoupper(trim((string) $v . ' ' . ($two ? (string) ($rows[$hdr + 1][$c] ?? '') : '')));
+            $k   = preg_replace('/[^A-Z0-9]/', '', $raw);
+            $key = null;
+            if (str_contains($k, 'PERIOD')) {
+                $key = 'period';
+            } elseif ($k === 'PROJECTNAME' || $k === 'PROJECT') {
+                $key = 'project';
+            } elseif (str_contains($k, 'PROJECTCODE') || str_contains($k, 'PROJCODE') || str_contains($k, 'REFERENCE')) {
+                $key = 'code';
+            } elseif (str_contains($k, 'RESPONSIB')) {
+                $key = 'rc';
+            } elseif (str_contains($k, 'RECORDS')) {
+                $key = 'records';
+            } elseif ($k === 'DATE' || str_starts_with($k, 'DATEOF')) {
+                $key = 'date';
+            } elseif (str_contains($k, 'AMORT') || str_contains($raw, '5-05-05-020-01')) {
+                $key = 'amort';
+            } elseif (str_contains($k, '20REBATE') || str_contains($raw, '5-05-05-020-02')) {
+                $key = 'rebate20';
+            } elseif (str_contains($k, 'HOUSE')) {
+                $key = 'lr_house';
+            } elseif ((str_contains($k, 'RECEIVABLELOT') && !str_contains($k, 'CAIP')) || str_contains($k, 'LOTAFP')) {
+                $key = 'lr_lot';
+            } elseif (str_contains($k, 'INSTALLMENT')) {
+                $key = 'inst';
+            } elseif (str_contains($k, 'HML')) {
+                $key = 'lr_hml';
+            } elseif (str_contains($k, 'LOTCAIP')) {
+                $key = 'lr_lot_caip';
+            }
+            if ($key !== null) {
+                $col[$key] ??= $c;
+            }
+        }
+        foreach (['project' => 'Project Name', 'date' => 'Date', 'amort' => '1/2 Amort Rebate', 'rebate20' => '20% Rebates'] as $k => $name) {
+            if (!isset($col[$k])) {
+                return [[], '', [], "The file has no \"{$name}\" column."];
+            }
+        }
+        $get     = fn ($cells, $k) => isset($col[$k]) ? trim((string) ($cells[$col[$k]] ?? '')) : '';
+        $lines   = [];
+        $skipped = [];
+        $titlePeriod = '';                                       // "For the month of August 2026" above the header
+        $sheetRc     = '';                                       // the responsibility center: the title line of the sheet (NATIONAL HOUSING AUTHORITY / <the RC> / Summary of Reports on Rebates Granted / For the month of …)
+        foreach ($rows as $r => $cells) {
+            if ($r >= $hdr) {
+                break;
+            }
+            if (preg_match('/FOR THE MONTH OF\s+([A-Z]+)\.?\s*,?\s*(\d{4})/', strtoupper(implode(' ', array_map('trim', $cells))), $m) && ($mo = date_parse('1 ' . ucfirst(strtolower($m[1])) . ' 2000')['month'] ?? false)) {
+                $titlePeriod = sprintf('%04d-%02d', (int) $m[2], (int) $mo);
+            }
+            $t0 = trim((string) reset($cells));
+            if ($sheetRc === '' && $t0 !== '' && !preg_match('/^NATIONAL HOUSING AUTHORITY$|SUMMARY OF|FOR THE MONTH|REBATES? GRANTED/i', $t0)) {
+                $sheetRc = $t0;
+            }
+        }
+        if ($sheetRc === '') {
+            $sheetRc = $sheetName;                               // no title line: the name of the sheet
+        }
+        foreach ($rows as $r => $cells) {
+            if ($r <= $hdr + ($two ? 1 : 0)) {
+                continue;
+            }
+            $project = $get($cells, 'project');
+            $code    = $get($cells, 'code');
+            if ($project === '' && $code === '') {
+                continue;
+            }
+            if (preg_match('/TOTAL\s*$/i', $project)) {
+                continue;
+            }
+            $date = $this->date($get($cells, 'date'));
+            if ($date === null && preg_match('/^([A-Za-z]+)\.?[-\s,]+(\d{2,4})$/', $get($cells, 'date'), $m)) {   // "Aug-26" / "August 2026"
+                $mo   = date_parse('1 ' . substr($m[1], 0, 3) . ' 2000')['month'] ?? false;
+                $yr   = strlen($m[2]) === 2 ? 2000 + (int) $m[2] : (int) $m[2];
+                $date = $mo ? sprintf('%04d-%02d-01', $yr, (int) $mo) : null;
+            }
+            if ($date === null) {
+                $skipped[] = "Row {$r}: the date of " . ($code ?: $project) . ' is not a date.';
+                continue;
+            }
+            $p = $this->date($get($cells, 'period'));
+            if ($p === null && preg_match('/^([A-Za-z]+)\.?,?\s+(\d{4})$/', $get($cells, 'period'), $m)) {
+                $mo = date_parse('1 ' . substr($m[1], 0, 3) . ' 2000')['month'] ?? false;
+                $p  = $mo ? sprintf('%04d-%02d-01', (int) $m[2], (int) $mo) : null;
+            }
+            $l = ['sr_ref' => '', 'project' => $project, 'project_ref' => $code, 'rc' => $get($cells, 'rc') !== '' ? $get($cells, 'rc') : $sheetRc, 'region' => '', 'district' => '', 'period' => $p !== null ? substr($p, 0, 7) : ($titlePeriod !== '' ? $titlePeriod : substr($date, 0, 7)), 'sale_date' => $date,
+                  'accounts' => isset($col['records']) ? (int) round($this->num($get($cells, 'records'))) : 1];
+            foreach (self::RB_COLS as $k) {
+                $l[$k] = $this->num($get($cells, $k));
+            }
+            [$l, $err] = $this->rbBuild($l);
+            if ($err !== null) {
+                $skipped[] = "Row {$r}: " . $err;
+                continue;
+            }
+            $lines[] = $l;
+        }
+        $periods = array_values(array_unique(array_column($lines, 'period')));
+
+        return [$lines, count($periods) === 1 ? $periods[0] : '', $skipped, null];
     }
 
     /** A jsonb column as the driver returns it (a JSON string, or already an array) → array. */
@@ -123,14 +342,14 @@ class SalesRegisterService
             $tmp = tempnam(sys_get_temp_dir(), 'srx');
             $file->moveTo($tmp);
             try {
-                $rows = $this->readXlsx($tmp);
+                $rows = $this->readXlsx($tmp, $this->rebate());
             } finally {
                 @unlink($tmp);
             }
             if ($rows === null) {
                 return ['success' => false, 'message' => 'The file could not be opened as an Excel workbook.'];
             }
-            [$lines, , $skipped, $err] = $this->flat() ? $this->parseFlat($rows) : $this->parse($rows);
+            [$lines, , $skipped, $err] = $this->rebate() ? $this->parseRebateBook($rows) : ($this->flat() ? $this->parseFlat($rows) : $this->parse($rows));
             if ($err !== null) {
                 return ['success' => false, 'message' => 'Wrong format: ' . $err];
             }
@@ -158,11 +377,11 @@ class SalesRegisterService
                 }
                 $out[] = ['idx' => $i, 'project' => (string) ($l['project'] ?? ''), 'project_ref' => (string) ($l['project_ref'] ?? ''), 'rc' => $rcN, 'rc_ok' => $rcOk, 'sr_ref' => (string) ($l['sr_ref'] ?? ''), 'period' => (string) ($l['period'] ?? ''),
                     'sale_date' => (string) ($l['sale_date'] ?? ''), 'accounts' => (int) ($l['accounts'] ?? 0), 'area' => (float) ($l['area'] ?? 0),
-                    'receivable' => (float) ($l['receivable'] ?? $l['tsp'] ?? 0), 'land' => (float) ($l['land'] ?? 0), 'bldg' => (float) ($l['bldg'] ?? 0), 'deferred' => (float) ($l['deferred'] ?? 0), 'duplicate' => $isDup];
+                    'receivable' => (float) ($l['receivable'] ?? $l['tsp'] ?? 0), 'land' => (float) ($l['land'] ?? 0), 'bldg' => (float) ($l['bldg'] ?? 0), 'deferred' => (float) ($l['deferred'] ?? 0), 'duplicate' => $isDup] + array_intersect_key($l, array_flip(self::RB_COLS));
             }
             $msg = 'Format is correct: ' . count($lines) . ' line' . (count($lines) === 1 ? '' : 's') . ' read' . ($dup ? ', ' . $dup . ' already in the Sales Register (will be skipped)' : '') . ($noRc ? ', ' . $noRc . ' without a responsibility center (you select it after clicking Upload)' : '') . ($skipped ? ', ' . count($skipped) . ' row' . (count($skipped) === 1 ? '' : 's') . ' skipped' : '') . '.';
 
-            return ['success' => true, 'message' => $msg, 'data' => ['lines' => $out, 'skipped' => $skipped, 'flat' => $this->flat(), 'rcs' => $this->rcList()]];
+            return ['success' => true, 'message' => $msg, 'data' => ['lines' => $out, 'skipped' => $skipped, 'flat' => $this->flat(), 'rebate' => $this->rebate(), 'rcs' => $this->rcList()]];
         } catch (\Throwable $e) {
             App\LogError('SalesRegisterService::preview ' . $e->getMessage());
 
@@ -185,26 +404,26 @@ class SalesRegisterService
             $tmp = tempnam(sys_get_temp_dir(), 'srx');
             $file->moveTo($tmp);
             try {
-                $rows = $this->readXlsx($tmp);
+                $rows = $this->readXlsx($tmp, $this->rebate());
             } finally {
                 @unlink($tmp);
             }
             if ($rows === null) {
                 return ['success' => false, 'message' => 'The file could not be opened as an Excel workbook.'];
             }
-            [$lines, $period, $skipped, $err] = $this->flat() ? $this->parseFlat($rows) : $this->parse($rows);
+            [$lines, $period, $skipped, $err] = $this->rebate() ? $this->parseRebateBook($rows) : ($this->flat() ? $this->parseFlat($rows) : $this->parse($rows));
             if ($err !== null) {
                 return ['success' => false, 'message' => $err];
             }
             if (!$lines) {
                 return ['success' => false, 'message' => 'No sales lines were found in the file (a row needs the project, the SR Ref. No., the date of sale and the amounts).'];
             }
-            if (!$this->flat()) {                              // the lines the user corrected in the preview of the Upload window
+            if (!$this->flat() || $this->rebate()) {           // the lines the user corrected in the preview of the Upload window
                 foreach ($edits as $i => $e) {
                     if ($e === null) {                         // removed from the preview: not parked
                         unset($lines[$i]);
                     } elseif (is_array($e) && isset($lines[$i]) && array_key_exists('rc', $lines[$i])) {
-                        [$lines[$i], $emsg] = $this->applyEdit($lines[$i], $e);
+                        [$lines[$i], $emsg] = $this->rebate() ? $this->applyEditRb($lines[$i], $e) : $this->applyEdit($lines[$i], $e);
                         if ($emsg !== null) {
                             return ['success' => false, 'message' => $emsg];
                         }
@@ -254,7 +473,7 @@ class SalesRegisterService
                 $have[$key] = true;
                 App\Execute(
                     'INSERT INTO fims.merchandise_inventory (type_of_merchandise, total_no_accounts, total_area, total_selling_price, line_transaction, project_code, recorded_by) VALUES ('
-                    . $this->q($this->type()) . ', ' . (int) $l['accounts'] . ', ' . round($l['area'], 2) . ', ' . ($this->flat() ? round($l['tsp'], 2) : round($l['land'] + $l['bldg'], 2)) . ', '
+                    . $this->q($this->type()) . ', ' . (int) $l['accounts'] . ', ' . round($l['area'], 2) . ', ' . ($this->rebate() ? round($l['rebate_total'], 2) : ($this->flat() ? round($l['tsp'], 2) : round($l['land'] + $l['bldg'], 2))) . ', '
                     . "convert_from(decode('" . base64_encode(json_encode([$l], JSON_UNESCAPED_UNICODE)) . "', 'base64'), 'UTF8')::jsonb, " . $this->q(mb_substr(trim((string) ($l['project_ref'] ?? '')) !== '' ? $l['project_ref'] : $l['project'], 0, 100)) . ", {$by})",
                     'DB'
                 );
@@ -683,7 +902,8 @@ class SalesRegisterService
     }
 
     /** The first sheet of an .xlsx → [row number => [column number (A = 1) => text]] or null. */
-    private function readXlsx(string $path): ?array
+    /** $all = false: the rows of the FIRST sheet; true: every sheet → [{ name, rows }] (the Rebates Transaction: one sheet per responsibility center). */
+    private function readXlsx(string $path, bool $all = false): ?array
     {
         $zip = new \ZipArchive();
         if ($zip->open($path) !== true) {
@@ -699,13 +919,15 @@ class SalesRegisterService
             foreach ($rels->Relationship as $rel) {
                 $targets[(string) $rel['Id']] = (string) $rel['Target'];
             }
-            $sheetPath = null;
+            $sheetPaths = [];
             foreach ($wb->sheets->sheet as $s) {
                 $rid    = (string) $s->attributes('http://schemas.openxmlformats.org/officeDocument/2006/relationships')['id'];
                 $target = $targets[$rid] ?? null;
                 if ($target !== null) {
-                    $sheetPath = ltrim(str_starts_with($target, '/') ? substr($target, 1) : 'xl/' . $target, '/');
-                    break;
+                    $sheetPaths[] = [(string) $s['name'], ltrim(str_starts_with($target, '/') ? substr($target, 1) : 'xl/' . $target, '/')];
+                    if (!$all) {
+                        break;
+                    }
                 }
             }
             $shared = [];
@@ -722,24 +944,31 @@ class SalesRegisterService
                     $shared[] = $t;
                 }
             }
-            $xml = $sheetPath ? $zip->getFromName($sheetPath) : false;
-            if ($xml === false) {
+            $books = [];
+            foreach ($sheetPaths as [$sheetName, $sheetPath]) {
+                $xml = $zip->getFromName($sheetPath);
+                if ($xml === false) {
+                    return null;
+                }
+                $out = [];
+                foreach (simplexml_load_string($xml)->sheetData->row as $row) {
+                    $r = (int) $row['r'];
+                    foreach ($row->c as $c) {
+                        $n = 0;
+                        foreach (str_split(strtoupper(preg_replace('/\d+/', '', (string) $c['r']))) as $ch) {
+                            $n = $n * 26 + (ord($ch) - 64);
+                        }
+                        $t = (string) $c['t'];
+                        $out[$r][$n] = $t === 's' ? ($shared[(int) $c->v] ?? '') : ($t === 'inlineStr' ? (string) $c->is->t : (string) $c->v);
+                    }
+                }
+                $books[] = ['name' => $sheetName, 'rows' => $out];
+            }
+            if (!$books) {
                 return null;
             }
-            $out = [];
-            foreach (simplexml_load_string($xml)->sheetData->row as $row) {
-                $r = (int) $row['r'];
-                foreach ($row->c as $c) {
-                    $n = 0;
-                    foreach (str_split(strtoupper(preg_replace('/\d+/', '', (string) $c['r']))) as $ch) {
-                        $n = $n * 26 + (ord($ch) - 64);
-                    }
-                    $t = (string) $c['t'];
-                    $out[$r][$n] = $t === 's' ? ($shared[(int) $c->v] ?? '') : ($t === 'inlineStr' ? (string) $c->is->t : (string) $c->v);
-                }
-            }
 
-            return $out;
+            return $all ? $books : $books[0]['rows'];
         } finally {
             $zip->close();
         }
@@ -747,7 +976,7 @@ class SalesRegisterService
 
     // ═══ The parked list ═══════════════════════════════════════════════════════════════════
 
-    private const SUMS = ['receivable', 'land', 'bldg', 'deferred', 'tsp', 'adj_tsp', 'prior', 'gross'];
+    private const SUMS = ['receivable', 'land', 'bldg', 'deferred', 'tsp', 'adj_tsp', 'prior', 'gross', 'rebate_total', 'amort', 'rebate20', 'lr_house', 'lr_lot', 'inst', 'lr_hml', 'lr_lot_caip'];
 
     /** GET list: ?kind=SR|CX|TSP|ADJ ?month=YYYY-MM, ?status=parked|recorded|all, ?search=, ?page=, ?limit= → { data[], pagination, totals, months[] }. */
     public function lines(string $month = '', string $status = 'parked', string $search = '', int $page = 1, int $limit = 40, string $kind = 'SR'): array
@@ -755,7 +984,7 @@ class SalesRegisterService
         try {
             $all   = strtoupper($kind) === 'ALL';   // every category together
             $this->setKind($kind);
-            $where = [$all ? "m.type_of_merchandise IN ('SALES_REGISTER', 'SR-UPLOAD-CX', 'SR-UPLOAD-TSP', 'SR-UPLOAD-ADJ')" : 'm.type_of_merchandise = ' . $this->q($this->type())];
+            $where = [$all ? "m.type_of_merchandise IN ('SALES_REGISTER', 'SR-UPLOAD-CX', 'SR-UPLOAD-TSP', 'SR-UPLOAD-ADJ', 'REBATES')" : 'm.type_of_merchandise = ' . $this->q($this->type())];
             if (preg_match('/^\d{4}-\d{2}$/', $month)) {
                 $where[] = "m.line_transaction -> 0 ->> 'period' = " . $this->q($month);
             }
@@ -815,7 +1044,7 @@ class SalesRegisterService
                 $rows[] = array_merge($l, ['sr_dups' => $others, 'in_mi' => $mi !== null, 'mi_code' => $mi['code'] ?? '', 'mi_name' => $mi['name'] ?? '', 'mi_account' => $mi['account'] ?? '', 'kind' => $kinds[$r['mtype']] ?? 'SR', 'id' => $r['id'], 'accounts' => $r['accounts'], 'area' => $r['area'], 'jev_id' => $r['jev_id'], 'jev_no' => $r['jev_no']]);
             }
             $months = [];
-            foreach (App\ExecuteRows("SELECT DISTINCT line_transaction -> 0 ->> 'period' AS p FROM fims.merchandise_inventory WHERE " . ($all ? "type_of_merchandise IN ('SALES_REGISTER', 'SR-UPLOAD-CX', 'SR-UPLOAD-TSP', 'SR-UPLOAD-ADJ')" : 'type_of_merchandise = ' . $this->q($this->type())) . ' ORDER BY 1 DESC', 'DB') ?: [] as $m) {
+            foreach (App\ExecuteRows("SELECT DISTINCT line_transaction -> 0 ->> 'period' AS p FROM fims.merchandise_inventory WHERE " . ($all ? "type_of_merchandise IN ('SALES_REGISTER', 'SR-UPLOAD-CX', 'SR-UPLOAD-TSP', 'SR-UPLOAD-ADJ', 'REBATES')" : 'type_of_merchandise = ' . $this->q($this->type())) . ' ORDER BY 1 DESC', 'DB') ?: [] as $m) {
                 $months[] = ['period' => $m['p'], 'label' => $this->periodLabel((string) $m['p'])];
             }
             $totals = ['lines' => $total, 'accounts' => (int) ($t['accounts'] ?? 0), 'area_sqm' => (float) ($t['area'] ?? 0)];
@@ -836,7 +1065,7 @@ class SalesRegisterService
     public function accountingEntries(string $kind = 'ALL', string $month = '', string $search = ''): array
     {
         try {
-            $where = ["m.type_of_merchandise IN ('SALES_REGISTER', 'SR-UPLOAD-CX', 'SR-UPLOAD-TSP', 'SR-UPLOAD-ADJ')", 'm.jev_id IS NOT NULL'];
+            $where = ["m.type_of_merchandise IN ('SALES_REGISTER', 'SR-UPLOAD-CX', 'SR-UPLOAD-TSP', 'SR-UPLOAD-ADJ', 'REBATES')", 'm.jev_id IS NOT NULL'];
             if (strtoupper($kind) !== 'ALL') {
                 $this->setKind($kind);
                 $where = ['m.type_of_merchandise = ' . $this->q($this->type()), 'm.jev_id IS NOT NULL'];
@@ -857,7 +1086,7 @@ class SalesRegisterService
                   ORDER BY j.jev_id DESC",
                 'DB'
             ) ?: [];
-            $names = ['SALES_REGISTER' => 'Sales Register', 'SR-UPLOAD-CX' => 'Cancellation of Sales', 'SR-UPLOAD-TSP' => 'Change in TSP / Lot Area', 'SR-UPLOAD-ADJ' => 'Other Adjustment'];
+            $names = ['SALES_REGISTER' => 'Sales Register', 'SR-UPLOAD-CX' => 'Cancellation of Sales', 'SR-UPLOAD-TSP' => 'Change in TSP / Lot Area', 'SR-UPLOAD-ADJ' => 'Other Adjustment', 'REBATES' => 'Rebates Transaction'];
             $out   = [];
             foreach ($rows as $r) {
                 $p = array_values(array_filter(explode(',', (string) $r['periods'])));
@@ -883,7 +1112,7 @@ class SalesRegisterService
             if (!$ids) {
                 return ['success' => false, 'message' => 'Select the parked lines to remove.'];
             }
-            $cond = "jev_id IS NULL AND type_of_merchandise IN ('SALES_REGISTER', 'SR-UPLOAD-CX', 'SR-UPLOAD-TSP', 'SR-UPLOAD-ADJ') AND merchandise_inventory_id IN (" . implode(',', $ids) . ')';
+            $cond = "jev_id IS NULL AND type_of_merchandise IN ('SALES_REGISTER', 'SR-UPLOAD-CX', 'SR-UPLOAD-TSP', 'SR-UPLOAD-ADJ', 'REBATES') AND merchandise_inventory_id IN (" . implode(',', $ids) . ')';
             $n    = (int) App\ExecuteScalar("SELECT COUNT(*) FROM fims.merchandise_inventory WHERE {$cond}", 'DB');
             App\Execute("DELETE FROM fims.merchandise_inventory WHERE {$cond}", 'DB');
 
@@ -987,10 +1216,13 @@ class SalesRegisterService
             $l = $this->jarr($r['l']);
             $x = ['id' => (int) $r['id'], 'accounts' => (int) $r['accounts'], 'area' => (float) $r['area'],
                   'sr_ref' => (string) ($l['sr_ref'] ?? ''), 'project' => (string) ($l['project'] ?? ''), 'period' => (string) ($l['period'] ?? ''), 'label' => (string) ($l['label'] ?? ''), 'project_ref' => (string) ($l['project_ref'] ?? ''),
-                  'has_rc' => array_key_exists('rc', $l), 'rc' => (string) ($l['rc'] ?? ''), 'rc_id' => (string) ($this->withRc($l)['rc_id'] ?? ''), 'region' => (string) ($l['region'] ?? ''), 'district' => (string) ($l['district'] ?? ''), 'sale_date' => (string) ($l['sale_date'] ?? ''),
+                  'has_rc' => array_key_exists('rc', $l), 'rc' => (string) ($l['rc'] ?? ''), 'rc_id' => (string) ($this->withRc($l)['rc_id'] ?? ''), 'rc_name' => (string) ($this->withRc($l)['rc_name'] ?? ''), 'region' => (string) ($l['region'] ?? ''), 'district' => (string) ($l['district'] ?? ''), 'sale_date' => (string) ($l['sale_date'] ?? ''),
                   'entries' => is_array($l['entries'] ?? null) ? array_map(function ($e) use ($def) {   // the deferred gross profit line posts to the current SL (lines parked before it existed carry the parent 2-05-01-990)
                       if (in_array($e['account_code'] ?? '', self::DEFERRED, true)) {
                           $e['account_code'] = $def;
+                      }
+                      if (in_array($e['account_code'] ?? '', ['1-03-01-280-01', '1-03-01-280-02'], true)) {   // rebates parked with the House / Lot sub-ledgers: ONE account, 1-03-01-280 Loans Receivable
+                          $e['account_code'] = '1-03-01-280';
                       }
 
                       return $e;
@@ -1146,6 +1378,9 @@ class SalesRegisterService
         $names   = array_values(array_unique(array_map(fn ($l) => $l['project'], $lines)));
         $project = count($names) === 1 ? $names[0] : count($names) . ' projects';
         $acc     = $t['accounts'] . ' account' . ($t['accounts'] === 1 ? '' : 's') . '; ' . $area . ' sq. m.';
+        if ($this->rebate()) {
+            return 'To record the rebates granted on ' . $project . ' for the month of ' . $period . ': ' . $t['accounts'] . ' record' . ($t['accounts'] === 1 ? '' : 's');
+        }
         if ($this->kind === 'CX') {
             return 'To cancel the sales of ' . $project . ' for the month of ' . $period . ': ' . $acc;
         }
@@ -1177,6 +1412,26 @@ class SalesRegisterService
                 if ($this->kind === 'CX') {
                     $net = -$net;                            // a cancellation is the reverse
                 }
+                if ($net > 0) {
+                    $dr[] = [$code, $net, 0];
+                } elseif ($net < 0) {
+                    $cr[] = [$code, 0, -$net];
+                }
+            }
+
+            return array_merge($dr, $cr);
+        }
+        if ($this->rebate()) {                                   // the entries of the file, added up per account
+            $by = [];
+            foreach ($lines as $l) {
+                foreach ($l['entries'] ?? [] as $e) {
+                    $by[$e['account_code']]['d'] = ($by[$e['account_code']]['d'] ?? 0) + (float) $e['debit'];
+                    $by[$e['account_code']]['c'] = ($by[$e['account_code']]['c'] ?? 0) + (float) $e['credit'];
+                }
+            }
+            $dr = $cr = [];
+            foreach ($by as $code => $v) {
+                $net = round($v['d'] - $v['c'], 2);
                 if ($net > 0) {
                     $dr[] = [$code, $net, 0];
                 } elseif ($net < 0) {
@@ -1237,14 +1492,16 @@ class SalesRegisterService
                             'area' => $many ? null : ($row['total_land_area'] ?? null), 'total_amount' => $many ? null : ($row['total_amount'] ?? null), 'cost_per_unit' => $many ? null : ($row['cost_per_unit'] ?? null)];
             }
             $def    = $this->deferredCode();
-            $titles = [];
-            foreach (App\ExecuteRows("SELECT account_code, account_title FROM fims.chart_of_accounts WHERE account_code IN ('" . self::DR_ACC . "', '1-04-01-010-01', '1-04-01-010-02', '" . $def . "')", 'DB') ?: [] as $a) {
+            $titles  = [];
+            $entries = $this->entries($t, $def, $lines);
+            $codes   = array_values(array_unique(array_merge([self::DR_ACC, '1-04-01-010-01', '1-04-01-010-02', $def], array_column($entries, 0))));
+            foreach (App\ExecuteRows('SELECT account_code, account_title FROM fims.chart_of_accounts WHERE account_code IN (' . implode(', ', array_map(fn ($c) => $this->q($c), $codes)) . ')', 'DB') ?: [] as $a) {
                 $titles[$a['account_code']] = $a['account_title'];
             }
-            $out = array_map(fn ($e) => ['account_code' => $e[0], 'account_title' => $titles[$e[0]] ?? '', 'debit' => $e[1], 'credit' => $e[2]], $this->entries($t, $def, $lines));
+            $out = array_map(fn ($e) => ['account_code' => $e[0], 'account_title' => $titles[$e[0]] ?? '', 'debit' => $e[1], 'credit' => $e[2]], $entries);
 
             return ['success' => true, 'data' => array_merge($t, [
-                'kind' => $this->kind, 'sales' => $this->flat() ? [] : $lines, 'lines' => $out, 'particulars' => $this->particulars($lines, $t), 'skipped' => [], 'project' => $project,
+                'kind' => $this->kind, 'sales' => ($this->flat() && !$this->rebate()) ? [] : $lines, 'lines' => $out, 'particulars' => $this->particulars($lines, $t), 'skipped' => [], 'project' => $project,
                 'books' => App\ExecuteRows('SELECT book_id::text AS value, name AS label FROM fims.books ORDER BY book_id', 'DB') ?: [],
             ])];
         } catch (\Throwable $e) {
@@ -1322,6 +1579,12 @@ class SalesRegisterService
                 }
                 if ($pcode !== '' || $rc) {
                     App\Execute('UPDATE fims.journal_entry_voucher_lines SET project_code = ' . ($pcode !== '' ? $this->q($pcode) : 'project_code') . ', rc_id = ' . ($rc ? $this->q($rc) : 'rc_id') . " WHERE jev_id = {$jevId}", 'DB');
+                }
+            }
+            if ($this->rebate()) {                              // the responsibility center of the file on every line of the JEV
+                $rcs = array_values(array_unique(array_filter(array_column($lines, 'rc_id'))));
+                if (count($rcs) === 1) {
+                    App\Execute('UPDATE fims.journal_entry_voucher_lines SET rc_id = ' . $this->q($rcs[0]) . " WHERE jev_id = {$jevId}", 'DB');
                 }
             }
             $sub = $voucher->changeJevStatus($jevId, 'FOR_SECTION_CHIEF', (int) $userId);
