@@ -801,12 +801,12 @@ function fad_buildCombos() {
         match: f => [f.reference_id, f.description, f.type_label, f.fiscal_year, f.agency_name].join(' '),
         onPick: f => fad_pickToFund(f),
     });
-    // the RFA the request is attached to (optional): any Approved RFA, those charged to the funding (either SARO of a transfer) first
+    // the RFA an Increase / Reduction is attached to (required to submit): any Approved RFA, those charged to the picked funding first
     FAD.combos.rfa = fad_combo({
         input: 'fad-rfa', list: 'fad-rfa-list', empty: 'No approved RFA found',
         items: () => fad_loadRfas().then(list => {
-            const own = new Set([FAD.ctx?.fund?.id, FAD.ctx2?.fund?.id].filter(Boolean));
-            return own.size ? [...list].sort((a, b) => Number(own.has(b.fund_tracking_id)) - Number(own.has(a.fund_tracking_id))) : list;   // a stable sort: the rest keep their order
+            const own = FAD.ctx?.fund?.id;
+            return own ? [...list].sort((a, b) => Number(b.fund_tracking_id === own) - Number(a.fund_tracking_id === own)) : list;   // a stable sort: the rest keep their order
         }),
         label: r => r.number,
         sub: r => [r.payee, r.description, r.project_code ? 'Project ' + r.project_code : '', r.fund_reference ? 'charged to ' + r.fund_reference : ''].filter(Boolean).join(' · ').slice(0, 160),
