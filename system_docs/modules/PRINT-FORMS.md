@@ -63,6 +63,7 @@ app/services/IarPrintService.php     IAR: model(), html()
 app/services/LvPrintService.php      LV: model(), html()
 app/services/JevPrintService.php     JEV: model(), html() — A4 landscape
 app/services/DvPrintService.php      DV (PDF only): model(), pdf() — pdftk fill of the official form
+app/services/DvHtmlService.php       DV on-screen preview as HTML (front / attachment / back)
 app/services/LetterheadLayoutService.php   letterhead layout + saved default per document
 app/services/PrintPayloadService.php the print payload of a SAVED memo request / CAF: forAllocation(), forCaf() (+ the static mappings)
 app/routes/print.php                 POST /api/print/{doc}, GET /api/print/resolve-signatory,
@@ -1128,7 +1129,7 @@ repo yet, so it prints from the payload.
 
 **More than the form holds** (the voucher module allows any number of lines and
 any length): the box keeps what fits and says so, and an **attachment page** —
-inserted after the front, before the back page, only when something overflowed —
+inserted after the front (and before the back page, if `back_page: true` asked for it), only when something overflowed —
 lists everything with totals:
 - accounting entries: **GL codes only**, one row per GL — a line posted to an SL account prints as its 4-part GL
   (2-02-01-020-10 → 2-02-01-020) and the lines of one GL are summed (`entryRows()`) — and a last row with the
@@ -1170,24 +1171,39 @@ disbursement } overrides any of them (what FMD typed in the form's Obligation ca
 
 **Live preview in the DV form.** `voucher/form.php` shows this same preview beside the form (right pane, like the View modal):
 every change re-posts the form's current state — described to `prp_dvPayload()` as a voucher-shaped object — to `POST /print/dv`
-(`preview: true`, debounced). While Accounting's hidden Pro Forma grid is still empty, the accounting entries it sends are the form's own "Accounting Entry (Auto-generated)" lines (`vf_acctPreviewLines`), so ACCOUNT CODE / DEBIT / CREDIT and the TOTAL show as soon as an RFA amount is entered. `previewPages()` keeps the blank-form layer's page images in the temp folder
-(`dvpv_form_<hash>.cache`, keyed by paper / part / back page / grid size and the templates' dates), so a refresh only renders the values.
+(`preview: true`, debounced). While Accounting's hidden Pro Forma grid is still empty, the accounting entries it sends are the form's own "Accounting Entry (Auto-generated)" lines (`vf_acctPreviewLines`), so ACCOUNT CODE / DEBIT / CREDIT and the TOTAL show as soon as an RFA amount is entered.
+
+**The on-screen preview is real HTML (`DvHtmlService`, 12-17)**, like the RFA's — not the PDF in the browser's viewer and not page
+images. `POST /print/dv` with `preview: true` answers `{ success, mime: 'text/html', html }` (`PrintService::DOCS` `'preview_html'`);
+without `preview` it answers the filled PDF as before (Download PDF / Print). `html` is a whole page (`<html style="--z:100">`, no
+scripts, no external files) that the shared preview, the DV form's right pane and the View modal's pane show in a sandboxed frame
+(`prp_showHtml()`), with the zoom bar (`prp_zoomBar()` sets `--z`; 100 % = the page fits the frame's width). Pages: the **front**,
+and the **attachment** (when something overflowed); the **back** (Instructions + the 14-section Checklist) only with `back_page: true`, which nothing sends. The front is the form
+re-drawn as one SVG in points — boxes, rules and printed labels measured off `dv_background.pdf` — with the values over it at the
+PDF fields' own positions (`dv_form.pdf`'s AcroForm rectangles; the PDF fills its fields from the top, so the baseline is placed the
+same way). The Particulars + Computation, Box B's budget block and the redrawn >10-line grid are `DvPrintService`'s own overlay
+layouts (`compOverlayHtml()` / `boxBOverlayHtml()` / `gridOverlayHtml()` — the PDF overlays are built from the same HTML), so the preview
+places them where the PDF does. Lengths are `cqw` (1 pt = 100/612 of the sheet's width), so the proportions hold at any zoom. The
+values are blue; a part print (FMD / Accounting) shows the form faded with only that unit's own entries on a yellow highlight (the
+RFA's "Part II only"). Plain paper only — a `paper: 'preprinted'` preview shows the plain form. It is a **re-creation**: the PDF stays
+the official print, and the two can differ in small details (fonts, a label a pixel off). Nothing in the DV's preview can open the
+browser's PDF viewer any more, and it needs no `pdftk` / Ghostscript / Imagick (only the download does).
 
 | | |
 |---|---|
-| Endpoint | `POST /api/print/dv` (`format` = pdf only — html / docx → 400) |
-| Model / PDF | `DvPrintService::model()` / `pdf()` (`PrintService::DOCS` `'pdf_only' => true`) |
-| Preview | `prp_open(payload, { type: 'DV' })` — shows the PDF in the browser's viewer; no DOCX, no Edit Letterhead |
+| Endpoint | `POST /api/print/dv` (`format` = pdf only — html / docx → 400; `preview: true` → the HTML preview) |
+| Model / PDF / preview | `DvPrintService::model()` / `pdf()` (`PrintService::DOCS` `'pdf_only' => true`) / `DvHtmlService::html()` (`'preview_html'`) |
+| Preview | `prp_open(payload, { type: 'DV' })` — the form as HTML with a zoom bar; no DOCX, no Edit Letterhead |
 | Paper | Legal |
 | File name | `<voucher_number>` (blank → `DV-DRAFT`) |
-| Requires | `pdftk` on the PHP host (`/usr/bin/pdftk` in the Docker image; `PDFTK_PATH` overrides) |
+| Requires | `pdftk` on the PHP host for the PDF (`/usr/bin/pdftk` in the Docker image; `PDFTK_PATH` overrides); the preview needs nothing |
 
 **Two papers (`paper`):**
 
 - `plain` (default) — prints the whole form on blank paper:
   `_shared/template/dv_form.pdf` (the fields) filled and flattened over page 1 of
-  `dv_background.pdf` (the form itself), plus page 2 — the back, Instructions +
-  Checklist (`back_page: false` leaves it out).
+  `dv_background.pdf` (the form itself) — **one page** (12-17: the back, Instructions +
+  Checklist, is no longer printed; `back_page: true` adds it as page 2, nothing sends that).
 - `preprinted` — `_shared/template/dv.pdf`, REGIONAL's original field layout for
   the physical green forms: text only, to feed pre-printed DV stock. One page.
 
@@ -1530,17 +1546,33 @@ in the browser (ExcelJS) from `far_sheet()`, which the preview draws too.
 
 ## SOF — Status of Funds (one SARO)
 
-`StatusOfFundPrintService` (print type `SOF`). A4 portrait, Helvetica 8pt, no letterhead (its own title block). **HTML / PDF only** — registered without a `script`, so
+`StatusOfFundPrintService` (print type `SOF`). A4 portrait, Helvetica 8pt, no letterhead (its own title block). **HTML / PDF** (and **Excel**, below) — registered without a `script`, so
 `format: 'docx'` answers 400. The client's per-SARO `for print` sheet: left-aligned title (NATIONAL HOUSING AUTHORITY / STATUS OF FUNDS FOR <SARO description> / (In Million Pesos) /
 As of <today> / optional *Region* — the RC's name), a ruled table PAYEE · PARTICULARS · RFA # · OBLIGATED · DISBURSED · ACCOUNTS PAYABLE (heading repeats on every page): the SARO and
 each NCA, **TOTAL**, *Obligations:* with one row per RFA / LAA, **Total**, **B A L A N C E**, then Prepared / Reviewed / Noted by. Million pesos to three decimals, a negative in brackets,
 a zero left blank on an RFA row. The payload's `unit` (2026-12-09: `P` the full amount in pesos, to the centavo · `K` thousand pesos · `M` million pesos — the default, the sheet's own · `B` billion pesos; anything else is `M`) sets the unit: the "(In … Pesos)" line and every amount follow it (million / billion → 3 decimals, thousand / full amount → 2), and in pesos the three amount columns are widened so a full amount fits. The Status of Funds page's dialog has the picker.
 
+**Excel** (2026-12-21 — the dialog's **Download Excel**; the Status of Funds sheet was PDF-only since 2026-11-29, Excel was added back on request, the PDF layout is untouched) — `POST /print/sof/excel` (`app/routes/print.php`, like `/print/gcg/excel`; same JWT + access middleware, same payload as the PDF minus `format`) → `{ success, filename, mime, data: <base64 .xlsx> }`; `StatusOfFundPrintService::xlsx(model())` through `XlsxWriter`, so it is built from the SAME `model()` as the PDF (the totals, payable and balances are the ones the PDF prints). One worksheet "Status of Funds", A4 portrait, fit to one page wide: the title block, then PAYEE · PARTICULARS · RFA # · OBLIGATED · DISBURSED · ACCOUNTS PAYABLE with the SARO / NCA rows (label merged over A:C), TOTAL, *Obligations:*, one row per RFA / LAA, Total, B A L A N C E, the note and the Prepared / Reviewed / Noted by lines; every table cell has a thin border. An amount is a **number** in the unit of the print (49.910 in million pesos, 49,910,000.00 in pesos — the cell holds what it shows, so it adds up in Excel and agrees with the "(In … Pesos)" line), shown to the unit's decimals with a negative in brackets; a row's own zero is an empty cell, as on the PDF. Text is written as inline strings, so a payee that starts with `=` stays text. File name `Status-of-Funds_<SARO no.>[_<RC>].xlsx`.
+
 **Payload**: `saro { reference, description, date, amount }`, `ncas [{ reference, date, amount }]`, `obligations [{ number, payee, particulars, obligated, disbursed }]`, optional `rc_name`,
 `as_of` (default today), `note`. The payable, totals and balances are worked out here from the rows. File name `Status-of-Funds_<SARO no.>[_<RC>]`.
 **Data / UI** — `status-of-fund-page.php` (a click on a SARO row of the register, or the header **Print Statement**): `GET /status_of_fund/saros` + `GET /status_of_fund/statement/{id}?rc_id=` →
-`POST /print/sof`; the preview is that PDF itself, with **Print** and **Download PDF**. The obligations are the RFAs / LAAs **connected** to the SARO (its number picked on the RFA form — exact), plus the RFAs / LAAs on the lines of the supplemental budgets linked to
+`POST /print/sof`; the preview is that PDF itself, with **Print**, **Download PDF** and **Download Excel** (`POST /print/sof/excel`; on as soon as the statement is loaded — it does not wait for the PDF and still works if the PDF fails; off while a statement is loading or its own file is being prepared; a failure is said above the PDF, which stays). The obligations are the RFAs / LAAs **connected** to the SARO (its number picked on the RFA form — exact), plus the RFAs / LAAs on the lines of the supplemental budgets linked to
 the SARO, or — with none — those that name no SARO matched by its Sub-Program; and the RC filter: `system_docs/modules/STATUS-OF-FUNDS.md`.
+
+## DUE — List of Due and Demandable Accounts Payable (one SARO)
+
+`DueAccountsPayablePrintService` (print type `DUE`, 2026-12-21 — the Status of Funds page's second report, asked for with the `DUE-P20.000` tab of the client's "BUKIDNON AIRPORT - August 2026.xls" as the layout). **A4 landscape**, Arial, no letterhead (its own title block); **HTML / PDF** (`POST /print/due`, the generic route) and **Excel** (`POST /print/due/excel`, like `/print/sof/excel`); no DOCX (`format: 'docx'` answers 400). Same payload as SOF — the statement the page already loaded — so the dialog switches between the two reports without loading anything again.
+
+Layout, as the tab: a left-aligned title block (List of Due and Demandable Accounts Payable / Other Executive Offices / NATIONAL HOUSING AUTHORITY / Fund: / As of <today> / In Million Pesos, plus a *Region* line when one is picked), then one ruled table — **Priority No. · Program/Project · Sub-Project · Name of Creditor · Name of Obligation · Obligation No. · SARO No. · GAA · Obligation · Payment · Gross Amount · Tax · Other Deductions (10% Ret. · Liquidation of Mobilization Fee) · Net Amount** (the heading repeats on every page). First the SARO block (the SARO's title under Program/Project, its number, GAA `CY <fiscal year>`, then `dtd mm-dd-yy` and its amount), then **Total**, then one row per RFA / LAA: creditor = the payee, name of obligation = the RFA / LAA's particulars, obligation no. = its number, Obligation = what it obligated, Payment = what has been disbursed against it, **Gross = Obligation − Payment**, **Net = Gross − Tax − Other Deductions**; then Prepared by / Reviewed by / Certified Correct, each with the sheet's warranty statement. Priority No. and Sub-Project are columns of the sheet that FIMS has nothing for: printed empty.
+
+Rules (checked against the P20.000 tab: with the 10% retention it types by hand on LAA 0039 the report reproduces the tab's Total 20.000 / 19.950 / 0.050 / 0.000 / 1.862 / 0.000 / (1.812) and its rows):
+- **Only what is still due is listed** — an RFA / LAA with Gross 0 and Net 0 is left out (the client hides LAA 0041 of that tab by hand; on its P41.000 tab the paid rows are shown — the report follows the tab asked for). **Total counts every RFA / LAA, listed or not**, as the sheet's does; a line under the table says how many were left out ("1 obligation with nothing due (fully paid) is not listed; the Total counts it."). None listed: "Nothing is due and demandable under this SARO … every obligation has been paid." / "No RFA / LAA is obligated under this SARO."
+- **Tax, 10% Ret. and Liquidation of Mobilization Fee** are printed only when the payload gives them (`tax`, `retention`, `mobilization` on an obligation, in pesos) — FIMS keeps no figure for what will be withheld from the UNPAID part (the sheet's retention is typed by hand, `=Obligation*0.1` on the rows it applies to — on P20.000 that is LAA 0039, which is fully paid, so its Net is negative; `disbursement_voucher_deductions` / the ATC lines are what vouchers already withheld, a different thing). So the Status of Funds dialog has a panel for them (below): the user types them as the client does; with nothing typed they are blank and Net = Gross. Gross, Net and the totals are always worked out in `model()`. A row is listed when its Gross **or its Net** is not 0, so a paid LAA with a retention is listed, as on the sheet.
+- Amount Unit as SOF (`P` · `K` · `M` default · `B`, `StatusOfFundPrintService::UNITS`); a negative in brackets; a row's own Tax / deductions are blank when zero. **Excel**: one sheet "Due and Demandable", A4 landscape one page wide, thin borders, amounts as numbers in the unit (49.910 in million pesos), text as text.
+- Signatories: optional `prepared_by` / `reviewed_by` / `certified_by` ("NAME — Title"); by default Prepared and Reviewed are left to sign (with *Financial Planning and Control Division*, and *Division Manager* under Reviewed) and Certified Correct is the FMD Department Manager (`PrintService::signatory()` — the name from the role, else the app's default). `fund` (after "Fund:", blank by default, as the sheet), `as_of` and `note` are optional too. File name `Due-and-Demandable_<SARO no.>[_<RC>]`.
+
+**Data / UI** — `status-of-fund-page.php`: the statement dialog's **Report** list (first of its pickers): *Status of Funds (SARO statement)* — the default every time the dialog opens — or *List of Due and Demandable Accounts Payable*. Picking one prints the statement already loaded again as that report (title, the info line above the PDF, the preview, **Print**, **Download PDF** and **Download Excel** all follow it); the SARO, Region and Amount Unit pickers keep working under either. Under the DUE report a **Tax and Other Deductions** panel lists EVERY RFA / LAA of the statement (fully paid ones too) — Obligation No., Creditor, Obligation, Gross Amount (Obligation − Payment, the working on hover), then fields for **Tax**, **10% Ret.** and **Liquidation of Mobilization Fee**, and the row's **Net Amount**. Amounts are typed in **pesos** whatever the Amount Unit is (commas, a peso sign and spaces are accepted; rounded to centavos; blank = none; text or a negative is refused with a red field and a message). The **10%** chip fills the retention with 10% of the row's OBLIGATION (the sheet's `=I*0.1`); a second click takes it off. **Clear all** empties the panel. Typing disables Print / Download PDF at once and the report is printed again about half a second after the last change (several fields in a row cost one request); Download Excel sends what is typed at the click. What is typed is kept while the dialog stays on that SARO — another report, Amount Unit or Region keeps it (keyed by the RFA / LAA's `allocation_id`) — and is NOT saved: closing the dialog or picking another SARO clears it. The Status of Funds statement is sent without them. Doc: `system_docs/modules/STATUS-OF-FUNDS.md`.
 
 ## BS — Balance Sheet (Statement of Financial Position)
 

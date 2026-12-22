@@ -15,8 +15,8 @@ use PHPMaker2024\FIMS\DataType;
  *   plain      (default) — _shared/template/dv_form.pdf (dv.pdf's fields moved onto
  *              the boxes of the scanned form) filled, flattened, laid over
  *              _shared/template/dv_background.pdf page 1 (the cleaned scan of the
- *              official form), plus page 2 of it — the back: Instructions +
- *              Checklist (`back_page`, default true).
+ *              official form); `back_page: true` adds page 2 of it — the back: Instructions +
+ *              Checklist (off by default: the print is the front alone).
  *   preprinted — _shared/template/dv.pdf (REGIONAL's field layout for the
  *              physical green forms) filled and flattened, text only, to print
  *              onto pre-printed DV stock. No back page.
@@ -55,11 +55,6 @@ class DvPrintService
     private const BB_OBJ_RIGHT = 278.5;
     // Part prints (payload `part`, see model()): the fields each unit fills in on the Originating office's printed copy.
     private const PARTS = ['FMD', 'ACCOUNTING'];
-    private const FADE_OPACITY = 0.7;       // a part print's form background: 70 % white over it → light grey (fadeOverlayPdf())
-    private const FADED_INK    = '#B4B4B4'; // …and its redrawn grid's rules, the same light grey
-    private const PREVIEW_DPI       = 170;         // previewPages(): the page images' resolution
-    private const PREVIEW_INK       = '#0035A9';   // …the full DV's values (the RFA preview's .fill blue)
-    private const PREVIEW_HIGHLIGHT = '#fff3b0';   // …a part print's highlight (the RFA "Part II only" .ink)
     private const PART_FIELDS = [
         'FMD'        => '/^(voucher_id|AGENCY|PAYEE|TIN|PARTICULARS|AMOUNT|DEDUC_(AMT_)?\d+|DEDUC_TOTAL|OBLG_\d+|OBLG_FPA_\d+|OBJ_CODE_\d+|AMOUNT_OBLIG|AMOUNT_NET|AMOUNT_WORDS|SIGN_2|POS_2)$/',
         'ACCOUNTING' => '/^(acct_code_\d+(_debit|_credit)?|SIGN_3|POS_3|SIGN_6|POS_6)$/',
@@ -108,7 +103,7 @@ class DvPrintService
      *          (blank → the current FMD Department Manager) + accountant_name /
      *          _title; REGIONAL — accountant_name / _title alone,
      *   Box C: approving_officer / approver_title (REGIONAL route; MAIN leaves it blank),
-     *   paper ('plain' | 'preprinted'), back_page (plain paper only; default true),
+     *   paper ('plain' | 'preprinted'), back_page (plain paper only; default false — true adds the back, Instructions + Checklist),
      *   part ('' default — the whole DV, the Originating office's print | 'FMD' | 'ACCOUNTING'): the same form (the DV
      *          form behind it on plain paper, the grid redrawn for more than 10 lines, exactly as the whole DV) with only that
      *          unit's own entries filled in (no back page; PART_FIELDS) —
@@ -116,9 +111,9 @@ class DvPrintService
      *                        OBLIGATION (the RFA no.) / F.P.A. / OBJECT CODE columns, Box B's "in the amount of ₱" and the
      *                        FMD Department Manager's name;
      *            ACCOUNTING: the Account Code / Debit / Credit rows + TOTAL and the accountant's name.
-     *          The download is the data only (printed onto the Originating office's copy); with `preview` the form shows
-     *          faded behind it (and previewPages() draws the on-screen images),
-     *   preview (bool) — the on-screen preview, not the download (see part, previewPages()).
+     *          The download is the data only (printed onto the Originating office's copy); the on-screen preview shows the
+     *          form faded behind it (DvHtmlService),
+     *   preview (bool) — the on-screen preview (an HTML page, DvHtmlService) instead of the download (PrintService::print()).
      *
      * More than the form holds (the voucher module allows any number of lines and any length): the box keeps what fits
      * and says "see attached", and an attachment page (after the front) lists everything —
@@ -441,7 +436,7 @@ class DvPrintService
             // the on-screen preview (print preview / DV view): a part print shows the form faded behind its entries; the
             // download leaves it out (pdf())
             'preview'   => in_array($p['preview'] ?? false, [true, 'true', 1, '1'], true),
-            'back_page' => $paper === 'plain' && $part === '' && !in_array($p['back_page'] ?? true, [false, 'false', 0, '0'], true),
+            'back_page' => $paper === 'plain' && $part === '' && in_array($p['back_page'] ?? false, [true, 'true', 1, '1'], true),
             'file_base' => ($number !== '' ? preg_replace('/[^A-Za-z0-9\-]/', '_', $number) : 'DV-DRAFT')
                 . ($part === 'FMD' ? '_FMD' : ($part === 'ACCOUNTING' ? '_ACCOUNTING' : '')),
         ];
@@ -462,8 +457,7 @@ class DvPrintService
         $files = ['fdf' => $tmp . '.fdf', 'filled' => $tmp . '_filled.pdf', 'front' => $tmp . '_front.pdf', 'out' => $tmp . '_out.pdf',
                   'form' => $tmp . '_form.pdf', 'background' => $tmp . '_bg.pdf', 'annex' => $tmp . '_annex.pdf',
                   'grid' => $tmp . '_grid.pdf', 'gridded' => $tmp . '_gridded.pdf',
-                  'comp' => $tmp . '_comp.pdf', 'stamped' => $tmp . '_stamped.pdf', 'bbov' => $tmp . '_bbov.pdf', 'bbst' => $tmp . '_bbst.pdf',
-                  'fade' => $tmp . '_fade.pdf', 'bg1' => $tmp . '_bg1.pdf', 'faded' => $tmp . '_faded.pdf'];
+                  'comp' => $tmp . '_comp.pdf', 'stamped' => $tmp . '_stamped.pdf', 'bbov' => $tmp . '_bbov.pdf', 'bbst' => $tmp . '_bbst.pdf'];
         try {
             // pdftk reads its inputs in many small reads — painfully slow on a mounted
             // folder (20 s+ per call in the Docker dev setup); local temp copies take < 1 s.
@@ -499,10 +493,8 @@ class DvPrintService
             $result = $filled;
 
             // a part print's download is its entries only — FMD / Accounting print them onto the originating office's printed DV,
-            // like the RFA's "Part II only" (the form prints white); its on-screen preview shows the form faded to light grey.
-            // `layer` (previewPages()): 'data' = the values only, 'form' = the form only (its model carries no values)
-            $dataOnly = ($m['layer'] ?? '') === 'data' || (!empty($m['part']) && empty($m['preview']) && ($m['layer'] ?? '') !== 'form');
-            if ($m['paper'] === 'plain' && $dataOnly) {
+            // like the RFA's "Part II only" (the form prints white); its on-screen preview (DvHtmlService) shows the form faded to light grey.
+            if ($m['paper'] === 'plain' && !empty($m['part'])) {
                 // no background; a redrawn grid (more lines than the form's rows) still places the entries, its rules in white
                 if (!empty($m['grid'])) {
                     $grid = $this->gridOverlayPdf($m['grid'], '#fff');
@@ -513,26 +505,15 @@ class DvPrintService
                     $result = $files['gridded'];
                 }
             } elseif ($m['paper'] === 'plain') {
-                // the official form behind the values — a part print's preview faded to light grey, so only that unit's own
-                // entries stand out in black
-                $background = $files['background'];
-                if (!empty($m['part'])) {
-                    $fade = $this->fadeOverlayPdf();
-                    if ($fade === null || file_put_contents($files['fade'], $fade) === false
-                        || !$this->pdftk([$files['background'], 'cat', '1', 'output', $files['bg1']])
-                        || !$this->pdftk([$files['bg1'], 'stamp', $files['fade'], 'output', $files['faded']])) {
-                        return null;
-                    }
-                    $background = $files['faded'];
-                }
-                if (!$this->pdftk([$filled, 'multibackground', $background, 'output', $files['front']])) {
+                // the official form behind the values
+                if (!$this->pdftk([$filled, 'multibackground', $files['background'], 'output', $files['front']])) {
                     return null;
                 }
                 $result = $files['front'];
 
-                // more entry lines than the form's rows: the redrawn grid stamped over the form's own (light grey rules on a part print)
+                // more entry lines than the form's rows: the redrawn grid stamped over the form's own
                 if (!empty($m['grid'])) {
-                    $grid = $this->gridOverlayPdf($m['grid'], !empty($m['part']) ? self::FADED_INK : '#000');
+                    $grid = $this->gridOverlayPdf($m['grid']);
                     if ($grid === null || file_put_contents($files['grid'], $grid) === false
                         || !$this->pdftk([$files['front'], 'stamp', $files['grid'], 'output', $files['gridded']])) {
                         return null;
@@ -568,137 +549,6 @@ class DvPrintService
             return ($bytes === false || $bytes === '') ? null : $bytes;
         } finally {
             foreach ($files as $f) {
-                @unlink($f);
-            }
-        }
-    }
-
-    /**
-     * The on-screen preview (payload `preview`, PrintService::render()) as page images — like the RFA's HTML preview: no PDF
-     * viewer controls, and the DV's own data stands out from the form. The form and the values are rendered apart (pdf() with
-     * `layer` form / data), rasterised (Ghostscript) and laid together: the full DV's values in blue on the form (the RFA's
-     * `.fill`), a part print's in black on a yellow highlight over the faded form (the RFA's "Part II only" `.ink`).
-     * Pages: the front, then the attachment and the back as they print. Base64 PNGs, or null (logged) → the caller sends the PDF.
-     */
-    public function previewPages(array $m): ?array
-    {
-        if (!class_exists(\Imagick::class)) {
-            return null;
-        }
-        $formM = array_merge($m, ['layer' => 'form', 'fields' => ['DEDUC_13' => ' '], 'annex' => null, 'computation' => null, 'boxb' => null,
-            'grid' => $m['grid'] ? array_map(static fn () => [], $m['grid']) : $m['grid']]);
-        $dataM = array_merge($m, ['layer' => 'data', 'back_page' => false]);
-        if ($m['paper'] !== 'plain') {   // pre-printed stock: the values are the whole print — shown as they print
-            $formM = null;
-        }
-        $data = $this->pdf($dataM);
-        if ($data === null) {
-            return null;
-        }
-        $dataPages = $this->rasterize($data);
-        // The form layer (the blank form, no values) is the same for every voucher of a paper / part / grid size, and takes as long to
-        // render as the values do — kept as page images in the temp folder, keyed by what it depends on (and the templates' dates), so
-        // the live preview in the DV form (redrawn on every change) only renders the values.
-        $formPages = [];
-        if ($formM) {
-            $dir   = PrintService::repoRoot() . '/_shared/template/';
-            $key   = sha1(json_encode([$m['paper'], $m['part'] ?? '', !empty($m['back_page']), is_array($m['grid'] ?? null) ? count($m['grid']) : 0,
-                @filemtime($dir . self::FORM_PLAIN), @filemtime($dir . self::BACKGROUND), self::PREVIEW_DPI]));
-            $cache = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'dvpv_form_' . $key . '.cache';
-            if (is_file($cache)) {
-                $cached    = @unserialize((string) file_get_contents($cache), ['allowed_classes' => false]);
-                $formPages = is_array($cached) ? $cached : [];
-            }
-            if (!$formPages) {
-                $form = $this->pdf($formM);
-                if ($form === null) {
-                    return null;
-                }
-                $formPages = $this->rasterize($form);
-                if ($formPages) {
-                    @file_put_contents($cache, serialize($formPages), LOCK_EX);
-                }
-            }
-        }
-        if (!$dataPages || ($formM && !$formPages)) {
-            return null;
-        }
-
-        try {
-            $pages = [];
-            $front = new \Imagick();
-            $front->readImageBlob($dataPages[0]);
-            if ($formPages) {
-                $sheet = new \Imagick();
-                $sheet->readImageBlob($formPages[0]);
-                $w = $sheet->getImageWidth();
-                $h = $sheet->getImageHeight();
-                // the values' ink as a mask: white where they print
-                $ink = clone $front;
-                $ink->transformImageColorspace(\Imagick::COLORSPACE_GRAY);
-                $ink->negateImage(false);
-                if (!empty($m['part'])) {
-                    // a highlight behind each value (the ink spread a little, then hardened), multiplied in with the ink itself
-                    $spread = clone $ink;
-                    $spread->blurImage(0, self::PREVIEW_DPI / 30);
-                    $spread->thresholdImage(0.02 * \Imagick::getQuantumRange()['quantumRangeLong']);
-                    $mark = new \Imagick();
-                    $mark->newImage($w, $h, new \ImagickPixel(self::PREVIEW_HIGHLIGHT), 'png');
-                    $mark->compositeImage($spread, \Imagick::COMPOSITE_COPYOPACITY, 0, 0);
-                    $paper = new \Imagick();
-                    $paper->newImage($w, $h, new \ImagickPixel('#ffffff'), 'png');
-                    $paper->compositeImage($mark, \Imagick::COMPOSITE_OVER, 0, 0);
-                    $sheet->compositeImage($paper, \Imagick::COMPOSITE_MULTIPLY, 0, 0);
-                    $sheet->compositeImage($front, \Imagick::COMPOSITE_MULTIPLY, 0, 0);
-                } else {
-                    // the values in blue over the form
-                    $blue = new \Imagick();
-                    $blue->newImage($w, $h, new \ImagickPixel(self::PREVIEW_INK), 'png');
-                    $blue->compositeImage($ink, \Imagick::COMPOSITE_COPYOPACITY, 0, 0);
-                    $sheet->compositeImage($blue, \Imagick::COMPOSITE_OVER, 0, 0);
-                }
-                $sheet->setImageFormat('png');
-                $front = $sheet;
-            }
-            $pages[] = base64_encode($front->getImageBlob());
-            foreach (array_slice($dataPages, 1) as $p) {   // the attachment page(s)
-                $pages[] = base64_encode($p);
-            }
-            foreach (array_slice($formPages, 1) as $p) {   // the back
-                $pages[] = base64_encode($p);
-            }
-
-            return $pages;
-        } catch (\Throwable $ex) {
-            App\LogError('DvPrintService::previewPages ' . $ex->getMessage());
-
-            return null;
-        }
-    }
-
-    /** A PDF's pages as PNG bytes (Ghostscript, PREVIEW_DPI), or [] (logged). */
-    private function rasterize(string $pdf): array
-    {
-        $tmp = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'dvpv_' . bin2hex(random_bytes(8));
-        $in  = $tmp . '.pdf';
-        try {
-            if (file_put_contents($in, $pdf) === false) {
-                return [];
-            }
-            $cmd = 'gs -q -dNOPAUSE -dBATCH -dSAFER -sDEVICE=png16m -dTextAlphaBits=4 -dGraphicsAlphaBits=4 -r' . self::PREVIEW_DPI
-                . ' -sOutputFile=' . escapeshellarg($tmp . '_%d.png') . ' ' . escapeshellarg($in) . ' 2>&1';
-            exec($cmd, $out, $code);
-            $pages = [];
-            for ($i = 1; is_file($tmp . "_{$i}.png"); $i++) {
-                $pages[] = (string) file_get_contents($tmp . "_{$i}.png");
-            }
-            if ($code !== 0 || !$pages) {
-                App\LogError('DvPrintService: gs failed: ' . implode(' ', $out));
-            }
-
-            return $code === 0 ? $pages : [];
-        } finally {
-            foreach (glob($tmp . '*') ?: [] as $f) {
                 @unlink($f);
             }
         }
@@ -894,6 +744,15 @@ class DvPrintService
     /** boxBLayout() drawn on a legal page (Dompdf), stamped over the filled form: one text line per grid row, amounts right-aligned. */
     private function boxBOverlayPdf(array $b): ?string
     {
+        return $this->overlayPdf($this->boxBOverlayHtml($b), 'boxBOverlayPdf');
+    }
+
+    /**
+     * boxBLayout() as absolutely placed HTML (positions and sizes in points from the page's top-left, like the PDF overlay it
+     * becomes): one text line per grid row, amounts right-aligned. Also what the on-screen preview (DvHtmlService) draws.
+     */
+    public function boxBOverlayHtml(array $b): string
+    {
         $e     = static fn ($v) => htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8');
         $num   = static fn (float $n) => number_format($n, 2);
         $top   = 1008.0 - self::GRID_TOP;
@@ -953,22 +812,7 @@ class DvPrintService
         $html .= $cell($OL, $OR, 5, '', 'Current DV');
         $oline(6, 'Balance', $b['balance'], true, 'double');
 
-        $doc = '<!doctype html><html><head><meta charset="utf-8"><style>@page{size:legal portrait;margin:0;}'
-            . 'body{margin:0;font-family:Helvetica,Arial,sans-serif;color:#000;}</style></head><body>' . $html . '</body></html>';
-        try {
-            $options = new \Dompdf\Options();
-            $options->set('isRemoteEnabled', false);
-            $dompdf = new \Dompdf\Dompdf($options);
-            $dompdf->loadHtml($doc, 'UTF-8');
-            $dompdf->setPaper('legal', 'portrait');
-            $dompdf->render();
-
-            return $dompdf->output();
-        } catch (\Throwable $ex) {
-            App\LogError('DvPrintService::boxBOverlayPdf ' . $ex->getMessage());
-
-            return null;
-        }
+        return $html;
     }
 
     /**
@@ -976,6 +820,12 @@ class DvPrintService
      * inside the Particulars box. "₱" is set in DejaVu Sans (Helvetica has no peso sign).
      */
     private function compOverlayPdf(array $c): ?string
+    {
+        return $this->overlayPdf($this->compOverlayHtml($c), 'compOverlayPdf');
+    }
+
+    /** particularsLayout() as absolutely placed HTML (points from the page's top-left; the peso sign in a `.pe` span). */
+    public function compOverlayHtml(array $c): string
     {
         $e    = static fn ($v) => htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8');
         $peso = static fn ($v) => str_replace('₱', '<span class="pe">₱</span>', $e($v));
@@ -1027,23 +877,7 @@ class DvPrintService
             $html .= sprintf('<div style="position:absolute;left:%.2fpt;top:%.2fpt;width:%.2fpt;height:0;border-top:2.4pt double #000;"></div>', $numX, $y + $lh + 1.5, self::PB_NUM_W);
         }
 
-        $doc = '<!doctype html><html><head><meta charset="utf-8"><style>@page{size:legal portrait;margin:0;}'
-            . 'body{margin:0;font-family:Helvetica,Arial,sans-serif;color:#000;}.pe{font-family:"DejaVu Sans",Helvetica,sans-serif;line-height:0;}</style></head><body>'
-            . $html . '</body></html>';
-        try {
-            $options = new \Dompdf\Options();
-            $options->set('isRemoteEnabled', false);
-            $dompdf = new \Dompdf\Dompdf($options);
-            $dompdf->loadHtml($doc, 'UTF-8');
-            $dompdf->setPaper('legal', 'portrait');
-            $dompdf->render();
-
-            return $dompdf->output();
-        } catch (\Throwable $ex) {
-            App\LogError('DvPrintService::compOverlayPdf ' . $ex->getMessage());
-
-            return null;
-        }
+        return $html;
     }
 
     /**
@@ -1052,6 +886,15 @@ class DvPrintService
      * space is ruled into one row per line plus the TOTAL, with the form's column lines, the text sized to the rows.
      */
     private function gridOverlayPdf(array $rows, string $ruleColor = '#000'): ?string
+    {
+        return $this->overlayPdf($this->gridOverlayHtml($rows, $ruleColor), 'gridOverlayPdf');
+    }
+
+    /**
+     * gridOverlayPdf()'s rows and rules as absolutely placed HTML (points from the page's top-left). `$blankScan`: first paint the
+     * scanned grid's insides white (over the scan, as the PDF does); the on-screen preview draws no scan, so it leaves that out.
+     */
+    public function gridOverlayHtml(array $rows, string $ruleColor = '#000', bool $blankScan = true): string
     {
         $e      = static fn ($v) => htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8');
         $money  = static fn ($v) => (float) $v != 0.0 ? number_format((float) $v, 2) : '';
@@ -1066,7 +909,7 @@ class DvPrintService
             sprintf('<div style="position:absolute;left:%.2fpt;top:%.2fpt;width:%.2fpt;height:%.2fpt;%s"></div>', $l, $t, $w, $h, $extra);
 
         // blank the scanned rows (keep the header line above and the bottom line below), then rule the new grid
-        $html = $box(self::GRID_LEFT, $top + 0.3, self::GRID_RIGHT - self::GRID_LEFT, $height - 0.9, 'background:#fff;');
+        $html = $blankScan ? $box(self::GRID_LEFT, $top + 0.3, self::GRID_RIGHT - self::GRID_LEFT, $height - 0.9, 'background:#fff;') : '';
         for ($k = 1; $k < count($rows); $k++) {
             $html .= $box(self::GRID_LEFT, $top + $k * $rowH - 0.3, self::GRID_RIGHT - self::GRID_LEFT, 0.6, "background:{$ruleColor};");
         }
@@ -1088,14 +931,16 @@ class DvPrintService
                 );
             }
         }
-        return $this->overlayPdf($html, 'gridOverlayPdf');
+        return $html;
     }
 
     /** A legal page (Dompdf) of absolutely placed HTML, to stamp over the form; null (logged as $who) on failure. */
     private function overlayPdf(string $html, string $who): ?string
     {
+        // `.pe`: the peso sign (the Particulars overlay) is set in DejaVu Sans — Helvetica has none
         $doc = '<!doctype html><html><head><meta charset="utf-8"><style>@page{size:legal portrait;margin:0;}'
-            . 'body{margin:0;font-family:Helvetica,Arial,sans-serif;color:#000;}</style></head><body>' . $html . '</body></html>';
+            . 'body{margin:0;font-family:Helvetica,Arial,sans-serif;color:#000;}.pe{font-family:"DejaVu Sans",Helvetica,sans-serif;line-height:0;}</style></head><body>'
+            . $html . '</body></html>';
         try {
             $options = new \Dompdf\Options();
             $options->set('isRemoteEnabled', false);
@@ -1107,30 +952,6 @@ class DvPrintService
             return $dompdf->output();
         } catch (\Throwable $ex) {
             App\LogError('DvPrintService::' . $who . ' ' . $ex->getMessage());
-
-            return null;
-        }
-    }
-
-    /**
-     * A legal page of translucent white (Dompdf), stamped over the form's background for a part print: the form shows light grey
-     * — still there to read, like the RFA's "Part II only" — and the unit's own entries, filled on top, stay black.
-     */
-    private function fadeOverlayPdf(): ?string
-    {
-        $doc = '<!doctype html><html><head><meta charset="utf-8"><style>@page{size:legal portrait;margin:0;}body{margin:0;}</style></head><body>'
-            . '<div style="position:absolute;left:0;top:0;width:612pt;height:1008pt;background:#fff;opacity:' . self::FADE_OPACITY . ';"></div></body></html>';
-        try {
-            $options = new \Dompdf\Options();
-            $options->set('isRemoteEnabled', false);
-            $dompdf = new \Dompdf\Dompdf($options);
-            $dompdf->loadHtml($doc, 'UTF-8');
-            $dompdf->setPaper('legal', 'portrait');
-            $dompdf->render();
-
-            return $dompdf->output();
-        } catch (\Throwable $ex) {
-            App\LogError('DvPrintService::fadeOverlayPdf ' . $ex->getMessage());
 
             return null;
         }

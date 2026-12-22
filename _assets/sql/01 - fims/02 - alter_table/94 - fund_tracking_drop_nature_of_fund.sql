@@ -1,6 +1,9 @@
 -- ============================================================================
 -- fims.fund_tracking — DROP the Nature of Fund (nature_of_fund_id).
 --
+-- 12-21: the Nature of Fund was brought back on the Funding Registry — "109 - fund_tracking_readd_nature_of_fund.sql" adds the column again (empty; only the Supplemental
+-- funds get their SUPPLEMENTAL nature back). This file stays as it is: a database runs 94, then 109.
+--
 -- The Nature of Fund (Insertions / Equity / GAAAO / Unprogrammed / SUPPLEMENTAL) is no longer part of fund tracking: it is off the SARO form and every fund
 -- register, off the API, and the GAAAO auto-generated reference number is gone (a Reference No. is always typed). The only meaning the application kept is
 -- "is this a Supplemental fund", which now lives in fims.fund_tracking.is_supplemental ("93 - fund_tracking_add_is_supplemental.sql").

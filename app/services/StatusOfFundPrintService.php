@@ -21,12 +21,13 @@ namespace PHPMaker2024\FIMS\Service;
  * page does; the totals, the payable and the balances are worked out HERE again from the rows, so a payload can never print figures that do not add up.
  * With an RC picked on the page, only that RC's RFAs / LAAs are in `obligations` and a "Region" line (the RC's name) is added to the title block.
  *
- * No letterhead (the sheet has its own title block). PDF / HTML only — there is no DOCX layout. Printed through PrintService::print('SOF', …), POST /print/sof.
+ * No letterhead (the sheet has its own title block). PDF / HTML — there is no DOCX layout. Printed through PrintService::print('SOF', …), POST /print/sof.
+ * Excel: xlsx() writes the same sheet as a spreadsheet from the same model() (POST /print/sof/excel, the page's "Download Excel") — same rows, same Amount Unit, same figures.
  */
 class StatusOfFundPrintService
 {
     /** The Amount Unit of the statement: key → [what the "(In …)" line says, what the pesos are divided by, decimals]. 'M' is the sheet's. */
-    private const UNITS = [
+    public const UNITS = [
         'P' => ['label' => 'Pesos', 'div' => 1, 'dec' => 2],
         'K' => ['label' => 'Thousand Pesos', 'div' => 1000, 'dec' => 2],
         'M' => ['label' => 'Million Pesos', 'div' => 1000000, 'dec' => 3],
@@ -124,6 +125,142 @@ class StatusOfFundPrintService
         $d = \DateTime::createFromFormat('Y-m-d', substr(PrintService::text($v), 0, 10));
 
         return $d && $d->format('Y-m-d') === substr(PrintService::text($v), 0, 10) ? $d->format('F d, Y') : PrintService::longDate($v);
+    }
+
+    /**
+     * The statement as an .xlsx — the PDF's sheet in cells (A4 portrait, one worksheet): the title block, then the table PAYEE · PARTICULARS · RFA # · OBLIGATED · DISBURSED · ACCOUNTS PAYABLE with the
+     * SARO / NCA rows, TOTAL, the obligations, Total and BALANCE, and the Prepared / Reviewed / Noted by lines. $m is model(), so the totals, the payable and the balances are the ones the PDF prints.
+     * An amount is a NUMBER in the unit of the model (49.910 in million pesos, 49,910,000.00 in pesos) shown to the unit's decimals with a negative in brackets, so it adds up in Excel
+     * and agrees with the "(In … Pesos)" line; a row's own figure is left empty when it is nothing, as on the PDF. Text goes in as text — never as a formula.
+     */
+    public function xlsx(array $m): string
+    {
+        $unit = self::UNITS[$m['unit'] ?? 'M'] ?? self::UNITS['M'];
+        $amt = static fn (float $v): float => $v / $unit['div'];
+        $orBlank = static fn (float $v): ?float => abs($v) < 0.005 ? null : $v / $unit['div'];
+
+        $x = new XlsxWriter('Status of Funds');
+        $x->orientation('portrait');
+        foreach ([32, 48, 14, 18, 18, 21] as $c => $w) {
+            $x->colWidth($c, $w);
+        }
+        $f = ['name' => 'Arial', 'sz' => 9];
+        $bold = $f + ['bold' => true];
+        $code = '#,##0.' . str_repeat('0', $unit['dec']);
+        $fmt = $code . '_);(' . $code . ')';
+        $top = ['v' => 'top', 'wrap' => true];
+        $line = ['border' => '000000'];
+        $sText = $x->style(['font' => $f, 'align' => $top] + $line);
+        $sTextB = $x->style(['font' => $bold, 'align' => $top] + $line);
+        $sCtr = $x->style(['font' => $f, 'align' => ['h' => 'center'] + $top] + $line);
+        $sCtrB = $x->style(['font' => $bold, 'align' => ['h' => 'center'] + $top] + $line);
+        $sNum = $x->style(['font' => $f, 'numFmt' => $fmt, 'align' => ['h' => 'right', 'v' => 'top']] + $line);
+        $sNumB = $x->style(['font' => $bold, 'numFmt' => $fmt, 'align' => ['h' => 'right', 'v' => 'top']] + $line);
+        $sHead = $x->style(['font' => $bold, 'align' => ['h' => 'center', 'v' => 'center', 'wrap' => true]] + $line);
+        $sSub = $x->style(['font' => $f + ['italic' => true], 'align' => $top] + $line);
+        $sNone = $x->style(['font' => $f + ['color' => '444444'], 'align' => ['h' => 'center', 'v' => 'center', 'wrap' => true]] + $line);
+        $sBlock = $x->style(['font' => $bold, 'align' => ['h' => 'left', 'v' => 'top', 'wrap' => true]]);
+        $sNote = $x->style(['font' => $f + ['italic' => true], 'align' => ['h' => 'left', 'v' => 'top', 'wrap' => true]]);
+        $sPlain = $x->style(['font' => $f]);
+        $sRule = $x->style(['font' => $f, 'align' => ['v' => 'bottom']]);
+
+        // a full-width line of text over A:F — the row is made as tall as its wrapped text needs (Excel does not fit a merged cell by itself)
+        $wide = function (int $r, string $text, int $style, int $perLine) use ($x): void {
+            for ($c = 0; $c <= 5; $c++) {
+                $x->set($r, $c, $c === 0 ? $text : '', $style);
+            }
+            $x->merge($r, 0, $r, 5);
+            $x->rowHeight($r, 12.5 * max(1, (int) ceil(mb_strlen($text) / $perLine)));
+        };
+        // a label over A:C (the SARO / NCA / TOTAL / BALANCE rows), the figures in D · E · F
+        $label = function (int $r, string $text, int $style) use ($x): void {
+            $x->set($r, 0, $text, $style);
+            $x->set($r, 1, '', $style);
+            $x->set($r, 2, '', $style);
+            $x->merge($r, 0, $r, 2);
+        };
+
+        $r = 0;
+        $wide($r++, 'NATIONAL HOUSING AUTHORITY', $sBlock, 120);
+        $wide($r++, 'STATUS OF FUNDS' . ($m['title'] !== '' ? ' FOR ' . $m['title'] : ''), $sBlock, 105);
+        $wide($r++, '(In ' . $unit['label'] . ')', $sBlock, 120);
+        $wide($r++, 'As of ' . $m['as_of'], $sBlock, 120);
+        if ($m['rc_name'] !== '') {
+            $wide($r++, 'Region: ' . $m['rc_name'], $sBlock, 120);
+        }
+        $r++;
+
+        foreach (['PAYEE', 'PARTICULARS', 'RFA #', 'OBLIGATED', 'DISBURSED', 'ACCOUNTS PAYABLE'] as $c => $h) {
+            $x->set($r, $c, $h, $sHead);
+        }
+        $x->rowHeight($r, 26);
+        $r++;
+
+        $label($r, mb_strtoupper($m['fund_label']) . ' NO. ' . $m['saro_reference'] . ' dated ' . $m['saro_date'], $sTextB);
+        $x->set($r, 3, $amt($m['saro_amount']), $sNumB);
+        $x->set($r, 4, null, $sNum);
+        $x->set($r, 5, null, $sNum);
+        $r++;
+        foreach ($m['ncas'] as $n) {
+            $label($r, $n['reference'] . ' dated ' . $n['date'], $sTextB);
+            $x->set($r, 3, null, $sNum);
+            $x->set($r, 4, $amt($n['amount']), $sNumB);
+            $x->set($r, 5, null, $sNum);
+            $r++;
+        }
+        $label($r, 'TOTAL', $sCtrB);
+        $x->set($r, 3, $amt($m['saro_amount']), $sNumB);
+        $x->set($r, 4, $amt($m['nca_total']), $sNumB);
+        $x->set($r, 5, null, $sNum);
+        $r++;
+
+        for ($c = 0; $c <= 5; $c++) {
+            $x->set($r, $c, $c === 0 ? 'Obligations:' : '', $sSub);
+        }
+        $x->merge($r, 0, $r, 5);
+        $r++;
+        foreach ($m['rows'] as $row) {
+            $x->set($r, 0, $row['payee'], $sText);
+            $x->set($r, 1, $row['particulars'], $sText);
+            $x->set($r, 2, $row['number'], $sCtr);
+            $x->set($r, 3, $orBlank($row['obligated']), $sNum);
+            $x->set($r, 4, $orBlank($row['disbursed']), $sNum);
+            $x->set($r, 5, $orBlank($row['payable']), $sNum);
+            $r++;
+        }
+        if (!$m['rows']) {
+            for ($c = 0; $c <= 5; $c++) {
+                $x->set($r, $c, $c === 0 ? 'No RFA / LAA is obligated under this ' . $m['fund_label'] . ($m['rc_name'] !== '' ? ' for ' . $m['rc_name'] : '') . '.' : '', $sNone);
+            }
+            $x->merge($r, 0, $r, 5);
+            $x->rowHeight($r, 30);
+            $r++;
+        }
+        $label($r, 'Total', $sCtrB);
+        $x->set($r, 3, $amt($m['obligated']), $sNumB);
+        $x->set($r, 4, $amt($m['disbursed']), $sNumB);
+        $x->set($r, 5, $amt($m['payable']), $sNumB);
+        $r++;
+        $label($r, 'B A L A N C E', $sCtrB);
+        $x->set($r, 3, $amt($m['balance_obligated']), $sNumB);
+        $x->set($r, 4, $amt($m['balance_disbursed']), $sNumB);
+        $x->set($r, 5, null, $sNum);
+        $r++;
+
+        if ($m['note'] !== '') {
+            $r++;
+            $wide($r++, $m['note'], $sNote, 130);
+        }
+
+        // Prepared / Reviewed / Noted by: the label, then a line to sign on
+        $r += 2;
+        foreach ([[0, 'Prepared by:'], [1, 'Reviewed by:'], [3, 'Noted by:']] as [$c, $t]) {
+            $x->set($r, $c, $t, $sPlain);
+            $x->set($r + 1, $c, str_repeat('_', $c === 1 ? 40 : 28), $sRule);
+        }
+        $x->rowHeight($r + 1, 34);
+
+        return $x->render();
     }
 
     /** A4 portrait, Arial 8pt. $media 'screen' (the preview sheet) or 'print' (the page Dompdf renders). */

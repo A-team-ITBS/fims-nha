@@ -9,6 +9,7 @@ use PHPMaker2024\FIMS as App;
 // Table   : fims.fund_tracking
 //           (_assets/sql/01 - fims/01 - table/29 - fims_fund_tracking.sql)
 // Lookups : tracking_type_id  -> fims.fund_tracking_type.fund_tracking_type_id (26)
+//           nature_of_fund_id -> fims.nature_of_fund.nature_of_fund_id         (27)
 //           agency_name       -> the agency's NAME as plain text. fims.agency (28)
 //                                is the lookup list it is picked from, but the
 //                                column stores the name, not agency_id.
@@ -18,9 +19,10 @@ use PHPMaker2024\FIMS as App;
 // Notes
 //  * fims.fund_tracking declares no FOREIGN KEYs, so validateReferences() checks
 //    in code that every id/code a request points at exists.
-//  * There is NO Nature of Fund any more (12-08): fims.fund_tracking.nature_of_fund_id was dropped ("03 - alter_table/94"). `is_supplemental` (BOOLEAN, "93") is the
-//    one thing it still told the application — the record is a Supplemental fund — so a Supplemental page lists `supplemental=1`, and the registries leave them out
-//    with `exclude_supplemental=1`.
+//  * The Nature of Fund is back (12-21): fims.fund_tracking.nature_of_fund_id was dropped on 12-08 ("03 - alter_table/94") and re-added by "03 - alter_table/109". It is a
+//    plain OPTIONAL lookup (fims.nature_of_fund, 27) the SARO form on the Funding Registry sets; the API returns it as `nature_of_fund` { nature_of_fund_id, name } and an NCA /
+//    OR created with its parent inherits it. It is NOT what marks a Supplemental fund — that stays `is_supplemental` (BOOLEAN, "93"): a Supplemental page lists
+//    `supplemental=1`, and the registries leave them out with `exclude_supplemental=1`. The list has ONE nature filter, `nature_of_fund` (an id, a name, or `none`) — it narrows the ROOT rows; children are never filtered by it.
 //  * The Reference No. is GENERATED for every new record ("<PREFIX>-<FISCAL YEAR>-<NNNN>", e.g. SARO-2026-0001 — see nextReferenceNumber()) unless the request
 //    carries one (the Excel imports and an API client may); the forms never send it. Once issued it is not regenerated.
 //  * Soft-deleted via deleted_at: every read filters it out, delete() stamps it.
@@ -48,6 +50,7 @@ class FundTrackingServices
 {
     private string $table = 'fims.fund_tracking';
     private string $tableTrackingTypes = 'fims.fund_tracking_type';
+    private string $tableNatureOfFund = 'fims.nature_of_fund';
     private string $tableAgency = 'fims.agency';
     private string $tableSettingsStatus = 'fims.settings_status';
     private string $tableSupplementalDetails = 'fmd.supplemental_fund_details';
@@ -103,7 +106,7 @@ class FundTrackingServices
     ];
 
     // Field type maps (used by quoteValue())
-    private array $intFields = ['fiscal_year', 'tracking_type_id', 'status_id', 'parent_id', 'user_id', 'bank_account_id'];
+    private array $intFields = ['fiscal_year', 'tracking_type_id', 'nature_of_fund_id', 'status_id', 'parent_id', 'user_id', 'bank_account_id'];
     private array $decimalFields = ['amount'];
     private array $uuidFields = ['multiple_node_id'];
     private array $boolFields = ['subject_to_liquidation', 'is_supplemental'];
@@ -115,6 +118,7 @@ class FundTrackingServices
         'tracking_type_id',
         'reference_id',
         'reference_no',        // the "Reference No." TYPED on the Funding Registry SARO form (free text, optional, not unique, never generated; "02 - alter_table/107") — not the generated reference_id
+        'nature_of_fund_id',   // fims.nature_of_fund (optional; "03 - alter_table/109"); checked in validateReferences()
         'is_supplemental',     // boolean (never NULL) — a Supplemental fund; the Supplemental Fund Tracking page sends TRUE ("03 - alter_table/93")
         'description',
         'sub_program',         // free text, VARCHAR(225) — the SARO form sends the sub-program CODE of the picked project
@@ -160,6 +164,7 @@ class FundTrackingServices
                     ft_rec.tracking_type_id,
                     ft_rec.reference_id,
                     ft_rec.reference_no,
+                    ft_rec.nature_of_fund_id,
                     ft_rec.is_supplemental,
                     ft_rec.description,
                     ft_rec.sub_program,
@@ -189,6 +194,11 @@ class FundTrackingServices
                     tt.fund_tracking_code  AS tt_code,
                     tt.fund_tracking_name  AS tt_name,
                     ag.agency_id           AS ag_id,
+                    nof.name               AS nof_name,
+                    ba.account_number      AS ba_account_number,
+                    ba.account_name        AS ba_account_name,
+                    ba.bank_name           AS ba_bank_name,
+                    ba.account_type        AS ba_account_type,
                     par.id                 AS par_id,
                     par.fiscal_year        AS par_fiscal_year,
                     par.tracking_type_id   AS par_tracking_type_id,
@@ -203,6 +213,8 @@ class FundTrackingServices
                 FROM '.$this->table.' ft_rec
                 LEFT JOIN '.$this->tableTrackingTypes.' tt     ON tt.fund_tracking_type_id = ft_rec.tracking_type_id
                 LEFT JOIN '.$this->tableAgency.'        ag     ON ag.name                  = ft_rec.agency_name AND ag.deleted_at IS NULL
+                LEFT JOIN '.$this->tableNatureOfFund.'  nof    ON nof.nature_of_fund_id    = ft_rec.nature_of_fund_id
+                LEFT JOIN '.$this->tableBankAccounts.'  ba     ON ba.bank_account_id       = ft_rec.bank_account_id
                 LEFT JOIN '.$this->table.'              par    ON par.id = ft_rec.parent_id AND par.deleted_at IS NULL
                 LEFT JOIN '.$this->tableTrackingTypes.' par_tt ON par_tt.fund_tracking_type_id = par.tracking_type_id';
     }
@@ -230,6 +242,22 @@ class FundTrackingServices
         $row['subject_to_liquidation'] = $this->toBool($row['subject_to_liquidation'] ?? false) ?? false;
         $row['fund_source_label'] = self::FUND_SOURCES[$row['fund_source'] ?? ''] ?? null;
         $row['funding_authority_type_label'] = self::FUNDING_AUTHORITY_TYPES[$row['funding_authority_type'] ?? ''] ?? null;
+
+        // the Nature of Fund (optional): null when the record has none, or its lookup row is gone
+        $row['nature_of_fund'] = $row['nof_name'] !== null ? [
+            'nature_of_fund_id' => $row['nature_of_fund_id'],
+            'name' => $row['nof_name'],
+        ] : null;
+
+        // the bank account the record points at (bank_account_id → fims.bank_accounts): null when it has none, or the account row is gone. A Trust Fund / NDRRMC record
+        // takes the one of its Funding Agency (the Funding Agency page sets it); the registry's View Details shows it.
+        $row['bank_account'] = $row['ba_account_name'] !== null ? [
+            'bank_account_id' => $row['bank_account_id'],
+            'account_number' => $row['ba_account_number'],
+            'account_name' => $row['ba_account_name'],
+            'bank_name' => $row['ba_bank_name'],
+            'account_type' => $row['ba_account_type'],
+        ] : null;
 
         // a Supplemental fund (always a real boolean)
         $row['is_supplemental'] = $this->toBool($row['is_supplemental'] ?? false) ?? false;
@@ -268,6 +296,11 @@ class FundTrackingServices
             $row['tt_code'],
             $row['tt_name'],
             $row['ag_id'],
+            $row['nof_name'],
+            $row['ba_account_number'],
+            $row['ba_account_name'],
+            $row['ba_bank_name'],
+            $row['ba_account_type'],
             $row['par_id'],
             $row['par_fiscal_year'],
             $row['par_tracking_type_id'],
@@ -599,6 +632,14 @@ class FundTrackingServices
             return 'tracking_type_id does not match any fund tracking type.';
         }
 
+        if ($filled('nature_of_fund_id')) {
+            $natureId = is_numeric($fields['nature_of_fund_id']) ? (int) $fields['nature_of_fund_id'] : 0;
+            $exists = $natureId > 0 ? (int) App\ExecuteScalar("SELECT COUNT(*) FROM {$this->tableNatureOfFund} WHERE nature_of_fund_id = {$natureId}", 'DB') : 0;
+            if ($exists === 0) {
+                return 'nature_of_fund_id does not match any nature of fund.';
+            }
+        }
+
         if ($filled('status_id')) {
             $statusId = is_numeric($fields['status_id']) ? (int) $fields['status_id'] : 0;
             $exists = $statusId > 0 ? (int) App\ExecuteScalar("SELECT COUNT(*) FROM {$this->tableSettingsStatus} WHERE id = {$statusId}", 'DB') : 0;
@@ -915,10 +956,35 @@ class FundTrackingServices
     }
 
     // -----------------------------------------------------------------------
+    // "This nature of fund" — the SQL condition behind the list's `nature_of_fund` filter, for any alias of fims.fund_tracking: a nature of fund ID (3), a NAME
+    // (GAAAO — any letter case), or `none` for the records that have no nature of fund at all. A value that matches no nature gives a condition that is never
+    // true — an empty list, not a filter that is silently ignored. Returns '' when no value is given.
+    // -----------------------------------------------------------------------
+    private function natureOfFundCond(string $alias, mixed $nature): string
+    {
+        $nature = is_scalar($nature) ? trim((string) $nature) : '';
+        if ($nature === '') {
+            return '';
+        }
+        if (strtolower($nature) === 'none') {
+            return "({$alias}.nature_of_fund_id IS NULL)";
+        }
+        if (is_numeric($nature)) {
+            return "({$alias}.nature_of_fund_id = ".(int) $nature.')';
+        }
+
+        return "({$alias}.nature_of_fund_id IN (SELECT nature_of_fund_id FROM {$this->tableNatureOfFund} WHERE UPPER(name) = UPPER(".$this->qs($nature).')))';
+    }
+
+    // -----------------------------------------------------------------------
     // Fetch with filters — server-side DataTables
     // Supports: fiscal_year (exact) and fiscal_year_from / fiscal_year_to (an
     //           inclusive range, e.g. 2010-2012), tracking_type_id,
-    //           type (repeatable), supplemental (1 — only the Supplemental
+    //           type (repeatable),
+    //           nature_of_fund (a nature of fund id or name, or `none` — only the records of that nature
+    //           / with no nature; it narrows the rows the query returns, so with roots_only the ROOT rows — the children
+    //           attached to them are NOT filtered by it),
+    //           supplemental (1 — only the Supplemental
     //           records, is_supplemental),
     //           exclude_supplemental (1 — the Supplemental records are left
     //           out, children included),
@@ -1028,6 +1094,12 @@ class FundTrackingServices
                 $rootType = is_array($params['root_type']) ? reset($params['root_type']) : $params['root_type'];
                 $rootTypeId = $this->resolveTrackingTypeId($rootType);
                 $where[] = $rootTypeId ? 'ft_rec.tracking_type_id = '.$rootTypeId : '1 = 0';
+            }
+
+            // `nature_of_fund` — an id / name / `none` (see natureOfFundCond()). Part of the same WHERE as the COUNT, so totals and pages stay exact.
+            $natureCond = $this->natureOfFundCond('ft_rec', $params['nature_of_fund'] ?? null);
+            if ($natureCond !== '') {
+                $where[] = $natureCond;
             }
 
             // `supplemental` (1) — only the Supplemental records (is_supplemental), independent
@@ -2252,25 +2324,25 @@ class FundTrackingServices
     }
 
     // NCA records created together with a new SARO (create()'s `ncas`). Each item: reference_id (the NCA Number — required, typed), description, amount,
-    // bank_account_no, and optionally its own fiscal_year (an NCA also takes the SARO's is_supplemental unless the item says otherwise). (A child's date is the day it is created.)
+    // bank_account_no, and optionally its own fiscal_year and nature_of_fund_id (an NCA also takes the SARO's is_supplemental unless the item says otherwise). (A child's date is the day it is created.)
     private function prepareNcas(array $items, array $saro, ?int $userId): array
     {
         return $this->prepareChildRecords($items, $saro, $userId, [
             'parentType' => 'SARO', 'parentName' => 'SARO', 'child' => 'NCA', 'max' => self::MAX_NCAS,
             'fields' => ['description', 'amount', 'bank_account_no'],
-            'inherit' => ['fiscal_year', 'is_supplemental'],
+            'inherit' => ['fiscal_year', 'nature_of_fund_id', 'is_supplemental'],
         ]);
     }
 
     // OR records created together with a new Trust Fund (create()'s `ors`). Each item: reference_id (the OR No. — required, typed), description, amount,
-    // bank_account_no, remarks, and optionally its own fiscal_year and agency_name — an OR takes the Trust
-    // Fund's fiscal year, is_supplemental flag and agency unless the item says otherwise. (A child's date is the day it is created.)
+    // bank_account_no, remarks, and optionally its own fiscal_year, nature_of_fund_id and agency_name — an OR takes the Trust
+    // Fund's fiscal year, nature of fund, is_supplemental flag and agency unless the item says otherwise. (A child's date is the day it is created.)
     private function prepareOrs(array $items, array $trust, ?int $userId): array
     {
         return $this->prepareChildRecords($items, $trust, $userId, [
             'parentType' => 'TRUST', 'parentName' => 'Trust Fund', 'child' => 'OR', 'max' => self::MAX_ORS,
             'fields' => ['description', 'amount', 'bank_account_no', 'remarks'],
-            'inherit' => ['fiscal_year', 'is_supplemental', 'agency_name'],
+            'inherit' => ['fiscal_year', 'nature_of_fund_id', 'is_supplemental', 'agency_name'],
         ]);
     }
 
@@ -2442,7 +2514,7 @@ class FundTrackingServices
             }
 
             // An empty value means "not set" — leave the column NULL
-            foreach (['fiscal_year', 'parent_id', 'multiple_node_id', 'status_id', 'date'] as $optional) {
+            foreach (['fiscal_year', 'parent_id', 'multiple_node_id', 'nature_of_fund_id', 'status_id', 'date'] as $optional) {
                 if (array_key_exists($optional, $fields) && ($fields[$optional] === '' || $fields[$optional] === null)) {
                     unset($fields[$optional]);
                 }
@@ -2706,7 +2778,7 @@ class FundTrackingServices
             // An empty string for an optional id / code means "leave it as it is"
             // (forms send '' for an unselected dropdown); only an explicit null
             // clears it.
-            foreach (['fiscal_year', 'parent_id', 'multiple_node_id', 'status_id', 'date'] as $optional) {
+            foreach (['fiscal_year', 'parent_id', 'multiple_node_id', 'nature_of_fund_id', 'status_id', 'date'] as $optional) {
                 if (isset($body[$optional]) && $body[$optional] === '') {
                     unset($body[$optional]);
                 }
