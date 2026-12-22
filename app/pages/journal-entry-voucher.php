@@ -448,7 +448,13 @@ async function jel_boot() {
         }
         // The Funding Registry's "Create JEV" on an NCA row: ?new_jev_nca=<NCA number> opens the "Add" form with that NCA already in Reference No.
         const ncaRef = (q.get('new_jev_nca') || '').trim();
-        if (ncaRef) await jaf_openAddForNca(ncaRef);
+        if (ncaRef) { await jaf_openAddForNca(ncaRef); return; }
+        // Bank Reconciliation's "Create JEV" (row Actions menu, once Submitted): ?new_jev_from=bank_reconciliation&bank_reconciliation_id=<id>
+        // opens the "Add" form prefilled with the adjusting entry — see jaf_openAddFromBankReconciliation().
+        const bankReconciliationId = parseInt(q.get('bank_reconciliation_id') || '', 10);
+        if (q.get('new_jev_from') === 'bank_reconciliation' && bankReconciliationId > 0) {
+            await jaf_openAddFromBankReconciliation(bankReconciliationId);
+        }
     } catch (e) { /* the list is still usable if the deep link fails */ }
 }
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', jel_boot);
@@ -702,6 +708,9 @@ let jaf_lineSeq = 0;
 // Registry — see jaf_openAddFromFundTracking()): the fims.fund_tracking id to link back to once Save
 // succeeds. null for every other Add/Edit, including a plain manual "Add Journal Entry Voucher".
 let jaf_fundTrackingLinkId = null;
+// Same idea, for a Bank Reconciliation adjusting entry (see jaf_openAddFromBankReconciliation()): the
+// fims.bank_reconciliations id to link back to once Save succeeds.
+let jaf_bankReconciliationLinkId = null;
 
 async function jaf_ensureLookups() {
     if (jaf_lookupsReady) return jaf_lookupsReady;
@@ -908,6 +917,7 @@ async function jaf_openAdd() {
     jaf_editId = null;
     jaf_readOnly = false;
     jaf_fundTrackingLinkId = null; // a plain manual Add never links back anywhere
+    jaf_bankReconciliationLinkId = null;
     $jel('jaf-modal-title').textContent = 'Add Journal Entry Voucher';
     jaf_hideError();
     $jel('jaf-date').value = new Date().toISOString().slice(0, 10);
@@ -992,6 +1002,53 @@ async function jaf_openAddFromFundTracking(fundTrackingId) {
     }
 }
 
+/**
+ * Opens the Add form prefilled from a Bank Reconciliation's adjusting entry (GET
+ * /bank-reconciliation/{id}/jev-prefill — BankReconciliationService::jevPrefill(): the bank's net Cash
+ * line plus one line per non-zero Per Books Add/Less item, each against its usual contra account where
+ * one is known). Same shape/flow as jaf_openAddFromFundTracking() above: Book/Responsibility Center are
+ * still left for the user to pick, any line with no known contra account is left blank for the preparer
+ * to fill in via this form's own account search, and saving goes through the exact same
+ * POST /voucher/journal-entry/add as a manual entry — jaf_bankReconciliationLinkId just tells jaf_save()
+ * to link the result back onto bank_reconciliations.jev_id afterward (POST
+ * /bank-reconciliation/{id}/link-jev — BankReconciliationService::linkJev()).
+ *
+ * If this reconciliation already has an adjusting JEV, redirects to view it instead (a reconciliation
+ * posts at most one).
+ */
+async function jaf_openAddFromBankReconciliation(bankReconciliationId) {
+    window.PagePreloader?.show();
+    try {
+        const res = await jel_authFetch(`${JEL_BASE}/bank-reconciliation/${bankReconciliationId}/jev-prefill`);
+        const json = await res.json();
+        if (!json.success) throw new Error(json.message || 'Could not prepare this Journal Entry Voucher.');
+        const d = json.data || {};
+        if (d.already) {
+            window.location.href = 'JournalEntryVoucher?view_jev=' + encodeURIComponent(d.already.jev_id) + '&status=' + encodeURIComponent(d.already.jev_status || '');
+            return;
+        }
+
+        await jaf_openAdd();
+        jaf_bankReconciliationLinkId = bankReconciliationId;
+        $jel('jaf-modal-title').textContent = 'Add Journal Entry Voucher — Bank Reconciliation adjusting entry';
+        $jel('jaf-date').value = String(d.jev_date || '').slice(0, 10);
+        $jel('jaf-particulars').value = d.particulars || '';
+        $jel('jaf-lines-tbody').innerHTML = '';
+        jaf_lineSeq = 0;
+        (d.lines || []).forEach(l => jaf_addLine({
+            account_code: l.account_code,
+            description: l.description || '',
+            debit: l.debit,
+            credit: l.credit,
+        }));
+        jaf_recalc();
+    } catch (e) {
+        jel_showError(e.message);
+    } finally {
+        window.PagePreloader?.hide();
+    }
+}
+
 /* Open the Add JEV form prefilled with the year-end closing entry for a fiscal year / book. The lines come from
  * GET /closing_balance (ClosingBalanceService::buildClosingLines) — the same figures the Closing Balance page
  * previews — so the closing JEV is created and approved entirely within this module. If the year is already closed
@@ -1065,6 +1122,7 @@ async function jaf_loadForEdit(jevId, readOnly) {
         jaf_editId = jevId;
         jaf_readOnly = readOnly;
         jaf_fundTrackingLinkId = null; // editing/viewing an existing JEV never links anything back
+        jaf_bankReconciliationLinkId = null;
         $jel('jaf-modal-title').textContent = readOnly ? `View Journal Entry Voucher — ${jel_esc(jev.jev_no)}` : `Edit Journal Entry Voucher — ${jel_esc(jev.jev_no)}`;
         $jel('jaf-date').value = String(jev.jev_date).slice(0, 10);
         $jel('jaf-book').value = jev.book_id || '';
@@ -1494,6 +1552,19 @@ async function jaf_save() {
             } catch (e) { jel_showError('Saved, but could not link this JEV back to the SARO/NCA Registry.'); }
         }
         jaf_fundTrackingLinkId = null;
+
+        // Opened from Bank Reconciliation (jaf_openAddFromBankReconciliation()) — same best-effort link-back.
+        if (!jaf_editId && jaf_bankReconciliationLinkId && json.data?.jev_id) {
+            try {
+                const linkRes  = await jel_authFetch(`${JEL_BASE}/bank-reconciliation/${jaf_bankReconciliationLinkId}/link-jev`, {
+                    method: 'POST', headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ jev_id: json.data.jev_id }),
+                });
+                const linkJson = await linkRes.json();
+                if (!linkJson.success) jel_showError(linkJson.message || 'Saved, but could not link this JEV back to the Bank Reconciliation.');
+            } catch (e) { jel_showError('Saved, but could not link this JEV back to the Bank Reconciliation.'); }
+        }
+        jaf_bankReconciliationLinkId = null;
 
         jaf_close();
         jel_page = 1;
