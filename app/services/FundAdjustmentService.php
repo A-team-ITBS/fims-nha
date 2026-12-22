@@ -19,6 +19,10 @@ use PHPMaker2024\FIMS as App;
  *   REALIGNMENT  a FROM project and a TO project: the FROM project's fund assignment goes down by the amount and the TO project's goes up by the same — the funding authority is unchanged.
  *   INCREASE     Increase in Funding Authority — one TARGET project: its assignment AND the funding authority go up by the amount.
  *   REDUCTION    Reduction in Funding Authority — one TARGET project: its assignment AND the funding authority go down by the amount.
+ *   TRANSFER     Fund Transfer, SARO to SARO (the middle kind of the page's New Fund Adjustment form) — a FROM project of the SARO `fund_tracking_id` and a TO project of ANOTHER SARO, `to_fund_tracking_id`: the FROM project's
+ *                assignment and its SARO's authority go down by the amount, the TO project's assignment and ITS SARO's authority go up by the same (two AUTHORITY rows). Numbered TRF-<year>-<running
+ *                number>. Both ends must be SAROs; the amount cannot be more than the FROM project's assignment nor the FROM SARO's balance; the TO project must be one already connected to the TO SARO.
+ *                Same flow and approvers as any other adjustment (checkTransfer()).
  *   Each project shows its program, sub-program, current fund assignment, the amount and the revised fund assignment (current − amount for FROM / REDUCTION, + amount for TO / INCREASE).
  *
  * FUND ASSIGNMENT of a project under a funding = what the funding gave it when it was saved — its Part 2 (fims.fund_tracking_allocation; a SARO, a Trust Fund or an NDRRMC record has one); a funding with none but a project_code is
@@ -46,6 +50,7 @@ class FundAdjustmentService
     public const REALIGNMENT = 'REALIGNMENT';
     public const INCREASE = 'INCREASE';
     public const REDUCTION = 'REDUCTION';
+    public const TRANSFER = 'TRANSFER';
 
     public const DRAFT = 'DRAFT';
     public const FOR_APPROVAL = 'FOR_APPROVAL';
@@ -56,6 +61,7 @@ class FundAdjustmentService
         self::REALIGNMENT => 'Fund Realignment',
         self::INCREASE => 'Increase in Funding Authority',
         self::REDUCTION => 'Reduction in Funding Authority',
+        self::TRANSFER => 'Fund Transfer',
     ];
 
     /** what a funding is called on the screen, by its tracking type's code — the only three kinds that can be amended */
@@ -72,6 +78,7 @@ class FundAdjustmentService
     private string $tableLine = 'fims.fund_adjustment_line';
     private string $tableAttach = 'fims.fund_adjustment_attachment';
     private string $tableFt = 'fims.fund_tracking';
+    private string $tableRfa = 'fims.budget_allocation';
 
     private ?int $viewerId = null;
     /** @var array<int,bool> user id => may approve / return, worked out once per request */
@@ -129,6 +136,12 @@ class FundAdjustmentService
     {
         $m = $e->getMessage();
         App\LogError('FundAdjustmentService: '.$what.' — '.$m);
+        if (preg_match('/to_fund_tracking_id/i', $m) && preg_match('/does not exist/i', $m)) {
+            return $this->fail('The Fund Transfer needs a database update that has not been applied yet. Run "_assets/sql/01 - fims/02 - alter_table/111 - fund_adjustment_add_transfer.sql" (or node install_system.js — it runs the ones not run yet) and try again.', 500);
+        }
+        if (preg_match('/rfa_allocation_id/i', $m) && preg_match('/does not exist/i', $m)) {
+            return $this->fail('The RFA field needs a database update that has not been applied yet. Run "_assets/sql/01 - fims/02 - alter_table/112 - fund_adjustment_add_rfa.sql" (or node install_system.js — it runs the ones not run yet) and try again.', 500);
+        }
         if (preg_match('/fund_adjustment(_line|_attachment)?\b.{0,80}does not exist/is', $m)) {
             return $this->fail('Fund adjustments need a database update that has not been applied yet. Run "_assets/sql/01 - fims/01 - table/62 - fims_fund_adjustment.sql" (or node install_system.js --sql-only), then reload.', 500);
         }
@@ -149,6 +162,12 @@ class FundAdjustmentService
     private static function typeLabel(?string $type): string
     {
         return self::TYPE_LABELS[strtoupper((string) $type)] ?? (string) $type;
+    }
+
+    /** What the messages call a request: "fund transfer" for a TRANSFER, "fund adjustment" for any other type. */
+    private static function noun(?string $type): string
+    {
+        return strtoupper((string) $type) === self::TRANSFER ? 'fund transfer' : 'fund adjustment';
     }
 
     private static function statusLabel(string $status): string
@@ -283,9 +302,13 @@ class FundAdjustmentService
         foreach ($base as $code => $amt) {
             $out[$code] = ['base' => $amt, 'adjusted' => 0.0, 'current' => $amt];
         }
+        // an approved request counts for the funding it was filed on — except a TRANSFER, whose FROM line belongs to the SARO the funds leave (fund_tracking_id) and whose TO line to the SARO they go to (to_fund_tracking_id)
         foreach (App\ExecuteRows(
             "SELECT l.project_code, SUM(l.delta) AS d FROM {$this->tableLine} l JOIN {$this->table} a ON a.id = l.fund_adjustment_id
-              WHERE a.fund_tracking_id = {$id} AND a.status = 'APPROVED' AND a.deleted_at IS NULL".($exceptId ? " AND a.id <> {$exceptId}" : '').' GROUP BY l.project_code',
+              WHERE a.status = 'APPROVED' AND a.deleted_at IS NULL
+                AND ((a.adjustment_type <> 'TRANSFER' AND a.fund_tracking_id = {$id})
+                  OR (a.adjustment_type = 'TRANSFER' AND ((l.line_role = 'FROM' AND a.fund_tracking_id = {$id}) OR (l.line_role = 'TO' AND a.to_fund_tracking_id = {$id}))))"
+                .($exceptId ? " AND a.id <> {$exceptId}" : '').' GROUP BY l.project_code',
             'DB'
         ) ?: [] as $r) {
             $code = (string) $r['project_code'];
@@ -522,12 +545,22 @@ class FundAdjustmentService
 
             $adjustments = [];
             foreach (App\ExecuteRows(
-                "SELECT a.id, a.adjustment_no, a.adjustment_date, a.adjustment_type, a.amount, a.reason, a.document_ref_no, a.decided_at, {$this->userNameSql('d')} AS decided_by_name
+                "SELECT a.id, a.adjustment_no, a.adjustment_date, a.adjustment_type, a.amount, a.reason, a.document_ref_no, a.decided_at, a.fund_tracking_id, a.to_fund_tracking_id,
+                        f1.reference_id AS from_ref, f2.reference_id AS to_ref, {$this->userNameSql('d')} AS decided_by_name
                    FROM {$this->table} a LEFT JOIN uac.users d ON d.user_id = a.decided_by
-                  WHERE a.fund_tracking_id = {$id} AND a.status = 'APPROVED' AND a.deleted_at IS NULL
+                   LEFT JOIN {$this->tableFt} f1 ON f1.id = a.fund_tracking_id LEFT JOIN {$this->tableFt} f2 ON f2.id = a.to_fund_tracking_id
+                  WHERE (a.fund_tracking_id = {$id} OR a.to_fund_tracking_id = {$id}) AND a.status = 'APPROVED' AND a.deleted_at IS NULL
                   ORDER BY a.decided_at NULLS LAST, a.id",
                 'DB'
             ) ?: [] as $r) {
+                $lines = $this->linesOf((int) $r['id']);
+                $transfer = null;
+                if ((string) $r['adjustment_type'] === self::TRANSFER) {
+                    // a transfer is listed under BOTH SAROs, each with its own side only: the FROM line under the SARO the funds left, the TO line under the one they went to
+                    $out = (int) $r['fund_tracking_id'] === $id;
+                    $lines = array_values(array_filter($lines, static fn (array $l): bool => $l['line_role'] === ($out ? 'FROM' : 'TO')));
+                    $transfer = ['direction' => $out ? 'out' : 'in', 'reference_id' => trim((string) ($out ? $r['to_ref'] : $r['from_ref']))];
+                }
                 $adjustments[] = [
                     'id' => (int) $r['id'],
                     'adjustment_no' => (string) $r['adjustment_no'],
@@ -539,7 +572,8 @@ class FundAdjustmentService
                     'document_ref_no' => trim((string) ($r['document_ref_no'] ?? '')),
                     'decided_at' => $r['decided_at'],
                     'decided_by_name' => trim((string) ($r['decided_by_name'] ?? '')),
-                    'lines' => $this->linesOf((int) $r['id']),
+                    'transfer' => $transfer,
+                    'lines' => $lines,
                 ];
             }
 
@@ -567,15 +601,43 @@ class FundAdjustmentService
 
     private function selectSql(): string
     {
-        return "SELECT a.id, a.adjustment_no, a.adjustment_date, a.adjustment_type, a.fund_tracking_id, a.fiscal_year, a.amount, a.reason, a.document_ref_no, a.status, a.remarks, a.funding_snapshot,
+        return "SELECT a.id, a.adjustment_no, a.adjustment_date, a.adjustment_type, a.fund_tracking_id, a.to_fund_tracking_id, a.rfa_allocation_id, a.fiscal_year, a.amount, a.reason, a.document_ref_no, a.status, a.remarks, a.funding_snapshot,
                        a.user_id, a.submitted_at, a.decided_by, a.decided_at, a.created_at, a.updated_at,
                        ft.reference_id AS fund_reference, ft.description AS fund_description, {$this->typeCodeSql()} AS fund_type_code,
+                       ft2.reference_id AS to_fund_reference, ft2.description AS to_fund_description,
+                       ra.allocation_number AS rfa_number, ra.request_referrence_no AS rfa_reference_no, ra.description AS rfa_description, {$this->rfaProjectsSql('ra', 'code')} AS rfa_project_code,
+                       COALESCE(NULLIF(rv.vendor_name, ''), ra.payee_name) AS rfa_payee,
                        {$this->userNameSql('u')} AS filed_by_name, {$this->userNameSql('d')} AS decided_by_name
                   FROM {$this->table} a
                   LEFT JOIN {$this->tableFt} ft ON ft.id = a.fund_tracking_id
+                  LEFT JOIN {$this->tableFt} ft2 ON ft2.id = a.to_fund_tracking_id
+                  LEFT JOIN {$this->tableRfa} ra ON ra.allocation_id = a.rfa_allocation_id
+                  LEFT JOIN fims.vendors rv ON rv.vendor_id = ra.vendor_id
                   LEFT JOIN fims.fund_tracking_type tt ON tt.fund_tracking_type_id = ft.tracking_type_id
                   LEFT JOIN uac.users u ON u.user_id = a.user_id
                   LEFT JOIN uac.users d ON d.user_id = a.decided_by";
+    }
+
+    /**
+     * SQL for the projects of an RFA (an RFA names them on fims.budget_allocation_project — it has one or several), as one text: the codes, or the names, joined by ", ".
+     *
+     * @param string $alias the alias of fims.budget_allocation in the query
+     * @param string $what  'code' | 'name'
+     */
+    private function rfaProjectsSql(string $alias, string $what): string
+    {
+        $col = $what === 'name' ? "COALESCE(NULLIF(p.project_name, ''), bp.project_code)" : 'bp.project_code';
+
+        return "(SELECT string_agg(DISTINCT {$col}, ', ') FROM fims.budget_allocation_project bp LEFT JOIN fims.project p ON p.project_code = bp.project_code
+                  WHERE bp.allocation_id = {$alias}.allocation_id AND bp.deleted_at IS NULL AND COALESCE(bp.project_code, '') <> '')";
+    }
+
+    /** The RFA No. of an attached RFA (its allocation number; the request's reference no. while the allocation number is not there any more). */
+    private function rfaNumber(array $r): string
+    {
+        $n = trim((string) ($r['rfa_number'] ?? ''));
+
+        return $n !== '' ? $n : trim((string) ($r['rfa_reference_no'] ?? ''));
     }
 
     /** @return array<string,mixed> a row of selectSql() as the API returns it */
@@ -590,6 +652,18 @@ class FundAdjustmentService
             'adjustment_type' => (string) $r['adjustment_type'],
             'type_label' => self::typeLabel($r['adjustment_type']),
             'fund_tracking_id' => (int) $r['fund_tracking_id'],
+            'to_fund_tracking_id' => $r['to_fund_tracking_id'] !== null ? (int) $r['to_fund_tracking_id'] : null,
+            'to_fund_reference' => trim((string) ($r['to_fund_reference'] ?? '')),
+            'to_fund_description' => trim((string) ($r['to_fund_description'] ?? '')),
+            'rfa_allocation_id' => $r['rfa_allocation_id'] !== null ? (int) $r['rfa_allocation_id'] : null,
+            'rfa_number' => $r['rfa_allocation_id'] !== null ? $this->rfaNumber($r) : '',
+            'rfa' => $r['rfa_allocation_id'] !== null ? [
+                'allocation_id' => (int) $r['rfa_allocation_id'],
+                'number' => $this->rfaNumber($r),
+                'description' => trim((string) ($r['rfa_description'] ?? '')),
+                'payee' => trim((string) ($r['rfa_payee'] ?? '')),
+                'project_code' => trim((string) ($r['rfa_project_code'] ?? '')),
+            ] : null,
             'fund_reference' => trim((string) ($r['fund_reference'] ?? '')),
             'fund_description' => trim((string) ($r['fund_description'] ?? '')),
             'fund_type' => (string) ($r['fund_type_code'] ?? ''),
@@ -628,12 +702,13 @@ class FundAdjustmentService
                 $where[] = 'a.adjustment_type = '.$this->str(strtoupper((string) $f['adjustment_type']));
             }
             if (!empty($f['fund_tracking_id']) && is_numeric($f['fund_tracking_id'])) {
-                $where[] = 'a.fund_tracking_id = '.(int) $f['fund_tracking_id'];
+                // a transfer belongs to both of its SAROs
+                $where[] = '(a.fund_tracking_id = '.(int) $f['fund_tracking_id'].' OR a.to_fund_tracking_id = '.(int) $f['fund_tracking_id'].')';
             }
             $search = trim((string) ($f['search'] ?? ''));
             if ($search !== '') {
                 $like = $this->str('%'.str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $search).'%');
-                $where[] = "(a.adjustment_no ILIKE {$like} OR ft.reference_id ILIKE {$like} OR a.reason ILIKE {$like} OR a.document_ref_no ILIKE {$like})";
+                $where[] = "(a.adjustment_no ILIKE {$like} OR ft.reference_id ILIKE {$like} OR ft2.reference_id ILIKE {$like} OR a.reason ILIKE {$like} OR a.document_ref_no ILIKE {$like} OR ra.allocation_number ILIKE {$like})";
             }
             $baseWhere = implode(' AND ', $where);
             $status = strtoupper(trim((string) ($f['status'] ?? '')));
@@ -642,7 +717,7 @@ class FundAdjustmentService
             }
             $whereSql = implode(' AND ', $where);
 
-            $join = "FROM {$this->table} a LEFT JOIN {$this->tableFt} ft ON ft.id = a.fund_tracking_id";
+            $join = "FROM {$this->table} a LEFT JOIN {$this->tableFt} ft ON ft.id = a.fund_tracking_id LEFT JOIN {$this->tableFt} ft2 ON ft2.id = a.to_fund_tracking_id LEFT JOIN {$this->tableRfa} ra ON ra.allocation_id = a.rfa_allocation_id";
             $summary = ['total' => 0, 'draft' => 0, 'for_approval' => 0, 'approved' => 0, 'returned' => 0];
             foreach (App\ExecuteRows("SELECT a.status, COUNT(*) AS n {$join} WHERE {$baseWhere} GROUP BY a.status", 'DB') ?: [] as $r) {
                 $summary[strtolower((string) $r['status'])] = (int) $r['n'];
@@ -767,18 +842,40 @@ class FundAdjustmentService
                 $live = $this->fundingStatus($fund, $adj);
                 $data['funding_status_live'] = $live;
                 $snap = $row['status'] === self::APPROVED && $row['funding_snapshot'] !== null ? json_decode((string) $row['funding_snapshot'], true) : null;
+                // a transfer froze the status of the SARO the funds went TO in the same snapshot (`to_funding`)
+                $toSnap = is_array($snap) && is_array($snap['to_funding'] ?? null) ? $snap['to_funding'] : null;
                 if (is_array($snap)) {
-                    foreach ($snap as $k => $v) {
+                    unset($snap['to_funding']);
+                }
+                $whole = static function (array $s): array {
+                    foreach ($s as $k => $v) {
                         if (is_int($v)) {
-                            $snap[$k] = (float) $v;   // jsonb hands a whole figure back without its decimals
+                            $s[$k] = (float) $v;   // jsonb hands a whole figure back without its decimals
                         }
                     }
-                }
+
+                    return $s;
+                };
+                $snap = is_array($snap) ? $whole($snap) : null;
+                $toSnap = $toSnap !== null ? $whole($toSnap) : null;
                 $data['funding_status'] = is_array($snap) ? $snap + ['as_of' => 'approval'] : $live + ['as_of' => 'now'];
+
+                // a TRANSFER also has the SARO the funds go to: its details (`to_fund`) and its own Current Funding Status (`to_funding_status`)
+                $isTransfer = (string) $row['adjustment_type'] === self::TRANSFER;
+                $toFund = $isTransfer && $row['to_fund_tracking_id'] !== null ? $this->fundRow((int) $row['to_fund_tracking_id']) : null;
+                $data['to_fund'] = null;
+                $data['to_funding_status'] = null;
+                if ($toFund) {
+                    $toAdj = (new SaroTransactionService())->authorityBySaro([(int) $toFund['id']])[(int) $toFund['id']] ?? 0.0;
+                    $data['to_fund'] = $this->fundPayload($toFund, $toAdj);
+                    $data['to_funding_status'] = $toSnap !== null ? $toSnap + ['as_of' => 'approval'] : $this->fundingStatus($toFund, $toAdj) + ['as_of' => 'now'];
+                }
                 if (in_array($row['status'], [self::DRAFT, self::RETURNED, self::FOR_APPROVAL], true)) {
                     $map = $this->assignmentMap($fund, $id);
+                    $mapTo = $toFund ? $this->assignmentMap($toFund, $id) : [];
                     foreach ($data['lines'] as &$l) {
-                        $l['current_assignment'] = $map[$l['project_code']]['current'] ?? 0.0;
+                        $m = $isTransfer && $l['line_role'] === 'TO' ? $mapTo : $map;   // a transfer's TO project is a project of the other SARO
+                        $l['current_assignment'] = $m[$l['project_code']]['current'] ?? 0.0;
                         $l['revised_assignment'] = round($l['current_assignment'] + $l['delta'], 2);
                     }
                     unset($l);
@@ -796,7 +893,7 @@ class FundAdjustmentService
     // =========================================================================
 
     /**
-     * Reads the body: { fund_tracking_id, adjustment_type, adjustment_date, reason, document_ref_no, lines: [{ line_role, project_code, amount }], supporting_documents }.
+     * Reads the body: { fund_tracking_id, to_fund_tracking_id (a TRANSFER only), adjustment_type, adjustment_date, reason, document_ref_no, lines: [{ line_role, project_code, amount }], supporting_documents }.
      * Shape only — the funding, the projects and the amounts against the assignments are checked by check().
      *
      * @return array{0: ?array<string,mixed>, 1: ?string} [payload, error]
@@ -804,12 +901,24 @@ class FundAdjustmentService
     private function payload(array $body): array
     {
         $fund = $body['fund_tracking_id'] ?? null;
-        if ($fund === null || $fund === '' || !ctype_digit(trim((string) $fund)) || (int) $fund <= 0) {
-            return [null, 'Select the funding to amend (a SARO, Trust Fund or NDRRMC record).'];
-        }
         $type = strtoupper(trim((string) ($body['adjustment_type'] ?? '')));
+        if ($fund === null || $fund === '' || !ctype_digit(trim((string) $fund)) || (int) $fund <= 0) {
+            return [null, $type === self::TRANSFER ? 'Select the SARO to transfer from.' : 'Select the funding to amend (a SARO, Trust Fund or NDRRMC record).'];
+        }
         if (!isset(self::TYPE_LABELS[$type])) {
-            return [null, 'Choose the adjustment type: Fund Realignment, Increase in Funding Authority or Reduction in Funding Authority.'];
+            return [null, 'Choose the adjustment type: Fund Realignment, Increase / Reduction in Funding Authority or Fund Transfer.'];
+        }
+        // a Fund Transfer names the SARO the funds go TO as well
+        $toFund = null;
+        if ($type === self::TRANSFER) {
+            $raw = $body['to_fund_tracking_id'] ?? null;
+            if ($raw === null || $raw === '' || !ctype_digit(trim((string) $raw)) || (int) $raw <= 0) {
+                return [null, 'Select the SARO to transfer to.'];
+            }
+            if ((int) $raw === (int) $fund) {
+                return [null, 'A SARO cannot be transferred to itself — choose two different SAROs.'];
+            }
+            $toFund = (int) $raw;
         }
         $date = trim((string) ($body['adjustment_date'] ?? ''));
         if ($date === '') {
@@ -824,13 +933,26 @@ class FundAdjustmentService
         if (mb_strlen($ref) > 100) {
             return [null, 'The document reference no. can be at most 100 characters.'];
         }
+        // the RFA the request is attached to — an Increase / Reduction in Funding Authority only (required when it is submitted, see check()); a draft may still be without one
+        $rfa = null;
+        $rawRfa = $body['rfa_allocation_id'] ?? null;
+        if ($rawRfa !== null && $rawRfa !== '') {
+            if (!in_array($type, [self::INCREASE, self::REDUCTION], true)) {
+                return [null, 'An RFA can only be attached to an Increase / Reduction in Funding Authority — not to a '.strtolower(self::typeLabel($type)).'.'];
+            }
+            if (!ctype_digit(trim((string) $rawRfa)) || (int) $rawRfa <= 0) {
+                return [null, 'The RFA is not valid — pick one from the list.'];
+            }
+            $rfa = (int) $rawRfa;
+        }
 
         $lines = [];
         $rawLines = $body['lines'] ?? [];
         if (!is_array($rawLines)) {
             return [null, 'lines must be a list of { line_role, project_code, amount }.'];
         }
-        $want = $type === self::REALIGNMENT ? ['FROM', 'TO'] : ['TARGET'];
+        $pair = in_array($type, [self::REALIGNMENT, self::TRANSFER], true);   // two projects: a FROM and a TO
+        $want = $pair ? ['FROM', 'TO'] : ['TARGET'];
         foreach (array_values($rawLines) as $i => $l) {
             $l = is_array($l) ? $l : [];
             $role = strtoupper(trim((string) ($l['line_role'] ?? '')));
@@ -840,7 +962,7 @@ class FundAdjustmentService
                 continue;   // a blank card is simply dropped
             }
             if (!in_array($role, $want, true)) {
-                return [null, 'A '.self::typeLabel($type).' has '.($type === self::REALIGNMENT ? 'a From and a To project' : 'one project').' — "'.$role.'" is not one of them.'];
+                return [null, 'A '.self::typeLabel($type).' has '.($pair ? 'a From and a To project' : 'one project').' — "'.$role.'" is not one of them.'];
             }
             if (isset($lines[$role])) {
                 return [null, 'The '.ucfirst(strtolower($role)).' project is given more than once.'];
@@ -857,7 +979,7 @@ class FundAdjustmentService
             }
             $lines[$role] = ['line_role' => $role, 'project_code' => $code, 'amount' => $amount];
         }
-        if ($type === self::REALIGNMENT && isset($lines['FROM'])) {
+        if ($pair && isset($lines['FROM'])) {
             // the To project receives exactly what the From project gives
             $lines['TO'] ??= ['line_role' => 'TO', 'project_code' => '', 'amount' => null];
             $lines['TO']['amount'] = $lines['FROM']['amount'];
@@ -871,9 +993,71 @@ class FundAdjustmentService
         }
 
         return [[
-            'fund_tracking_id' => (int) $fund, 'adjustment_type' => $type, 'adjustment_date' => $date, 'reason' => $reason, 'document_ref_no' => $ref,
-            'lines' => array_values($lines), 'docs' => $docs['docs'],
+            'fund_tracking_id' => (int) $fund, 'to_fund_tracking_id' => $toFund, 'adjustment_type' => $type, 'adjustment_date' => $date, 'reason' => $reason, 'document_ref_no' => $ref,
+            'rfa_allocation_id' => $rfa, 'lines' => array_values($lines), 'docs' => $docs['docs'],
         ], null];
+    }
+
+    /**
+     * The RFA picked for a request must be a live, Approved RFA (the picker only offers those, and it is the RFA No. that the request shows). Returns the message, or null when it is fine.
+     * It is only asked when the request is saved: approving does not look at it again — it is a reference, and an RFA that went away later must not hold an approval back.
+     */
+    private function rfaError(int $allocationId): ?string
+    {
+        $row = App\ExecuteRow(
+            "SELECT a.allocation_number, a.request_referrence_no, st.name AS status_name
+               FROM {$this->tableRfa} a LEFT JOIN fims.settings_status st ON st.id = a.status_id
+              WHERE a.allocation_id = {$allocationId} AND a.deleted_at IS NULL AND UPPER(a.allocation_type) = 'RFA'",
+            'DB'
+        );
+        if (!$row) {
+            return 'The RFA you picked does not exist (it may have been deleted) — pick another one, or leave it empty.';
+        }
+        if (strcasecmp((string) ($row['status_name'] ?? ''), 'Approved') !== 0 || trim((string) ($row['allocation_number'] ?? '')) === '') {
+            $label = trim((string) ($row['allocation_number'] ?? '')) !== '' ? $row['allocation_number'] : ($row['request_referrence_no'] ?? '#'.$allocationId);
+
+            return "RFA {$label} is not approved yet, so it has no RFA No. — attach an approved RFA.";
+        }
+
+        return null;
+    }
+
+    /**
+     * GET /fund_adjustment/rfas — the RFAs a request can be attached to, for the picker: every Approved RFA that has its RFA No., newest number last-first by number. Light rows
+     * (number, description, payee, project, the SARO it is charged to) so the form can search them all in the browser. Not office-scoped: any signed-in user who can file a request may pick one
+     * (same as the voucher forms' RFA pickers).
+     */
+    public function rfas(): array
+    {
+        try {
+            $rows = App\ExecuteRows(
+                "SELECT a.allocation_id, a.allocation_number, a.request_referrence_no, a.description, a.fiscal_year, {$this->rfaProjectsSql('a', 'code')} AS project_code,
+                        {$this->rfaProjectsSql('a', 'name')} AS project_name, a.fund_tracking_id, ft.reference_id AS fund_reference, COALESCE(NULLIF(v.vendor_name, ''), a.payee_name) AS payee
+                   FROM {$this->tableRfa} a
+                   JOIN fims.settings_status st ON st.id = a.status_id AND st.status_for = 'budget_allocation' AND st.name = 'Approved'
+                   LEFT JOIN fims.vendors v ON v.vendor_id = a.vendor_id
+                   LEFT JOIN {$this->tableFt} ft ON ft.id = a.fund_tracking_id AND ft.deleted_at IS NULL
+                  WHERE UPPER(a.allocation_type) = 'RFA' AND a.deleted_at IS NULL AND COALESCE(a.allocation_number, '') <> ''
+                  ORDER BY a.fiscal_year DESC NULLS LAST, a.allocation_number DESC
+                  LIMIT 5000",
+                'DB'
+            ) ?: [];
+
+            return ['success' => true, 'data' => array_map(static fn (array $r): array => [
+                'allocation_id' => (int) $r['allocation_id'],
+                'number' => trim((string) $r['allocation_number']),
+                'reference_no' => trim((string) ($r['request_referrence_no'] ?? '')),
+                'description' => trim((string) ($r['description'] ?? '')),
+                'payee' => trim((string) ($r['payee'] ?? '')),
+                'fiscal_year' => $r['fiscal_year'] !== null ? (int) $r['fiscal_year'] : null,
+                'project_code' => trim((string) ($r['project_code'] ?? '')),
+                'project_name' => trim((string) ($r['project_name'] ?? '')),
+                'fund_tracking_id' => $r['fund_tracking_id'] !== null ? (int) $r['fund_tracking_id'] : null,
+                'fund_reference' => trim((string) ($r['fund_reference'] ?? '')),
+            ], $rows)];
+        } catch (\Throwable $e) {
+            return $this->failure($e, 'loaded');
+        }
     }
 
     /**
@@ -929,6 +1113,9 @@ class FundAdjustmentService
      */
     private function check(array $d, ?int $exceptId, bool $strict): array
     {
+        if ($d['adjustment_type'] === self::TRANSFER) {
+            return $this->checkTransfer($d, $exceptId, $strict);
+        }
         $fund = $this->fundRow($d['fund_tracking_id']);
         if (!$fund) {
             return [null, "The funding cannot be amended — it does not exist or is not a SARO / Trust Fund / NDRRMC record."];
@@ -968,6 +1155,11 @@ class FundAdjustmentService
         }
 
         if ($strict) {
+            // the RFA of an Increase / Reduction is required when it is SUBMITTED (create / update with save_as submit, and Submit for Approval) — approving does not ask for it again, so a request
+            // that was already waiting for approval when this became a rule is not stuck
+            if (!empty($d['require_rfa']) && in_array($type, [self::INCREASE, self::REDUCTION], true) && ($d['rfa_allocation_id'] ?? null) === null) {
+                return [null, 'Select the RFA this increase / reduction is for.'];
+            }
             if ($d['reason'] === '') {
                 return [null, 'Enter the reason / justification for the adjustment.'];
             }
@@ -1021,21 +1213,123 @@ class FundAdjustmentService
         return [['fund' => $fund, 'authority_adj' => $adj, 'lines' => $lines, 'amount' => $amount], null];
     }
 
+    /**
+     * check() for a Fund Transfer (SARO to SARO): `fund_tracking_id` is the SARO the funds LEAVE, `to_fund_tracking_id` the SARO they GO TO; the FROM line is a project of the first, the TO line a
+     * project of the second. Same two steps as check(): a draft is held only to what makes sense (both ends are SAROs, two different ones, the projects exist and the receiving project is free to
+     * receive), SUBMITTING / APPROVING it ($strict) to everything — the reason, both projects, the amount and what the FROM project and the FROM SARO really have. Returns the same context as
+     * check() plus `to_fund` and `to_authority_adj` (the receiving SARO).
+     *
+     * @return array{0: ?array<string,mixed>, 1: ?string}
+     */
+    private function checkTransfer(array $d, ?int $exceptId, bool $strict): array
+    {
+        $from = $this->fundRow($d['fund_tracking_id']);
+        if (!$from || (string) $from['type_code'] !== 'SARO') {
+            return [null, 'The SARO to transfer from does not exist, or is not a SARO — a Fund Transfer moves funds from one SARO to another.'];
+        }
+        $to = $this->fundRow((int) ($d['to_fund_tracking_id'] ?? 0));
+        if (!$to || (string) $to['type_code'] !== 'SARO') {
+            return [null, 'The SARO to transfer to does not exist, or is not a SARO — a Fund Transfer moves funds from one SARO to another.'];
+        }
+        if ((int) $from['id'] === (int) $to['id']) {
+            return [null, 'A SARO cannot be transferred to itself — choose two different SAROs.'];
+        }
+        $fromRef = trim((string) $from['reference_id']) !== '' ? trim((string) $from['reference_id']) : '#'.$from['id'];
+        $toRef = trim((string) $to['reference_id']) !== '' ? trim((string) $to['reference_id']) : '#'.$to['id'];
+        $adj = (new SaroTransactionService())->authorityBySaro([(int) $from['id'], (int) $to['id']]);
+        $fromAdj = $adj[(int) $from['id']] ?? 0.0;
+        $toAdj = $adj[(int) $to['id']] ?? 0.0;
+        $maps = ['FROM' => $this->assignmentMap($from, $exceptId), 'TO' => $this->assignmentMap($to, $exceptId)];
+
+        $codes = array_values(array_filter(array_column($d['lines'], 'project_code'), static fn (string $c): bool => $c !== ''));
+        if (count($codes) !== count(array_unique($codes))) {
+            return [null, 'The From and To projects must be two different projects.'];
+        }
+        $info = $this->projectInfo($codes);
+        foreach ($codes as $c) {
+            if (!isset($info[$c])) {
+                return [null, "Project '{$c}' does not exist."];
+            }
+        }
+        $who = static fn (string $c): string => ($info[$c]['project_name'] ?? '') !== '' ? "{$c} — {$info[$c]['project_name']}" : $c;
+        // The project that RECEIVES must already be connected to the receiving SARO — one of its own projects (Part 2 of the SARO, or one an approved increase gave it). A project of the FROM SARO, of
+        // another SARO / Trust Fund / NDRRMC record, or one that no funding has yet is refused. Held to this for a draft as well — it would be refused on submit anyway.
+        foreach ($d['lines'] as $l) {
+            if ($l['line_role'] === 'TO' && $l['project_code'] !== '' && !isset($maps['TO'][$l['project_code']])) {
+                $held = $this->projectsHeldElsewhere($to)[$l['project_code']] ?? null;
+                $by = $held !== null ? ' — it belongs to '.$held['type_label'].' '.($held['reference_id'] !== '' ? $held['reference_id'] : '#'.$held['fund_id']) : '';
+
+                return [null, 'Project '.$who($l['project_code'])." is not connected to {$toRef}{$by}. A Fund Transfer goes to a project of the SARO that receives it — choose one of {$toRef}'s projects."];
+            }
+        }
+
+        if ($strict) {
+            if ($d['reason'] === '') {
+                return [null, 'Enter the reason / justification for the transfer.'];
+            }
+            $roles = array_column($d['lines'], null, 'line_role');
+            if (empty($roles['FROM']['project_code'])) {
+                return [null, "Select the From project (a project of {$fromRef}, the SARO the funds leave)."];
+            }
+            if (empty($roles['TO']['project_code'])) {
+                return [null, "Select the To project (a project of {$toRef}, the SARO the funds go to)."];
+            }
+            if ($roles['FROM']['amount'] === null || $roles['FROM']['amount'] <= 0) {
+                return [null, 'Enter the amount to be transferred — more than zero.'];
+            }
+        }
+
+        $lines = [];
+        $amount = 0.0;
+        foreach ($d['lines'] as $i => $l) {
+            $code = $l['project_code'];
+            $amt = (float) ($l['amount'] ?? 0);
+            $cur = $code !== '' ? ($maps[$l['line_role']][$code]['current'] ?? 0.0) : 0.0;
+            $delta = $l['line_role'] === 'FROM' ? -$amt : $amt;
+            $lines[] = [
+                'line_role' => $l['line_role'], 'project_code' => $code, 'sub_program' => $code !== '' ? ($info[$code]['sub_program_code'] ?? '') : '',
+                'current_assignment' => round($cur, 2), 'amount' => round($amt, 2), 'delta' => round($delta, 2), 'revised_assignment' => round($cur + $delta, 2), 'sort_order' => $i,
+            ];
+            if ($l['line_role'] === 'FROM') {
+                $amount = round($amt, 2);
+                if ($strict && $code !== '' && $amt > round($cur, 2) + 0.004) {
+                    $used = (float) ($maps['FROM'][$code]['charged'] ?? 0);
+
+                    return [null, 'Cannot transfer '.self::money($amt).' from '.$who($code).": its current fund assignment under {$fromRef} is only ".self::money($cur)
+                        .($used > 0 ? ' (RFAs have already used '.self::money($used).' of what it was given)' : '').'.'];
+                }
+            }
+        }
+        if ($strict) {
+            // what leaves a SARO cannot take its authority below what the RFAs have already obligated against it
+            $status = $this->fundingStatus($from, $fromAdj);
+            if ($amount > $status['funding_balance'] + 0.004) {
+                return [null, 'Cannot transfer '.self::money($amount)." out of {$fromRef}: its balance is only ".self::money($status['funding_balance']).' ('.self::money($status['funding_authority']).' authority less '.self::money($status['obligations']).' already obligated by RFAs).'];
+            }
+        }
+
+        return [['fund' => $from, 'to_fund' => $to, 'authority_adj' => $fromAdj, 'to_authority_adj' => $toAdj, 'lines' => $lines, 'amount' => $amount], null];
+    }
+
     // =========================================================================
     // Create / update / delete
     // =========================================================================
 
-    /** @return string e.g. "ADJ-2026-0007": the year of the adjustment date + the next running number of that year. Call it inside the transaction that inserts the row. */
-    private function nextNumber(string $date): string
+    /**
+     * @return string e.g. "ADJ-2026-0007" (a Fund Transfer: "TRF-2026-0003"): the year of the adjustment date + the next running number of that year, counted per prefix. Call it inside the
+     *                transaction that inserts the row.
+     */
+    private function nextNumber(string $date, string $type = self::REALIGNMENT): string
     {
         $year = (int) substr($date, 0, 4);
+        $prefix = $type === self::TRANSFER ? 'TRF' : 'ADJ';
         App\ExecuteScalar('SELECT pg_advisory_xact_lock(7731202)', 'DB');   // two requests filed at once do not get the same number
         $next = (int) App\ExecuteScalar(
-            "SELECT COALESCE(MAX(CAST(substring(adjustment_no from '[0-9]+\$') AS INTEGER)), 0) + 1 FROM {$this->table} WHERE adjustment_no LIKE ".$this->str("ADJ-{$year}-%"),
+            "SELECT COALESCE(MAX(CAST(substring(adjustment_no from '[0-9]+\$') AS INTEGER)), 0) + 1 FROM {$this->table} WHERE adjustment_no LIKE ".$this->str("{$prefix}-{$year}-%"),
             'DB'
         );
 
-        return sprintf('ADJ-%d-%04d', $year, $next);
+        return sprintf('%s-%d-%04d', $prefix, $year, $next);
     }
 
     /** Writes the lines of a request (replacing what it had). Inside the caller's transaction. */
@@ -1165,6 +1459,10 @@ class FundAdjustmentService
                 return $this->fail($error, 422);
             }
             $submit = $saveAs === 'submit';
+            if ($d['rfa_allocation_id'] !== null && ($error = $this->rfaError($d['rfa_allocation_id'])) !== null) {
+                return $this->fail($error, 422);
+            }
+            $d['require_rfa'] = $submit;
             [$ctx, $error] = $this->check($d, null, $submit);
             if ($error !== null) {
                 return $this->fail($error, 422);
@@ -1173,10 +1471,11 @@ class FundAdjustmentService
 
             App\Execute('BEGIN', 'DB');
             $started = true;
-            $no = $this->nextNumber($d['adjustment_date']);
+            $no = $this->nextNumber($d['adjustment_date'], $d['adjustment_type']);
             $row = App\ExecuteRow(
-                "INSERT INTO {$this->table} (adjustment_no, adjustment_date, adjustment_type, fund_tracking_id, fiscal_year, amount, reason, document_ref_no, status, user_id, submitted_at)
+                "INSERT INTO {$this->table} (adjustment_no, adjustment_date, adjustment_type, fund_tracking_id, to_fund_tracking_id, rfa_allocation_id, fiscal_year, amount, reason, document_ref_no, status, user_id, submitted_at)
                  VALUES (".$this->str($no).', '.$this->str($d['adjustment_date']).', '.$this->str($d['adjustment_type']).', '.(int) $d['fund_tracking_id'].', '
+                    .($d['to_fund_tracking_id'] !== null ? (int) $d['to_fund_tracking_id'] : 'NULL').', '.($d['rfa_allocation_id'] !== null ? (int) $d['rfa_allocation_id'] : 'NULL').', '
                     .($ctx['fund']['fiscal_year'] !== null ? (int) $ctx['fund']['fiscal_year'] : 'NULL').', '.$this->num($ctx['amount']).', '
                     .($d['reason'] !== '' ? $this->str($d['reason']) : 'NULL').', '.($d['document_ref_no'] !== '' ? $this->str($d['document_ref_no']) : 'NULL').', '
                     .$this->str($submit ? self::FOR_APPROVAL : self::DRAFT).', '.($userId !== 0 ? $userId : 'NULL').', '.($submit ? 'CURRENT_TIMESTAMP' : 'NULL').') RETURNING id',
@@ -1193,7 +1492,7 @@ class FundAdjustmentService
                 $this->logStatus($id, self::FOR_APPROVAL);
             }
 
-            return ['success' => true, 'message' => $submit ? "Fund adjustment {$no} submitted for approval." : "Fund adjustment {$no} saved as a draft.", 'id' => $id, 'adjustment_no' => $no, 'status' => $submit ? self::FOR_APPROVAL : self::DRAFT, 'httpCode' => 201];
+            return ['success' => true, 'message' => $submit ? ucfirst(self::noun($d['adjustment_type']))." {$no} submitted for approval." : ucfirst(self::noun($d['adjustment_type']))." {$no} saved as a draft.", 'id' => $id, 'adjustment_no' => $no, 'status' => $submit ? self::FOR_APPROVAL : self::DRAFT, 'httpCode' => 201];
         } catch (\Throwable $e) {
             $this->rollbackQuietly($started);
             $this->deleteStoredObjects($uploaded);
@@ -1208,6 +1507,27 @@ class FundAdjustmentService
         $row = App\ExecuteRow("SELECT * FROM {$this->table} WHERE id = {$id} AND deleted_at IS NULL".($lock ? ' FOR UPDATE' : ''), 'DB');
 
         return $row ?: null;
+    }
+
+    /**
+     * A saved request the way check() takes it: the header fields and its lines (role, project, amount).
+     *
+     * @param array<string,mixed> $row a row of fund_adjustment
+     *
+     * @return array<string,mixed>
+     */
+    private function requestData(array $row, int $id): array
+    {
+        return [
+            'fund_tracking_id' => (int) $row['fund_tracking_id'],
+            'to_fund_tracking_id' => ($row['to_fund_tracking_id'] ?? null) !== null ? (int) $row['to_fund_tracking_id'] : null,
+            'adjustment_type' => (string) $row['adjustment_type'],
+            'adjustment_date' => (string) $row['adjustment_date'],
+            'reason' => trim((string) ($row['reason'] ?? '')),
+            'document_ref_no' => trim((string) ($row['document_ref_no'] ?? '')),
+            'rfa_allocation_id' => ($row['rfa_allocation_id'] ?? null) !== null ? (int) $row['rfa_allocation_id'] : null,
+            'lines' => array_map(static fn (array $l): array => ['line_role' => $l['line_role'], 'project_code' => $l['project_code'], 'amount' => $l['amount']], $this->linesOf($id)),
+        ];
     }
 
     /**
@@ -1236,6 +1556,15 @@ class FundAdjustmentService
                 return $this->fail($error, 422);
             }
             $submit = $saveAs === 'submit';
+            if (($row['adjustment_type'] === self::TRANSFER) !== ($d['adjustment_type'] === self::TRANSFER)) {
+                return $this->fail('A fund transfer cannot be changed into another kind of fund adjustment, nor the other way round — file a new request.', 422);
+            }
+            // an RFA kept as it was is not asked again (it may have gone away since); one newly picked has to be a live, Approved RFA
+            if ($d['rfa_allocation_id'] !== null && $d['rfa_allocation_id'] !== (($row['rfa_allocation_id'] ?? null) !== null ? (int) $row['rfa_allocation_id'] : null)
+                && ($error = $this->rfaError($d['rfa_allocation_id'])) !== null) {
+                return $this->fail($error, 422);
+            }
+            $d['require_rfa'] = $submit;
             [$ctx, $error] = $this->check($d, $id, $submit);
             if ($error !== null) {
                 return $this->fail($error, 422);
@@ -1253,9 +1582,9 @@ class FundAdjustmentService
                 return $this->fail('This fund adjustment was changed by someone else a moment ago — reload it and try again.', 409);
             }
             App\Execute(
-                "UPDATE {$this->table} SET adjustment_date = ".$this->str($d['adjustment_date']).', adjustment_type = '.$this->str($d['adjustment_type']).', fund_tracking_id = '.(int) $d['fund_tracking_id'].', fiscal_year = '
+                "UPDATE {$this->table} SET adjustment_date = ".$this->str($d['adjustment_date']).', adjustment_type = '.$this->str($d['adjustment_type']).', fund_tracking_id = '.(int) $d['fund_tracking_id'].', to_fund_tracking_id = '.($d['to_fund_tracking_id'] !== null ? (int) $d['to_fund_tracking_id'] : 'NULL').', fiscal_year = '
                     .($ctx['fund']['fiscal_year'] !== null ? (int) $ctx['fund']['fiscal_year'] : 'NULL').', amount = '.$this->num($ctx['amount']).', reason = '.($d['reason'] !== '' ? $this->str($d['reason']) : 'NULL')
-                    .', document_ref_no = '.($d['document_ref_no'] !== '' ? $this->str($d['document_ref_no']) : 'NULL').', updated_at = CURRENT_TIMESTAMP'
+                    .', document_ref_no = '.($d['document_ref_no'] !== '' ? $this->str($d['document_ref_no']) : 'NULL').', rfa_allocation_id = '.($d['rfa_allocation_id'] !== null ? (int) $d['rfa_allocation_id'] : 'NULL').', updated_at = CURRENT_TIMESTAMP'
                     .($submit ? ", status = 'FOR_APPROVAL', submitted_at = CURRENT_TIMESTAMP, remarks = NULL" : '')." WHERE id = {$id}",
                 'DB'
             );
@@ -1269,7 +1598,7 @@ class FundAdjustmentService
             }
             $no = (string) $row['adjustment_no'];
 
-            return ['success' => true, 'message' => $submit ? "Fund adjustment {$no} submitted for approval." : "Fund adjustment {$no} saved.", 'id' => $id, 'adjustment_no' => $no, 'status' => $submit ? self::FOR_APPROVAL : (string) $row['status']];
+            return ['success' => true, 'message' => $submit ? ucfirst(self::noun($d['adjustment_type']))." {$no} submitted for approval." : ucfirst(self::noun($d['adjustment_type']))." {$no} saved.", 'id' => $id, 'adjustment_no' => $no, 'status' => $submit ? self::FOR_APPROVAL : (string) $row['status']];
         } catch (\Throwable $e) {
             $this->rollbackQuietly($started);
             $this->deleteStoredObjects($uploaded);
@@ -1295,7 +1624,7 @@ class FundAdjustmentService
                 return $this->fail('This fund adjustment was changed by someone else a moment ago — reload it and try again.', 409);
             }
 
-            return ['success' => true, 'message' => 'Fund adjustment '.$row['adjustment_no'].' deleted.'];
+            return ['success' => true, 'message' => ucfirst(self::noun($row['adjustment_type'])).' '.$row['adjustment_no'].' deleted.'];
         } catch (\Throwable $e) {
             return $this->failure($e, 'deleted');
         }
@@ -1341,12 +1670,11 @@ class FundAdjustmentService
             if (!in_array($row['status'], [self::DRAFT, self::RETURNED], true)) {
                 return $this->fail($row['status'] === self::APPROVED ? 'This fund adjustment is already approved.' : 'This fund adjustment has already been submitted for approval.', 409);
             }
-            $d = ['fund_tracking_id' => (int) $row['fund_tracking_id'], 'adjustment_type' => (string) $row['adjustment_type'], 'adjustment_date' => (string) $row['adjustment_date'],
-                'reason' => trim((string) ($row['reason'] ?? '')), 'document_ref_no' => trim((string) ($row['document_ref_no'] ?? '')),
-                'lines' => array_map(static fn (array $l): array => ['line_role' => $l['line_role'], 'project_code' => $l['project_code'], 'amount' => $l['amount']], $this->linesOf($id))];
-            if ($d['adjustment_type'] === self::REALIGNMENT && !array_filter($d['lines'], static fn (array $l): bool => $l['line_role'] === 'FROM')) {
+            $d = $this->requestData($row, $id);
+            if (in_array($d['adjustment_type'], [self::REALIGNMENT, self::TRANSFER], true) && !array_filter($d['lines'], static fn (array $l): bool => $l['line_role'] === 'FROM')) {
                 $d['lines'] = [];   // nothing was picked yet: the strict check names the first thing missing
             }
+            $d['require_rfa'] = true;
             [$ctx, $error] = $this->check($d, $id, true);
             if ($error !== null) {
                 return $this->fail($error, 422);
@@ -1369,7 +1697,7 @@ class FundAdjustmentService
             $started = false;
             $this->logStatus($id, self::FOR_APPROVAL);
 
-            return ['success' => true, 'message' => 'Fund adjustment '.$row['adjustment_no'].' submitted for approval.', 'id' => $id, 'status' => self::FOR_APPROVAL];
+            return ['success' => true, 'message' => ucfirst(self::noun($row['adjustment_type'])).' '.$row['adjustment_no'].' submitted for approval.', 'id' => $id, 'status' => self::FOR_APPROVAL];
         } catch (\Throwable $e) {
             $this->rollbackQuietly($started);
 
@@ -1400,7 +1728,12 @@ class FundAdjustmentService
 
             App\Execute('BEGIN', 'DB');
             $started = true;
-            $this->fundRow((int) $row['fund_tracking_id'], true);   // lock the funding: concurrent approvals of it queue here
+            // lock the funding: concurrent approvals of it queue here (a transfer locks both its SAROs, lowest id first, so two transfers crossing each other cannot deadlock)
+            $lockIds = array_values(array_unique(array_filter([(int) $row['fund_tracking_id'], (int) ($row['to_fund_tracking_id'] ?? 0)])));
+            sort($lockIds);
+            foreach ($lockIds as $lockId) {
+                $this->fundRow($lockId, true);
+            }
             $locked = $this->rawRow($id, true);
             if (!$locked || $locked['status'] !== self::FOR_APPROVAL) {
                 $this->rollbackQuietly(true);
@@ -1408,9 +1741,7 @@ class FundAdjustmentService
 
                 return $this->fail('This fund adjustment was changed by someone else a moment ago — reload it and try again.', 409);
             }
-            $d = ['fund_tracking_id' => (int) $row['fund_tracking_id'], 'adjustment_type' => (string) $row['adjustment_type'], 'adjustment_date' => (string) $row['adjustment_date'],
-                'reason' => trim((string) ($row['reason'] ?? '')), 'document_ref_no' => trim((string) ($row['document_ref_no'] ?? '')),
-                'lines' => array_map(static fn (array $l): array => ['line_role' => $l['line_role'], 'project_code' => $l['project_code'], 'amount' => $l['amount']], $this->linesOf($id))];
+            $d = $this->requestData($row, $id);
             [$ctx, $error] = $this->check($d, $id, true);
             if ($error !== null) {
                 $this->rollbackQuietly(true);
@@ -1421,7 +1752,14 @@ class FundAdjustmentService
             $fund = $ctx['fund'];
             $snapshot = $this->fundingStatus($fund, $ctx['authority_adj']);   // what the approver sees: the status BEFORE this adjustment takes effect
             $this->writeLines($id, $ctx['lines']);
-            if ($d['adjustment_type'] !== self::REALIGNMENT) {
+            if ($d['adjustment_type'] === self::TRANSFER) {
+                // the same amount leaves one SARO's authority and enters the other's — two AUTHORITY rows in ONE transaction; the receiving SARO's status is frozen in the same snapshot
+                $toFund = $ctx['to_fund'];
+                $snapshot['to_funding'] = $this->fundingStatus($toFund, $ctx['to_authority_adj']);
+                $ledger = new SaroTransactionService();
+                $ledger->addAuthority((int) $fund['id'], -$ctx['amount'], 'Fund Transfer '.$row['adjustment_no'].' — to '.trim((string) $toFund['reference_id']), $this->viewer());
+                $ledger->addAuthority((int) $toFund['id'], $ctx['amount'], 'Fund Transfer '.$row['adjustment_no'].' — from '.trim((string) $fund['reference_id']), $this->viewer());
+            } elseif ($d['adjustment_type'] !== self::REALIGNMENT) {
                 $signed = $d['adjustment_type'] === self::INCREASE ? $ctx['amount'] : -$ctx['amount'];
                 (new SaroTransactionService())->addAuthority((int) $fund['id'], $signed, 'Fund Adjustment '.$row['adjustment_no'].' — '.self::typeLabel($d['adjustment_type']), $this->viewer());
             }
@@ -1434,7 +1772,7 @@ class FundAdjustmentService
             $started = false;
             $this->logStatus($id, self::APPROVED);
 
-            return ['success' => true, 'message' => 'Fund adjustment '.$row['adjustment_no'].' approved.', 'id' => $id, 'status' => self::APPROVED];
+            return ['success' => true, 'message' => ucfirst(self::noun($row['adjustment_type'])).' '.$row['adjustment_no'].' approved.', 'id' => $id, 'status' => self::APPROVED];
         } catch (\Throwable $e) {
             $this->rollbackQuietly($started);
 
@@ -1471,7 +1809,7 @@ class FundAdjustmentService
             }
             $this->logStatus($id, self::RETURNED, $remarks);
 
-            return ['success' => true, 'message' => 'Fund adjustment '.$row['adjustment_no'].' returned.', 'id' => $id, 'status' => self::RETURNED];
+            return ['success' => true, 'message' => ucfirst(self::noun($row['adjustment_type'])).' '.$row['adjustment_no'].' returned.', 'id' => $id, 'status' => self::RETURNED];
         } catch (\Throwable $e) {
             return $this->failure($e, 'returned');
         }

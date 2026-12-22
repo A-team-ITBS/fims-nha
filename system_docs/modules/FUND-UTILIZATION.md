@@ -55,7 +55,7 @@ Sub-Program match; `loadObligations()` for a Trust Fund — the RFAs charged to 
 
 | Column | Meaning |
 |---|---|
-| Authority | the fund's amount + the approved **Fund Adjustments** on it (`saro_transaction` rows of type AUTHORITY, `SaroTransactionService::authorityBySaro()`) — what the SARO Registry shows as its balance too. The Status of Funds page's own statement (`fetchStatement()`) does not count them; this page's does (`saro.base_amount`, `saro.adjustments`) |
+| Authority | the fund's amount + the approved **Fund Adjustments** on it (`saro_transaction` rows of type AUTHORITY, `SaroTransactionService::authorityBySaro()`; an approved **Fund Transfer** adds one such row to each SARO it touches, − on the one it leaves, + on the one it goes to) — what the SARO Registry shows as its balance too. The Status of Funds page's own statement (`fetchStatement()`) does not count them; this page's does (`saro.base_amount`, `saro.adjustments`) |
 | NCA Released / OR Received | the NCAs under a SARO / the ORs under a Trust Fund |
 | Obligated | what the approved RFAs / LAAs under it drew (converted earmark rows) |
 | Disbursed | what the **released** vouchers of those RFAs / LAAs paid, each voucher once, split in proportion over the RFAs / LAAs it pays |

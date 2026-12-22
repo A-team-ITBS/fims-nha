@@ -1359,15 +1359,15 @@ async function fr_view(id) {
 
             // the approved Fund Adjustments & Realignments of this fund — each with what it did to the projects' fund assignment (before → after, as it was approved)
             if (adjs.length) {
-                const ADJ_BDG = { REALIGNMENT: 'nha-bdg-purple', INCREASE: 'nha-bdg-green', REDUCTION: 'nha-bdg-amber' };
+                const ADJ_BDG = { REALIGNMENT: 'nha-bdg-purple', INCREASE: 'nha-bdg-green', REDUCTION: 'nha-bdg-amber', TRANSFER: 'nha-bdg-blue' };
                 html += fr_vsec(`Fund Adjustments & Realignments (${adjs.length})`, `<div class="nha-vd-tbl-wrap"><table class="nha-vd-tbl">
                     <thead><tr><th>Adjustment No.</th><th>Approved</th><th>Type</th><th>Project Fund Assignment</th><th class="r">Amount</th><th>Reason</th></tr></thead>
                     <tbody>${adjs.map(a => `<tr>
                         <td><span class="nha-mono">${fr_esc(a.adjustment_no)}</span>${a.document_ref_no ? `<div class="nha-vd-muted" style="font-size:11px;">${fr_esc(a.document_ref_no)}</div>` : ''}</td>
                         <td style="white-space:nowrap;">${fr_esc(fr_fmtDate(a.decided_at || a.adjustment_date))}</td>
-                        <td><span class="nha-bdg ${ADJ_BDG[a.adjustment_type] || 'nha-bdg-gray'} nha-bdg-xs">${fr_esc(a.type_label || a.adjustment_type)}</span></td>
+                        <td><span class="nha-bdg ${ADJ_BDG[a.adjustment_type] || 'nha-bdg-gray'} nha-bdg-xs">${fr_esc(a.type_label || a.adjustment_type)}</span>${a.transfer ? `<div class="nha-vd-muted" style="font-size:11px;">${a.transfer.direction === 'out' ? 'to' : 'from'} ${fr_esc(a.transfer.reference_id || '—')}</div>` : ''}</td>
                         <td>${(a.lines || []).map(l => `<div>${fr_esc(l.project_name || l.project_code)} <span class="nha-vd-muted nha-mono" style="font-size:11px;">${fr_esc(fr_pesoFull(l.current_assignment))} → ${fr_esc(fr_pesoFull(l.revised_assignment))}</span></div>`).join('') || fr_dash}</td>
-                        <td class="r">${a.adjustment_type === 'REALIGNMENT' ? fr_esc(fr_pesoFull(a.amount)) : fr_signedPeso(a.adjustment_type === 'REDUCTION' ? -a.amount : a.amount)}</td>
+                        <td class="r">${a.adjustment_type === 'REALIGNMENT' ? fr_esc(fr_pesoFull(a.amount)) : fr_signedPeso(a.adjustment_type === 'REDUCTION' || (a.transfer && a.transfer.direction === 'out') ? -a.amount : a.amount)}</td>
                         <td>${a.reason ? `<span style="white-space:pre-line;">${fr_esc(a.reason)}</span>` : fr_dash}</td>
                     </tr>`).join('')}</tbody></table></div>`);
             }
