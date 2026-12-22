@@ -222,6 +222,11 @@ return [
     "investmentmgmt_page" => \DI\create(InvestmentmgmtPage::class),
     "index_of_payment_page" => \DI\create(IndexOfPaymentPage::class),
     "status_of_payment_page" => \DI\create(StatusOfPaymentPage::class),
+    "far1_print_history_page" => \DI\create(Far1PrintHistoryPage::class),
+    "far2_print_history_page" => \DI\create(Far2PrintHistoryPage::class),
+    "far3_print_history_page" => \DI\create(Far3PrintHistoryPage::class),
+    "far4_print_history_page" => \DI\create(Far4PrintHistoryPage::class),
+    "far5_print_history_page" => \DI\create(Far5PrintHistoryPage::class),
 
     // User table
     "usertable" => \DI\get("users"),

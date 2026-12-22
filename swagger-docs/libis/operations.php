@@ -44,8 +44,6 @@ return function (Swaggerize $swagz): void {
 
     $swagz->addSchema('LibisLoginResponse', $obj([
         'JWT'        => ['type' => 'string', 'description' => 'HS512 token. Send it as `X-Authorization: Bearer <token>`.', 'example' => 'eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzUxMiJ9...'],
-        'issued_at'  => ['type' => 'string', 'format' => 'date-time', 'example' => '2026-12-15T10:04:08+08:00'],
-        'expires_at' => ['type' => 'string', 'format' => 'date-time', 'example' => '2036-12-13T10:04:08+08:00', 'description' => 'About 10 years after issue unless `LIBIS_JWT_EXPIRE_TIME` (seconds) says otherwise.'],
     ], ['JWT']));
 
     $swagz->addSchema('LibisHealthResponse', $obj([

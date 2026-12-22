@@ -1,7 +1,22 @@
-<ew-language date="2026/12/21" id="en-US" author="e.World Technology Limited">
+<ew-language date="2026/12/22" id="en-US" author="e.World Technology Limited">
   <project>
     <phrase id="bodytitle" value="NHA - FIMS" />
     <phrase id="footertext" value="&amp;copy;2026 ITBS Corporation. All rights reserved." />
+    <menu id="1152">
+      <phrase id="menutext" value="FAR 1 Print History" />
+    </menu>
+    <menu id="1153">
+      <phrase id="menutext" value="FAR 2 Print History" />
+    </menu>
+    <menu id="1154">
+      <phrase id="menutext" value="FAR 3 Print History" />
+    </menu>
+    <menu id="1155">
+      <phrase id="menutext" value="FAR 4 Print History" />
+    </menu>
+    <menu id="1156">
+      <phrase id="menutext" value="FAR 5 Print History" />
+    </menu>
     <menu id="1143">
       <phrase id="menutext" value="Trial Balance Print History" />
     </menu>
@@ -240,7 +255,7 @@
       <phrase id="menutext" value="SOA Generator (For Testing)" />
     </menu>
     <menu id="977">
-      <phrase id="menutext" value="Financial Schedules" />
+      <phrase id="menutext" value="Schedule of Accounts" />
     </menu>
     <menu id="980">
       <phrase id="menutext" value="Treasury Reports" />
@@ -2152,6 +2167,21 @@
     </table>
     <table id="status_of_payment_page">
       <phrase id="tblcaption" value="Status of Payment" />
+    </table>
+    <table id="far1_print_history_page">
+      <phrase id="tblcaption" value="FAR 1 Print History" />
+    </table>
+    <table id="far2_print_history_page">
+      <phrase id="tblcaption" value="FAR 2 Print History" />
+    </table>
+    <table id="far3_print_history_page">
+      <phrase id="tblcaption" value="FAR 3 Print History" />
+    </table>
+    <table id="far4_print_history_page">
+      <phrase id="tblcaption" value="FAR 4 Print History" />
+    </table>
+    <table id="far5_print_history_page">
+      <phrase id="tblcaption" value="FAR 5 Print History" />
     </table>
   </project>
 </ew-language>
