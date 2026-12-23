@@ -16,13 +16,22 @@
  * Supporting documents use the standard two-step: each file goes to POST /upload/file for its storage link, then the
  * batch to POST /upload/multi-upload, whose multiple_node_id is PATCHed onto the record.
  *
- * NOT HERE YET (later parts of the module): Request for Release (-> LAA), DV / check postings, the region's
+ * TABS      Authorities (the registry above) | Release Requests — the LAAs raised against an Approved authority.
+ *            "Request for Release of Cash" leaves for the RFA/LAA page with ?open=new&type=LAA&ca=<id>…, which opens the
+ *            LAA form (type preset to LAA, payee / amount from the authority) and links the LAA back here once it
+ *            saves (memo-req-page.php -> POST /cash-advances/releases/{id}).
+ *
+ * NOT HERE YET (later parts of the module): DV / check postings, the region's
  * Confirmation of Receipt and Cash in Bank register, utilization, and Liquidation.
  */
 
 namespace PHPMaker2024\FIMS;
 
 $_ca_api = Config('API.FIMS_URL');
+// Where "Request for Release of Cash" goes: the RFA/LAA Memo Request page, which opens an LAA form on arrival.
+$_ca_laa_url = GetUrl('RfaLaaMemoRequestPage');
+// Where an Approved LAA's Disbursement Voucher is raised / viewed (Voucher?rfa=<allocation id> / Voucher?dv=<dv id>).
+$_ca_voucher_url = GetUrl('Voucher');
 ?>
 
 <link rel="stylesheet" href="/_shared/css/nha-fims.css?v=<?= @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css') ?>" />
@@ -69,12 +78,25 @@ $_ca_api = Config('API.FIMS_URL');
                 <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
                 Refresh
             </button>
+            <button id="ca-request" type="button" class="nha-btn-hdr" style="background:var(--afims-success, #11A752);display:none;" title="Raise an LAA against an Approved cash advance authority">
+                <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/></svg>
+                Request for Release of Cash
+            </button>
             <button id="ca-add" type="button" class="nha-btn-hdr" style="background:var(--afims-success, #11A752);" title="Register a regional cash advance authority">
                 <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/></svg>
                 Register Cash Advance
             </button>
         </div>
     </div>
+
+    <!-- ── TABS ─────────────────────────────────────────────── -->
+    <div class="nha-tabs no-print">
+        <button type="button" class="nha-tab active" data-tab="auth" onclick="ca_tab('auth')">Authorities</button>
+        <button type="button" class="nha-tab" data-tab="rel" onclick="ca_tab('rel')">Release Requests</button>
+    </div>
+
+    <!-- ══ TAB: Authorities ══════════════════════════════════ -->
+    <div id="ca-pane-auth" class="nha-panel active">
 
     <!-- ── KPI CARDS (every row matching the filters, not just this page) ── -->
     <div class="nha-summary">
@@ -164,6 +186,37 @@ $_ca_api = Config('API.FIMS_URL');
         </div>
     </div>
 
+    </div><!-- /#ca-pane-auth -->
+
+    <!-- ══ TAB: Release Requests — the LAAs raised against an authority ══ -->
+    <div id="ca-pane-rel" class="nha-panel">
+        <div class="nha-table-wrap">
+            <div class="nha-tbl-scroll">
+                <table class="nha-tbl">
+                    <thead>
+                        <tr>
+                            <th>#</th>
+                            <th>Cash Advance</th>
+                            <th>Accountable Officer (SDO)</th>
+                            <th>Region / RC</th>
+                            <th>LAA Ref. No.</th>
+                            <th style="text-align:right;">LAA Requested</th>
+                            <th style="text-align:right;">Authorized per Cycle</th>
+                            <th>LAA Status</th>
+                            <th>DV No.</th>
+                            <th>Receipt</th>
+                            <th>Requested On</th>
+                            <th>Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody id="ca-rel-tbody">
+                        <tr><td colspan="12"><div class="nha-loader"><div class="nha-spinner-sm"></div> Loading…</div></td></tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div><!-- /#ca-pane-rel -->
+
     <!-- Add / Edit modal — its CSS, markup and JS (ca_openModal, ca_save, the Supporting Documents rows…) live in the form file. -->
     <?php include __DIR__ . '/form/ca-form.php'; ?>
 
@@ -181,11 +234,12 @@ $_ca_api = Config('API.FIMS_URL');
 const CA_BASE = '<?php echo rtrim((string) $_ca_api, '/'); ?>';
 const CA_API  = CA_BASE + '/cash-advances';
 const CA_PAGE_SIZE = 15;
+const CA_LAA_URL = <?= json_encode($_ca_laa_url) ?>;   // the RFA/LAA Memo Request page
+const CA_VOUCHER_URL = <?= json_encode($_ca_voucher_url) ?>;   // the Voucher (DV) page
 
 let ca_page = 1;
-// Loaded once on boot and reused by both the filters and the modal.
-let ca_officers = [];
-let ca_rcs      = [];
+// Shared lookups, loaded once on boot: the filters and table use them, and so does the Add / Edit modal.
+// (Officers and regions are only the modal's, so form/ca-form.php fetches those itself.)
 let ca_funds    = [];
 let ca_years    = [];
 let ca_statuses = [];
@@ -249,6 +303,11 @@ function ca_freqLabel(code) {
     return ca_freqs.find(f => f.code === code)?.label || code || '';
 }
 
+// The list's compact form: "Bi-monthly (every two months)" -> "Bi-monthly" (the full wording stays in the cell's tooltip and the View modal).
+function ca_freqShort(code) {
+    return ca_freqLabel(code).replace(/\s*\(.*\)\s*$/, '');
+}
+
 /* The badge color comes from the status row itself (settings_status.color). Guarded to a plain hex. */
 function ca_statusBadge(row) {
     const name = row.status_name || 'Unknown';
@@ -258,6 +317,7 @@ function ca_statusBadge(row) {
 
 const CA_EDITABLE = ['DRAFT', 'RETURNED'];
 const ca_isEditable = r => CA_EDITABLE.includes(String(r.status_code || '').toUpperCase());
+const ca_isApproved = r => String(r.status_code || '').toUpperCase() === 'APPROVED';
 const ca_isForApproval = r => String(r.status_code || '').toUpperCase() === 'FOR_APPROVAL';
 
 /* ── Boot ──────────────────────────────────────────────────── */
@@ -273,23 +333,15 @@ if (document.readyState === 'loading') {
     ca_boot();
 }
 
-/* Officers, responsibility centers, fund sources, fiscal years, statuses + frequencies — one pass for BOTH the filters here
-   and the modal's own selects (form/ca-form.php fills those from the arrays this sets). A failure in any one is reported
-   without taking the others down. */
+/* The lookups shared by the list and the modal: fund sources, fiscal years, statuses and release frequencies. Fetched once
+   here (the filters and table labels use them; the modal's selects reuse the same arrays). A failure in any one is
+   reported without taking the others down. */
 async function ca_loadLookups() {
-    const [officers, rcs, funds, years, lookups] = await Promise.allSettled([
-        ca_api('accountable-officers/all?status=ACTIVE&with_accountability=1'),
-        ca_api('responsibility-center/all?status=Active'),
+    const [funds, years, lookups] = await Promise.allSettled([
         ca_api('type_of_fund/all'),
         ca_api('fiscal_year/all'),
         ca_api('cash-advances/lookups'),
     ]);
-
-    if (officers.status === 'fulfilled') ca_officers = officers.value.data ?? [];
-    else ca_toast('Could not load accountable officers: ' + officers.reason.message, 'error');
-
-    if (rcs.status === 'fulfilled') ca_rcs = rcs.value.data ?? [];
-    else ca_toast('Could not load responsibility centers: ' + rcs.reason.message, 'error');
 
     if (funds.status === 'fulfilled') {
         ca_funds = funds.value.data ?? [];
@@ -309,12 +361,12 @@ async function ca_loadLookups() {
         $ca('ca-filter-status').insertAdjacentHTML('beforeend', ca_statuses.map(s =>
             `<option value="${ca_esc(s.status_code)}">${ca_esc(s.name)}</option>`).join(''));
     } else ca_toast('Could not load statuses: ' + lookups.reason.message, 'error');
-
-    ca_fillModalLookups();   // Region / Fiscal Year / Fund Source / Frequency — form/ca-form.php
+    // The Add / Edit modal loads its own lookups (officers, regions, ...) the first time it opens — see form/ca-form.php.
 }
 
 function ca_bindEvents() {
-    $ca('ca-refresh').addEventListener('click', () => { ca_page = 1; ca_load(); });
+    $ca('ca-refresh').addEventListener('click', () => { if (ca_activeTab === 'rel') ca_loadReleases(); else { ca_page = 1; ca_load(); } });
+    $ca('ca-request').addEventListener('click', () => ca_requestRelease());
     $ca('ca-add').addEventListener('click', () => ca_openModal('add'));
     ca_bindModalEvents();
 
@@ -341,6 +393,212 @@ function ca_bindEvents() {
         if (!e.target.closest('.nha-tools-menu')) ca_closeMenus();
     });
     document.addEventListener('scroll', ca_closeMenus, true);
+}
+
+/* ── Tabs ──────────────────────────────────────────────────── */
+let ca_activeTab = 'auth';
+
+function ca_tab(tab) {
+    ca_activeTab = tab === 'rel' ? 'rel' : 'auth';
+    document.querySelectorAll('#ca-root .nha-tabs .nha-tab').forEach(b => b.classList.toggle('active', b.dataset.tab === ca_activeTab));
+    $ca('ca-pane-auth').classList.toggle('active', ca_activeTab === 'auth');
+    $ca('ca-pane-rel').classList.toggle('active', ca_activeTab === 'rel');
+    // The header button follows the tab: registering an authority on one, raising a release request on the other.
+    $ca('ca-add').style.display     = ca_activeTab === 'auth' ? '' : 'none';
+    $ca('ca-request').style.display = ca_activeTab === 'rel' ? '' : 'none';
+    ca_closeMenus();
+    if (ca_activeTab === 'rel') ca_loadReleases();
+}
+
+/* ── Release Requests ──────────────────────────────────────── */
+async function ca_loadReleases() {
+    window.PagePreloader?.show();
+    try {
+        const json = await ca_api('cash-advances/releases?central=1');
+        ca_renderReleases(json.data ?? []);
+    } catch (e) {
+        ca_renderReleases([], e.message);
+        ca_toast(e.message, 'error');
+    } finally {
+        window.PagePreloader?.hide();
+    }
+}
+
+let ca_relRows = [];   // the release rows on screen — a row action reads its OWN record from here
+
+function ca_renderReleases(rows, errMsg) {
+    ca_relRows = Array.isArray(rows) ? rows : [];
+    const tbody = $ca('ca-rel-tbody');
+    if (errMsg) {
+        tbody.innerHTML = `<tr><td colspan="12"><div class="nha-empty nha-empty-sm"><span class="nha-empty-title">${ca_esc(errMsg)}</span></div></td></tr>`;
+        return;
+    }
+    if (!rows.length) {
+        tbody.innerHTML = '<tr><td colspan="12"><div class="nha-empty nha-empty-sm"><span class="nha-empty-title">No release requests yet. Use “Request for Release of Cash” to raise one.</span></div></td></tr>';
+        return;
+    }
+    tbody.innerHTML = rows.map((r, i) => `<tr>
+        <td class="nha-td-seq">${i + 1}</td>
+        <td><code class="nha-code">${ca_esc(r.ca_number || '—')}</code><div class="ca-sub">${ca_esc(ca_freqShort(r.release_frequency))}</div></td>
+        <td style="font-weight:600;">${ca_esc(r.officer_name)}</td>
+        <td>${ca_esc(r.rc_name || r.rc_code || '—')}</td>
+        <td><code class="nha-code">${ca_esc(r.request_referrence_no || r.allocation_number || '#' + r.allocation_id)}</code></td>
+        <td style="text-align:right;white-space:nowrap;font-family:'IBM Plex Mono',monospace;font-weight:600;">${ca_money(r.requested_total)}</td>
+        <td style="text-align:right;white-space:nowrap;font-family:'IBM Plex Mono',monospace;">${ca_money(r.authorized_amount)}</td>
+        <td style="white-space:nowrap;">${ca_statusBadge(r)}</td>
+        <td style="white-space:nowrap;">${r.dv_id
+            ? `<code class="nha-code">${ca_esc(r.dv_no || 'DV #' + r.dv_id)}</code>${r.dv_status ? `<div class="ca-sub">${ca_esc(String(r.dv_status).replace(/_/g, ' '))}</div>` : ''}`
+            : '—'}</td>
+        <td style="white-space:nowrap;">${ca_receiptCell(r)}</td>
+        <td style="white-space:nowrap;">${ca_esc(ca_date(r.created_at) || '—')}</td>
+        <td style="white-space:nowrap;">${ca_releaseActions(r)}</td>
+    </tr>`).join('');
+}
+
+/* The region's Confirmation of Receipt, per release: "For Confirmation" once the DV that releases the cash is Released, then
+   "Confirmed" with what the region recorded. Blank until there is a Released DV. */
+function ca_receiptCell(r) {
+    if (r.receipt_state === 'CONFIRMED') {
+        return `<span class="nha-bdg" style="background:#11A7521A;color:#11A752;border:1px solid #11A75240;">Confirmed</span>`
+             + `<div class="ca-sub">${ca_money(r.amount_received)} · ${ca_esc(ca_date(r.date_credited))}</div>`;
+    }
+    if (r.receipt_state === 'FOR_CONFIRMATION') {
+        return `<span class="nha-bdg" style="background:#D977061A;color:#D97706;border:1px solid #D9770640;">For Confirmation</span>`;
+    }
+    return '—';
+}
+
+/* What a release request offers follows the LAA and its DV (same dropdown as the registry rows): View LAA always; Create DV once the
+   LAA is Approved with no live DV; View DV once there is one; Confirm Receipt once the DV is Released and the region has not confirmed. */
+function ca_releaseActions(r) {
+    const id = Number(r.cash_advance_release_id);
+    const item = (fn, icon, label) =>
+        `<a class="ca-menu-item" href="javascript:void(0);" onclick="ca_closeMenus();${fn}">${icon}${label}</a>`;
+    let html = item(`ca_viewLaa(${Number(r.allocation_id)})`, CA_ICON.eye, 'View LAA');
+    if (r.dv_id) {
+        html += item(`ca_viewDv(${Number(r.dv_id)})`, CA_ICON.eye, 'View DV');
+    } else if (String(r.status_name || '').toLowerCase() === 'approved') {
+        html += item(`ca_createDv(${Number(r.allocation_id)})`, CA_ICON.send, 'Create DV');
+    }
+    if (r.receipt_state === 'FOR_CONFIRMATION') {
+        html += '<div class="ca-menu-divider"></div>' + item(`ca_confirmReceipt(${id})`, CA_ICON.check, 'Confirm Receipt of Cash');
+    }
+    return `<div class="nha-tools-menu">
+        <button type="button" class="nha-menu-trigger" onclick="ca_toggleMenu(this)">
+            <svg fill="currentColor" viewBox="0 0 24 24"><circle cx="12" cy="5" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="12" cy="19" r="2"/></svg>
+            Actions
+        </button>
+        <div class="ca-dropdown">${html}</div>
+    </div>`;
+}
+
+/* Confirmation of Receipt: the region records the actual date the cash was credited to its bank account and the actual amount
+   received, and certifies it (POST cash-advances/releases/confirm/{release id}). Only the region that holds the authority may do it —
+   the server checks. Until it is done, the cash is not the region's to utilize. */
+async function ca_confirmReceipt(releaseId) {
+    const r = ca_relRows.find(x => Number(x.cash_advance_release_id) === Number(releaseId));
+    if (!r) return;
+    const expected = Number(r.dv_net_amount) || Number(r.requested_total) || 0;
+    const today = new Date().toISOString().slice(0, 10);
+    const ask = await Swal.fire({
+        title: 'Confirmation of Receipt',
+        width: 520,
+        html: `<div style="text-align:left;font-size:13px;">
+            <p style="margin:0 0 10px;color:#62657E;">${ca_esc(r.ca_number)} · DV ${ca_esc(r.dv_no || '')} — expected <b>${ca_money(expected)}</b></p>
+            <label style="font-weight:600;font-size:12px;">Actual Date Credited to Bank</label>
+            <input id="ca-cf-date" type="date" class="swal2-input" style="margin:4px 0 12px;width:100%;" max="${today}" value="${today}">
+            <label style="font-weight:600;font-size:12px;">Actual Amount Received (₱)</label>
+            <input id="ca-cf-amount" type="number" step="0.01" min="0" class="swal2-input" style="margin:4px 0 12px;width:100%;" value="${expected > 0 ? expected.toFixed(2) : ''}">
+            <label style="font-weight:600;font-size:12px;">Remarks (optional)</label>
+            <textarea id="ca-cf-remarks" class="swal2-textarea" maxlength="500" style="margin:4px 0 12px;width:100%;"></textarea>
+            <label style="display:flex;gap:8px;align-items:flex-start;font-size:12px;line-height:1.4;">
+                <input id="ca-cf-cert" type="checkbox" style="margin-top:3px;">
+                <span>I certify that the cash advance has been credited to the designated Regional Office bank account and that the amount received has been verified against the supporting documents.</span>
+            </label>
+        </div>`,
+        showCancelButton: true,
+        confirmButtonText: 'Confirm Receipt',
+        focusConfirm: false,
+        preConfirm: () => {
+            const date = document.getElementById('ca-cf-date').value;
+            const amount = Number(document.getElementById('ca-cf-amount').value);
+            if (!date) { Swal.showValidationMessage('Enter the actual date credited to the bank.'); return false; }
+            if (!(amount > 0)) { Swal.showValidationMessage('Enter the actual amount received.'); return false; }
+            if (!document.getElementById('ca-cf-cert').checked) { Swal.showValidationMessage('Tick the certification to confirm.'); return false; }
+            return { date_credited: date, amount_received: amount, certified: true, remarks: document.getElementById('ca-cf-remarks').value.trim() };
+        },
+    });
+    if (!ask.isConfirmed) return;
+    try {
+        const json = await ca_api(`cash-advances/releases/confirm/${encodeURIComponent(releaseId)}`, {
+            method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(ask.value),
+        });
+        ca_toast(json.message || 'Receipt confirmed.', 'success');
+        ca_loadReleases();
+    } catch (e) {
+        ca_toast(e.message, 'error');
+    }
+}
+
+/* Create DV: the Voucher page opens a new DV already drawing on that Approved LAA (?rfa=<allocation id>, the generic handoff —
+   the amount, particulars and entry come from the LAA; the claimant is filled from it too). */
+function ca_createDv(allocationId) {
+    window.location.href = CA_VOUCHER_URL + '?rfa=' + encodeURIComponent(allocationId);
+}
+
+function ca_viewDv(dvId) {
+    window.location.href = CA_VOUCHER_URL + '?dv=' + encodeURIComponent(dvId);
+}
+
+/* The LAA itself lives on the RFA/LAA page — ?open=<allocation id> opens it there. */
+function ca_viewLaa(allocationId) {
+    window.location.href = CA_LAA_URL + '?open=' + encodeURIComponent(allocationId);
+}
+
+/* "Request for Release of Cash": leaves for the RFA/LAA page, which opens a new LAA form on arrival (memo-req-page.php's
+   mrq_openFromUrl()):
+     open=new&coe=1   a blank request with its first COE Account block already added
+     type=LAA         the request type, preset and locked
+     amount=          the authority's amount per cycle, pre-filled as that block's Requested Amount (a prefill only)
+     max=             the same amount as a ceiling — the form refuses a total above it, and so does the link on save
+     payee=           the accountable officer (SDO) the cash is released to
+     ca=              the authority: once the LAA saves, the page links it back (POST /cash-advances/releases/{id}),
+                      which is what lists it on the Release Requests tab. Nothing is written until then. */
+function ca_goRelease(r) {
+    const amount = Number(r.authorized_amount) || 0;
+    window.location.href = CA_LAA_URL + '?open=new&coe=1&type=LAA'
+        + '&ca=' + encodeURIComponent(r.cash_advance_id)
+        + (amount > 0 ? '&amount=' + encodeURIComponent(amount) + '&max=' + encodeURIComponent(amount) : '')
+        + (r.officer_name ? '&payee=' + encodeURIComponent(r.officer_name) : '');
+}
+
+/* Row action (authority already known), or the Release Requests tab's button (pick one of the Approved authorities). */
+async function ca_requestRelease(id) {
+    if (id) {
+        const r = ca_rows.find(x => Number(x.cash_advance_id) === Number(id));
+        if (r) ca_goRelease(r);
+        return;
+    }
+    let approved = [];
+    try {
+        approved = (await ca_api('cash-advances/all?status_code=APPROVED&central=1')).data ?? [];
+    } catch (e) {
+        ca_toast(e.message, 'error');
+        return;
+    }
+    if (!approved.length) {
+        ca_toast('There is no Approved cash advance authority to request a release against.', 'warning');
+        return;
+    }
+    if (approved.length === 1) { ca_goRelease(approved[0]); return; }
+    const options = {};
+    approved.forEach(r => { options[r.cash_advance_id] = `${r.ca_number} — ${r.officer_name} (${ca_money(r.authorized_amount)} per cycle)`; });
+    const res = await Swal.fire({ title: 'Request for Release of Cash', text: 'Which cash advance authority?', input: 'select', inputOptions: options,
+        inputPlaceholder: 'Select an authority', showCancelButton: true, confirmButtonText: 'Continue',
+        inputValidator: v => (v ? undefined : 'Select an authority.') });
+    if (!res.isConfirmed) return;
+    const picked = approved.find(r => String(r.cash_advance_id) === String(res.value));
+    if (picked) ca_goRelease(picked);
 }
 
 /* ── Load ──────────────────────────────────────────────────── */
@@ -390,12 +648,14 @@ function ca_renderTable(rows, errMsg) {
         <td class="nha-td-seq">${offset + i + 1}</td>
         <td><code class="nha-code">${ca_esc(r.ca_number || '—')}</code><div class="ca-sub">FY ${ca_esc(r.fiscal_yr || '—')}</div></td>
         <td><div style="font-weight:600;">${ca_esc(r.officer_name)}</div>${r.position_title ? `<div class="ca-sub">${ca_esc(r.position_title)}</div>` : ''}</td>
-        <td>${r.rc_code ? `<span class="nha-bdg nha-bdg-blue">${ca_esc(r.rc_code)} — ${ca_esc(r.rc_name)}</span>` : '—'}</td>
+        <td>${r.rc_code || r.rc_name
+            ? `<div style="font-weight:600;">${ca_esc(r.rc_name || r.rc_code)}</div>${r.rc_code && r.rc_name ? `<div class="ca-sub" style="font-family:'IBM Plex Mono',monospace;">${ca_esc(r.rc_code)}</div>` : ''}`
+            : '—'}</td>
         <td>${ca_esc(r.fund_source_name || '—')}</td>
-        <td>${ca_esc(ca_freqLabel(r.release_frequency) || '—')}${r.effectivity_date ? `<div class="ca-sub">Effective ${ca_esc(ca_date(r.effectivity_date))}</div>` : ''}</td>
-        <td style="text-align:right;font-family:'IBM Plex Mono',monospace;font-weight:600;">${ca_money(r.authorized_amount)}</td>
-        <td>${ca_statusBadge(r)}</td>
-        <td>${ca_actionMenu(r)}</td>
+        <td style="white-space:nowrap;" title="${ca_esc(ca_freqLabel(r.release_frequency))}">${ca_esc(ca_freqShort(r.release_frequency) || '—')}${r.effectivity_date ? `<div class="ca-sub">Effective ${ca_esc(ca_date(r.effectivity_date))}</div>` : ''}</td>
+        <td style="text-align:right;white-space:nowrap;font-family:'IBM Plex Mono',monospace;font-weight:600;">${ca_money(r.authorized_amount)}</td>
+        <td style="white-space:nowrap;">${ca_statusBadge(r)}</td>
+        <td style="white-space:nowrap;">${ca_actionMenu(r)}</td>
     </tr>`).join('');
 }
 
@@ -424,6 +684,10 @@ function ca_actionMenu(r) {
         html += '<div class="ca-menu-divider"></div>'
               + item(`ca_review(${id}, 'approve')`, CA_ICON.check, 'Approve')
               + item(`ca_review(${id}, 'return')`, CA_ICON.undo, 'Return for Revision');
+    }
+    else if (ca_isApproved(r)) {
+        html += '<div class="ca-menu-divider"></div>'
+              + item(`ca_requestRelease(${id})`, CA_ICON.send, 'Request for Release of Cash');
     }
     return `<div class="nha-tools-menu">
         <button type="button" class="nha-menu-trigger" onclick="ca_toggleMenu(this)">

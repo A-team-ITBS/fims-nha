@@ -141,7 +141,7 @@ class BudgetAllocationService
      */
     private const INT_FIELDS = [
         'fiscal_year', 'requesting_district_id',
-        'vendor_id', 'parent_id', 'category_id', 'status_id', 'fund_tracking_id',
+        'vendor_id', 'parent_id', 'category_id', 'status_id', 'fund_tracking_id', 'ref_id',
     ];
 
     /**
@@ -176,7 +176,7 @@ class BudgetAllocationService
      *  separately as `projects` — see fetchProjectBlocksFor()). */
     private const LIST_COLUMNS = 'a.allocation_id, a.request_referrence_no, a.allocation_type, a.allocation_number, a.fiscal_year,
         a.requesting_rc_id, a.requesting_district_id,
-        a.vendor_id, a.payee_name, a.parent_id, a.document_type, a.description, a.pr_number, a.pr_amount, a.po_number, a.po_amount,
+        a.vendor_id, a.payee_name, a.parent_id, a.ref_id, a.document_type, a.description, a.pr_number, a.pr_amount, a.po_number, a.po_amount,
         a.workflow_route, a.category_id, a.purpose, a.multiple_node_id, a.status_id, a.user_id, a.is_fully_utilized,
         a.created_at, a.updated_at';
 
@@ -686,8 +686,11 @@ class BudgetAllocationService
         if (!$row || $row['deleted_at'] !== null) {
             return $this->fail('RFA not found.');
         }
-        if (strtoupper(trim((string) ($row['allocation_type'] ?? ''))) !== 'RFA') {
-            return $this->fail('Only an RFA can be marked Fully Utilized this way.');
+        // An LAA can back a DV too (a Regional Cash Advance's Request for Release of Cash — see DisbursementVoucherService), so it
+        // is closed out the same way: its unused remainder goes back to the line item. syncSaroLedger() below charges a CBA / RFA
+        // only, so for an LAA it is a no-op.
+        if (!in_array(strtoupper(trim((string) ($row['allocation_type'] ?? ''))), ['RFA', 'LAA'], true)) {
+            return $this->fail('Only an RFA or LAA can be marked Fully Utilized this way.');
         }
         if (self::isTrue($row['is_fully_utilized'] ?? false)) {
             return ['success' => true, 'message' => 'RFA already marked Fully Utilized.'];
@@ -785,6 +788,16 @@ class BudgetAllocationService
             // Frees whatever this request was holding against its COB(s) and reverses whatever its approval
             // did to them — a no-op if it was never Approved (nothing held, nothing applied).
             (new BudgetLineItemService())->releaseForAllocation($id);
+
+            // A regional cash advance RFA's own commitment (office = 'region' earmark rows, region_obligation) is undone too — refused when payments were
+            // recorded on it (the DV check above already blocks a live voucher).
+            $regionBack = (new BudgetLineItemService())->regionReverse($id);
+            if (!$regionBack['success']) {
+                App\Execute('ROLLBACK', 'DB');
+                $inTransaction = false;
+
+                return $this->fail($regionBack['message']);
+            }
 
             // a deleted RFA gives back what it charged its SARO (see syncSaroLedger()); same transaction
             $this->syncSaroLedger($id, $userId);
@@ -1163,7 +1176,7 @@ class BudgetAllocationService
         return "COALESCE((
                     SELECT SUM(e.amount)
                     FROM fims.budget_line_item_earmark e
-                    WHERE e.status <> 'released'
+                    WHERE e.status <> 'released' AND e.office = 'main'
                       AND (
                             e.allocation_id = a.allocation_id
                          OR e.allocation_id IN (SELECT allocation_id FROM {$this->table} WHERE parent_id = a.allocation_id)
@@ -1431,7 +1444,34 @@ class BudgetAllocationService
                     // actually moves) — UNLESS the block is a direct COE draw (is_direct_draw, no parent at
                     // all — see createDirectEarmarkForRfaApproval()'s own doc comment), validated the same
                     // way at Draft save.
-                    foreach ($blocks as $i => $block) {
+                    // A regional cash advance RFA (ref_id): the release already obligated this money at the main office, so it draws nothing from the COB —
+                    // it records its own office = 'region' earmark rows and budget_line_items.region_obligation instead (BudgetLineItemService::regionObligate()),
+                    // after the reference LAA's balance is checked once more.
+                    $regionalRef = $allocationType === 'RFA' ? (int) ($row['ref_id'] ?? 0) : 0;
+                    if ($regionalRef > 0) {
+                        $regionalTotal = 0.0;
+                        foreach ($blocks as $b) {
+                            foreach ($lineItemService->parseLineTransaction($b['line_transaction'] ?? null) as $l) {
+                                $regionalTotal += $l['requested_amount'];
+                            }
+                        }
+                        if ($err = (new CashAdvanceService())->checkRegionalReference($regionalRef, (string) ($row['requesting_rc_id'] ?? ''), round($regionalTotal, 2), $id)) {
+                            App\Execute('ROLLBACK', 'DB');
+                            $inTransaction = false;
+
+                            return $this->fail($err);
+                        }
+                        foreach ($blocks as $block) {
+                            $earmark = $lineItemService->regionObligate($id, (int) $block['budget_allocation_project_id'], $block['line_transaction'] ?? null);
+                            if (!$earmark['success']) {
+                                App\Execute('ROLLBACK', 'DB');
+                                $inTransaction = false;
+
+                                return $this->fail($earmark['message']);
+                            }
+                        }
+                    }
+                    foreach ($regionalRef > 0 ? [] : $blocks as $i => $block) {
                         if (!empty($block['is_direct_draw'])) {
                             $earmark = $lineItemService->createDirectEarmarkForRfaApproval(
                                 $id,
@@ -1872,6 +1912,24 @@ class BudgetAllocationService
     }
 
     /**
+     * What the regional RFAs raised against a release LAA ($refId = that LAA's allocation_id) have asked for so far — every live one (not deleted, not
+     * Returned), whatever its stage, so a region cannot overspend a release while a request is still in review. $excludeId leaves one request out: the one
+     * being edited / approved, which would otherwise count against itself.
+     */
+    public function referenceUsedTotal(int $refId, ?int $excludeId = null): float
+    {
+        $exclude = $excludeId !== null && $excludeId > 0 ? " AND a.allocation_id <> {$excludeId}" : '';
+
+        return round((float) App\ExecuteScalar(
+            "SELECT COALESCE(SUM({$this->requestedTotalSql()}), 0)
+               FROM {$this->table} a
+               LEFT JOIN {$this->tableStatus} st ON st.id = a.status_id
+              WHERE a.ref_id = {$refId} AND a.deleted_at IS NULL AND UPPER(COALESCE(st.name, '')) NOT LIKE 'RETURNED%'{$exclude}",
+            'DB'
+        ), 2);
+    }
+
+    /**
      * SQL for the sum of "requested_amount" over the lines of EVERY project block's line_transaction (jsonb; an
      * array of lines, or a single line object) belonging to this allocation row. A line whose requested_amount is
      * missing, blank or not a number counts as 0, so one bad line can never fail the whole list. Commas in a text
@@ -2005,6 +2063,10 @@ class BudgetAllocationService
                        -- `parents` array attachProjects() attaches instead.
                        pa.request_referrence_no AS parent_request_referrence_no,
                        pa.allocation_number AS parent_allocation_number,
+                       -- the reference LAA of a regional cash advance RFA (ref_id) and the cash advance it belongs to
+                       ra.request_referrence_no AS ref_request_referrence_no,
+                       ra.allocation_number AS ref_allocation_number,
+                       rca.ca_number AS ref_ca_number,
                        {$this->requestedTotalSql()} AS requested_total,
                        {$this->allocatedTotalSql()} AS allocated_total,
                        -- how many CAFs (not deleted) certify this request: an RFA that has one gets no more - the memo request
@@ -2016,7 +2078,10 @@ class BudgetAllocationService
                 LEFT JOIN {$this->tableVendor} v      ON v.vendor_id = a.vendor_id
                 LEFT JOIN {$this->tableRc} rc         ON rc.rc_id = a.requesting_rc_id
                 LEFT JOIN {$this->tableDepartment} dd ON dd.department_id = a.requesting_district_id
-                LEFT JOIN {$this->table} pa           ON pa.allocation_id = a.parent_id";
+                LEFT JOIN {$this->table} pa           ON pa.allocation_id = a.parent_id
+                LEFT JOIN {$this->table} ra           ON ra.allocation_id = a.ref_id
+                LEFT JOIN fims.cash_advance_releases rcr ON rcr.allocation_id = a.ref_id
+                LEFT JOIN fims.cash_advances rca      ON rca.cash_advance_id = rcr.cash_advance_id";
     }
 
     /**
@@ -2752,6 +2817,33 @@ class BudgetAllocationService
             return 'At least one project is required.';
         }
 
+        // ── Reference LAA (a regional cash advance RFA) ──────────────────────────
+        // ref_id (migration 112) names the release LAA whose cash the region is spending. Only an RFA may carry one; it spends cash the release already
+        // obligated, so it has no SARO, only Direct COE blocks (nothing to draw from a Parent CBA), and its total must fit what is left on that LAA —
+        // CashAdvanceService::checkRegionalReference() is the rule (Approved authority, confirmed receipt, same region, enough left).
+        $refId = $effective('ref_id');
+        if ($refId !== null) {
+            if ($effectiveType !== 'RFA') {
+                return 'A reference LAA can only be set on an RFA.';
+            }
+            if ($effective('fund_tracking_id') !== null) {
+                return 'An RFA raised against a cash advance is not charged to a SARO.';
+            }
+            if (array_filter($blocks, static fn (array $b) => empty($b['is_direct_draw']))) {
+                return 'An RFA raised against a cash advance can only have Direct COE account blocks.';
+            }
+            $refLineService = new BudgetLineItemService();
+            $refTotal = 0.0;
+            foreach ($blocks as $b) {
+                foreach ($refLineService->parseLineTransaction($b['line_transaction'] ?? null) as $l) {
+                    $refTotal += $l['requested_amount'];
+                }
+            }
+            if ($err = (new CashAdvanceService())->checkRegionalReference((int) $refId, (string) ($effective(self::REQUESTING_RC_FIELD) ?? ''), round($refTotal, 2), $id)) {
+                return $err;
+            }
+        }
+
         // ── Vendor / Payee ────────────────────────────────────────────────────
         // Required for every allocation type except CBA (the form hides Vendor Details for CBA entirely) —
         // UNLESS this is an RFA/LAA whose every block is a Direct COE draw (is_direct_draw: no Parent CBA, no
@@ -2953,9 +3045,13 @@ class BudgetAllocationService
                 if ($nonCoe) {
                     return "Project block {$n}: budget line item #{$nonCoe[0]} is not a COE account — a direct draw is only for COE allocations.";
                 }
-                $check = $lineItemService->validateDirectDrawAmounts($lt);
-                if (!$check['success']) {
-                    return "Project block {$n}: ".$check['message'];
+                // A regional cash advance RFA is not held to the COB's available balance — the release already obligated that money; its own limit is the
+                // reference LAA's balance, checked above.
+                if ($effective('ref_id') === null) {
+                    $check = $lineItemService->validateDirectDrawAmounts($lt);
+                    if (!$check['success']) {
+                        return "Project block {$n}: ".$check['message'];
+                    }
                 }
                 continue;
             }

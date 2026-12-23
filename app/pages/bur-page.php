@@ -25,11 +25,16 @@ $_bur_api = Config('API.FIMS_URL');
 <style>
 /* page-only (everything else comes from nha-fims.css; the 4-card row is nha-summary's default, amounts use th/td.text-right, a group
    row's name is u-font-bold u-text-heading): the BUR table's fixed columns and larger type, the name cell, the TOTAL row, a negative */
-#bur-root #bur-table { table-layout: fixed; }
+/* Fixed layout, but every column has its own width: the seven amount columns hold up to "₱ 27,000,000,000.00" on one line, so the table is
+   as wide as its columns need (the wrapper scrolls sideways) instead of being squeezed into the page width — which wrapped the peso sign
+   away from the figure and ran the headings into one another. */
+#bur-root #bur-table { table-layout: fixed; min-width: 1760px; }
 #bur-root #bur-table thead th:nth-child(1) { width: 280px; }
 #bur-root #bur-table thead th:nth-child(2) { width: 110px; }
-#bur-root #bur-table thead th { font-size: 15px; }
+#bur-root #bur-table thead th:nth-child(n+3) { width: 195px; }
+#bur-root #bur-table thead th { font-size: 14px; white-space: normal; line-height: 1.25; vertical-align: middle; }
 #bur-root #bur-table td { font-size: var(--fs-lg); }
+#bur-root #bur-table td.text-right { white-space: nowrap; font-variant-numeric: tabular-nums; }
 #bur-root #bur-table .nha-td-sub { font-size: 15px; }
 #bur-root .bur-name { display: flex; align-items: center; gap: 8px; }
 #bur-root .bur-name span { overflow-wrap: break-word; }

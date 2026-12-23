@@ -23,6 +23,10 @@ use PHPMaker2024\FIMS\Service\CashAdvanceService;
  *   PATCH  /cash-advances/submit/{id}              Draft / Returned -> For Approval
  *   PATCH  /cash-advances/review/{id}              { action: approve|return, remarks? } For Approval -> Approved / Returned
  *   DELETE /cash-advances/delete/{id}              soft delete (Draft / Returned only)
+ *   GET    /cash-advances/releases?ca_id=          the release requests (LAAs) raised against the authorities in scope
+ *   POST   /cash-advances/releases/{id}            { allocation_id } link an LAA to this (Approved) authority
+ *   GET    /cash-advances/release-options?exclude_id=   the reference-LAA dropdown of a regional user's RFA: confirmed releases of the caller's own region with cash left
+ *   POST   /cash-advances/releases/confirm/{id}    { date_credited, amount_received, certified, remarks? } the region's Confirmation of Receipt ({id} = the release); own region only
  *
  * Like the COB, the list and the budget are limited to the caller's own RC (and everything under it); the central
  * review RC sees every RC when the request carries central=1 — the server checks the caller's own RC, so the
@@ -208,6 +212,68 @@ $app->delete('/cash-advances/delete/{id}', function ($request, $response, $args)
         return $response->withJson($result, $result['success'] ? 200 : 400);
     } catch (\Exception $e) {
         LogError('DELETE /cash-advances/delete ' . $e->getMessage());
+
+        return $response->withJson(['success' => false, 'message' => 'Internal server error'], 500);
+    }
+})->add($accessMiddleware)->add($jwtMiddleware);
+
+// Release requests (the "Release Requests" tab): the LAAs raised against an authority. ?ca_id= limits it to one authority.
+$app->get('/cash-advances/releases', function ($request, $response, $args) use ($CashAdvanceService, $caScopeRcId) {
+    try {
+        $caId = (int) ($request->getQueryParams()['ca_id'] ?? 0);
+        $result = $CashAdvanceService->fetchReleases($caId > 0 ? $caId : null, $caScopeRcId($request));
+
+        return $response->withJson($result, $result['success'] ? 200 : 500);
+    } catch (\Exception $e) {
+        LogError('GET /cash-advances/releases ' . $e->getMessage());
+
+        return $response->withJson(['success' => false, 'message' => 'Internal server error'], 500);
+    }
+})->add($accessMiddleware)->add($jwtMiddleware);
+
+// body: { allocation_id } — called by the RFA/LAA page once the LAA it opened for this authority is saved
+$app->post('/cash-advances/releases/{id}', function ($request, $response, $args) use ($CashAdvanceService) {
+    try {
+        $body = $request->getParsedBody();
+        $allocationId = is_array($body) && is_scalar($body['allocation_id'] ?? null) ? (int) $body['allocation_id'] : 0;
+        $userId = (int) $request->getAttribute('user_id');
+        $result = $CashAdvanceService->linkRelease($args['id'], $allocationId, $userId > 0 ? $userId : null);
+
+        return $response->withJson($result, $result['success'] ? 201 : 400);
+    } catch (\Exception $e) {
+        LogError('POST /cash-advances/releases ' . $e->getMessage());
+
+        return $response->withJson(['success' => false, 'message' => 'Internal server error'], 500);
+    }
+})->add($accessMiddleware)->add($jwtMiddleware);
+
+// The region's Confirmation of Receipt (after the release's DV is Released). Limited to the caller's OWN region: no central=1 is read here.
+$app->post('/cash-advances/releases/confirm/{id}', function ($request, $response, $args) use ($CashAdvanceService) {
+    try {
+        $userId = (int) $request->getAttribute('user_id');
+        // the caller's own RC straight from the user — never the central=1 view, which is for reading, not for confirming another region's cash
+        $ownRcId = (string) (GlobalService::getUserRcScope($userId)['rc_id'] ?? '');
+        $result = $CashAdvanceService->confirmReceipt($args['id'], $request->getParsedBody() ?: [], $userId > 0 ? $userId : null, $ownRcId);
+
+        return $response->withJson($result, $result['success'] ? 200 : 400);
+    } catch (\Exception $e) {
+        LogError('POST /cash-advances/releases/confirm ' . $e->getMessage());
+
+        return $response->withJson(['success' => false, 'message' => 'Internal server error'], 500);
+    }
+})->add($accessMiddleware)->add($jwtMiddleware);
+
+// The "Reference LAA" dropdown on a regional user's RFA: the caller's OWN region only (no central=1 view). exclude_id = the RFA being edited.
+$app->get('/cash-advances/release-options', function ($request, $response, $args) use ($CashAdvanceService) {
+    try {
+        $userId = (int) $request->getAttribute('user_id');
+        $ownRcId = (string) (GlobalService::getUserRcScope($userId)['rc_id'] ?? '');
+        $excludeId = (int) ($request->getQueryParams()['exclude_id'] ?? 0);
+        $result = $CashAdvanceService->releaseOptions($ownRcId, $excludeId > 0 ? $excludeId : null);
+
+        return $response->withJson($result, $result['success'] ? 200 : 500);
+    } catch (\Exception $e) {
+        LogError('GET /cash-advances/release-options ' . $e->getMessage());
 
         return $response->withJson(['success' => false, 'message' => 'Internal server error'], 500);
     }

@@ -79,15 +79,45 @@
 .pcf-info-row dt { flex:0 0 120px;color:var(--afims-text-muted, #62657E);font-weight:600; }
 .pcf-info-row dd { margin:0;color:var(--afims-text, #1A1B21); }
 
-/* Supporting documents */
-.pcf-doc-row { display:grid;grid-template-columns:1fr 1fr auto;gap:10px;align-items:start;margin-bottom:10px; }
-/* align-items:start, not end: the upload status line under the File input makes that column taller, which with `end` dropped Document Name below File.
-   The remove button's margin-top lines it up with the inputs (label height + gap). */
-.pcf-doc-remove { margin-top:19px;height:38px;padding:0 12px;border-radius:8px;border:1px solid var(--afims-border, #E4ECF2);
-    background:var(--afims-surface, #FFFFFF);color:var(--afims-danger, #DC3545);cursor:pointer;font-size:14px;font-weight:600; }
-.pcf-doc-status { font-size:11px;margin:0; }
+/* Supporting documents — same layout as the Budget Requirement form: a Document Name | Attachment table, then
+   "+ Upload File" / "+ Paste Link". The table hides itself while it has no rows. */
+.pcf-docs-hint { font-size:11px;color:var(--afims-text-disabled, #A9AAB8);margin:0 0 10px; }
+.pcf-doc-tbl { width:100%;border-collapse:collapse;margin-bottom:10px; }
+.pcf-doc-tbl:has(> tbody:empty) { display:none; }
+.pcf-doc-tbl th { height:30px;box-sizing:border-box;font-size:10px;font-weight:700;color:var(--afims-text-muted, #62657E);
+    text-transform:uppercase;letter-spacing:.04em;text-align:left;padding:0 6px;
+    background:var(--afims-surface-subtle, #F4F7FA);border-bottom:2px solid var(--afims-border, #E4ECF2); }
+.pcf-doc-tbl td { padding:6px;border-bottom:1px solid var(--afims-border, #E4ECF2);vertical-align:top; }
+.pcf-doc-tbl .pcf-input { font-size:12.5px;padding:6px 9px; }
+.pcf-doc-panel { display:flex;align-items:center;gap:6px;min-width:0;min-height:32px; }
+.pcf-doc-pick { display:inline-flex;align-items:center;gap:4px;font-size:11px;font-weight:600;
+    color:var(--afims-text, #1A1B21);background:var(--afims-surface-subtle, #F4F7FA);
+    border:1px solid var(--afims-border, #E4ECF2);border-radius:6px;padding:6px 10px;
+    cursor:pointer;white-space:nowrap;flex-shrink:0; }
+.pcf-doc-pick:hover:not(:disabled) { background:var(--afims-surface, #FFFFFF); }
+.pcf-doc-pick:disabled { opacity:.5;cursor:not-allowed; }
+.pcf-doc-filename { font-size:11px;color:var(--afims-text-muted, #62657E);flex:1;min-width:0;
+    overflow:hidden;text-overflow:ellipsis;white-space:nowrap; }
+.pcf-doc-open { font-size:11.5px;color:var(--afims-heading-fill, #000E3E);text-decoration:none;white-space:nowrap;flex-shrink:0;font-weight:600; }
+.pcf-doc-remove { border:none;background:transparent;color:var(--afims-danger, #DC3545);
+    font-size:16px;line-height:1;cursor:pointer;width:24px;height:24px;border-radius:6px;flex-shrink:0; }
+.pcf-doc-remove:hover { background:var(--afims-danger-soft, #FAE1E3); }
+.pcf-doc-status { font-size:11px;margin:4px 0 0; }
+.pcf-doc-status:empty { display:none; }
 .pcf-doc-status.ok  { color:var(--afims-success, #11A752); }
 .pcf-doc-status.bad { color:var(--afims-danger, #DC3545); }
+.pcf-doc-actions { display:flex;gap:8px; }
+.pcf-doc-add { height:34px;padding:0 16px;border-radius:8px;border:1px solid var(--afims-border, #E4ECF2);
+    background:var(--afims-surface, #FFFFFF);color:var(--afims-text, #1A1B21);font-size:12px;font-weight:600;
+    font-family:'IBM Plex Sans',sans-serif;cursor:pointer; }
+.pcf-doc-add:hover { background:var(--afims-surface-subtle, #F4F7FA); }
+/* Still used by the Fund Adjustment / Fund Closure request forms (pcf-adjust-form.php, pcf-closure-form.php), which keep the
+   plain one-row-per-file layout and share the page's pcf_ styles. Scoped to .pcf-doc-row so they do not touch the table above. */
+.pcf-doc-row { display:grid;grid-template-columns:1fr 1fr auto;gap:10px;align-items:start;margin-bottom:10px; }
+.pcf-doc-row .pcf-doc-remove { margin-top:19px;height:38px;width:auto;padding:0 12px;border-radius:8px;border:1px solid var(--afims-border, #E4ECF2);
+    background:var(--afims-surface, #FFFFFF);color:var(--afims-danger, #DC3545);cursor:pointer;font-size:14px;font-weight:600; }
+.pcf-doc-row .pcf-doc-remove:hover { background:var(--afims-surface, #FFFFFF); }
+.pcf-doc-row .pcf-doc-status { margin:0; }
 .pcf-saved-doc { display:flex;align-items:center;gap:8px;font-size:12px;padding:6px 0;border-bottom:1px solid var(--afims-border, #E4ECF2); }
 
 #pcf-footer { display:flex;align-items:center;justify-content:flex-end;gap:8px;padding:14px 22px;
@@ -173,10 +203,20 @@
                 </div>
 
                 <p class="pcf-section">Supporting Documents</p>
+                <p class="pcf-docs-hint">Upload a file (≤20 MB — PDF, Word, Excel, or image) or paste a link per document.</p>
                 <div id="pcf-saved-docs"></div>
-                <div id="pcf-docs"></div>
-                <button type="button" class="pcf-btn pcf-btn-ghost" id="pcf-doc-add" style="margin-top:4px;">+ Add Document</button>
-                <p class="pcf-hint" style="margin-top:8px;">Each file is uploaded as it is chosen; the fund is linked to them when you save.</p>
+                <table class="pcf-doc-tbl">
+                    <thead><tr>
+                        <th style="width:35%;">Document Name</th>
+                        <th>Attachment</th>
+                        <th style="width:26px;"></th>
+                    </tr></thead>
+                    <tbody id="pcf-docs"></tbody>
+                </table>
+                <div class="pcf-doc-actions">
+                    <button type="button" class="pcf-doc-add" id="pcf-doc-add-upload">+ Upload File</button>
+                    <button type="button" class="pcf-doc-add" id="pcf-doc-add-link">+ Paste Link</button>
+                </div>
             </div>
 
             <div id="pcf-footer">
@@ -200,7 +240,8 @@ function pcf_bindModalEvents() {
     $pcf('pcf-modal-close').addEventListener('click', pcf_closeModal);
     $pcf('pcf-cancel').addEventListener('click', pcf_closeModal);
     $pcf('pcf-form').addEventListener('submit', pcf_save);
-    $pcf('pcf-doc-add').addEventListener('click', () => pcf_addDocRow());
+    $pcf('pcf-doc-add-upload').addEventListener('click', () => pcf_addDocRow('upload'));
+    $pcf('pcf-doc-add-link').addEventListener('click', () => pcf_addDocRow('link'));
     $pcf('pcf-officer').addEventListener('change', pcf_onOfficerPicked);
 
     // Amount: thousands commas as it is typed, settled to 2 decimals on blur. No 'focus'
@@ -514,72 +555,111 @@ function pcf_renderSavedDocs(docs) {
         </div>`).join('');
 }
 
-function pcf_addDocRow() {
-    const row = document.createElement('div');
-    row.className = 'pcf-doc-row';
-    row.innerHTML = `
-        <div class="pcf-group">
-            <label class="pcf-label">Document Name</label>
-            <input type="text" class="pcf-input pcf-doc-name" maxlength="255" placeholder="e.g. Office Order">
-        </div>
-        <div class="pcf-group">
-            <label class="pcf-label">File</label>
-            <input type="file" class="pcf-input pcf-doc-file">
-            <p class="pcf-doc-status"></p>
-        </div>
-        <button type="button" class="pcf-doc-remove" title="Remove">&times;</button>`;
+const pcf_DOC_MAX_BYTES = 20 * 1024 * 1024;   // 20 MB — what the form tells the user; the server's own cap is 25 MB
+const pcf_DOC_ALLOWED_EXT = new Set(['pdf', 'doc', 'docx', 'xls', 'xlsx', 'jpg', 'jpeg', 'png']);
 
-    const fileEl   = row.querySelector('.pcf-doc-file');
-    const nameEl   = row.querySelector('.pcf-doc-name');
-    const statusEl = row.querySelector('.pcf-doc-status');
+/* One row of the Supporting Documents table. mode 'upload': choose a file — it goes to POST /upload/file as soon as it is
+   chosen and the row keeps the storage link it gets back (tr.dataset.link). mode 'link': paste a web link, kept as typed. */
+function pcf_addDocRow(mode) {
+    const tr = document.createElement('tr');
+    tr.dataset.mode = mode;
+    const panel = mode === 'link'
+        ? '<div class="pcf-doc-panel"><input type="text" class="pcf-input pcf-doc-link" placeholder="https://drive.google.com/…"></div>'
+        : `<div class="pcf-doc-panel">
+               <input type="file" class="pcf-doc-file" accept=".pdf,.doc,.docx,.xls,.xlsx,.jpg,.jpeg,.png" style="display:none;">
+               <button type="button" class="pcf-doc-pick">Choose File</button>
+               <span class="pcf-doc-filename"></span>
+           </div>`;
+    tr.innerHTML = `
+        <td><input type="text" class="pcf-input pcf-doc-name" maxlength="225" placeholder="Document name"></td>
+        <td>${panel}<p class="pcf-doc-status"></p></td>
+        <td><button type="button" class="pcf-doc-remove" title="Remove document">&times;</button></td>`;
+    tr.querySelector('.pcf-doc-remove').addEventListener('click', () => tr.remove());
 
-    row.querySelector('.pcf-doc-remove').addEventListener('click', () => row.remove());
+    const nameEl = tr.querySelector('.pcf-doc-name');
+    const statusEl = tr.querySelector('.pcf-doc-status');
+    const setStatus = (msg, cls = '') => { statusEl.textContent = msg; statusEl.className = 'pcf-doc-status' + (cls ? ' ' + cls : ''); };
 
-    fileEl.addEventListener('change', async () => {
-        const f = fileEl.files?.[0];
-        row.dataset.link = '';
-        if (!f) { statusEl.textContent = ''; return; }
-        if (f.size > 25 * 1024 * 1024) {
-            statusEl.textContent = 'That file is over the 25 MB limit.';
-            statusEl.className = 'pcf-doc-status bad';
-            fileEl.value = '';
-            return;
-        }
-        if (!nameEl.value.trim()) nameEl.value = f.name.replace(/\.[^.]+$/, '');
-
-        statusEl.textContent = 'Uploading…';
-        statusEl.className = 'pcf-doc-status';
-        fileEl.disabled = true;
-        try {
-            const fd = new FormData();
-            fd.append('file', f);
-            const json = await pcf_api('upload/file', { method: 'POST', body: fd });
-            row.dataset.link = json.link || '';
-            statusEl.textContent = 'Uploaded: ' + f.name;
-            statusEl.className = 'pcf-doc-status ok';
-        } catch (e) {
-            // File storage not being configured is the common case here — say so plainly.
-            statusEl.textContent = /not configured|not available/i.test(e.message || '')
-                ? 'File storage is not set up on this server (DO_SPACES_* in .env).'
-                : (e.message || 'Upload failed.');
-            statusEl.className = 'pcf-doc-status bad';
-            fileEl.value = '';
-        } finally {
-            fileEl.disabled = false;
-        }
-    });
-
-    $pcf('pcf-docs').appendChild(row);
+    if (mode === 'link') {
+        const linkEl = tr.querySelector('.pcf-doc-link');
+        // "Open ↗" appears once what is typed is a web address.
+        linkEl.addEventListener('input', () => {
+            const panelEl = linkEl.closest('.pcf-doc-panel');
+            let a = panelEl.querySelector('a.pcf-doc-open');
+            const v = linkEl.value.trim();
+            if (/^https?:\/\//i.test(v)) {
+                if (!a) {
+                    a = document.createElement('a');
+                    a.className = 'pcf-doc-open'; a.target = '_blank'; a.rel = 'noopener'; a.textContent = 'Open ↗';
+                    panelEl.appendChild(a);
+                }
+                a.href = v;
+            } else if (a) {
+                a.remove();
+            }
+        });
+    } else {
+        const fileEl = tr.querySelector('.pcf-doc-file');
+        const pickEl = tr.querySelector('.pcf-doc-pick');
+        const nameShown = tr.querySelector('.pcf-doc-filename');
+        pickEl.addEventListener('click', () => fileEl.click());
+        fileEl.addEventListener('change', async () => {
+            const f = fileEl.files?.[0];
+            tr.dataset.link = '';
+            if (!f) return;
+            const ext = f.name.split('.').pop().toLowerCase();
+            if (!pcf_DOC_ALLOWED_EXT.has(ext)) {
+                setStatus('File type not allowed. Accepted: ' + [...pcf_DOC_ALLOWED_EXT].join(', '), 'bad');
+                fileEl.value = '';
+                return;
+            }
+            if (f.size > pcf_DOC_MAX_BYTES) {
+                setStatus(`File too large — max is ${pcf_DOC_MAX_BYTES / 1024 / 1024} MB.`, 'bad');
+                fileEl.value = '';
+                return;
+            }
+            if (!nameEl.value.trim()) nameEl.value = f.name.replace(/\.[^.]+$/, '');
+            nameShown.textContent = f.name;
+            pickEl.textContent = 'Re-select';
+            setStatus('Uploading…');
+            tr.dataset.uploading = '1';
+            pickEl.disabled = true;
+            try {
+                const fd = new FormData();
+                fd.append('file', f);
+                const json = await pcf_api('upload/file', { method: 'POST', body: fd });
+                tr.dataset.link = json.link || '';
+                setStatus('Uploaded', 'ok');
+            } catch (e) {
+                // File storage not being configured is the common case here — say so plainly.
+                setStatus(/not configured|not available/i.test(e.message || '')
+                    ? 'File storage is not set up on this server (DO_SPACES_* in .env).'
+                    : (e.message || 'Upload failed.'), 'bad');
+                nameShown.textContent = '';
+                pickEl.textContent = 'Choose File';
+                fileEl.value = '';
+            } finally {
+                tr.dataset.uploading = '';
+                pickEl.disabled = false;
+            }
+        });
+    }
+    $pcf('pcf-docs').appendChild(tr);
 }
 
-/* The {document_name, link} pairs of every row whose file actually uploaded. */
+/* True while a chosen file is still uploading — Save waits for it, or the document would be dropped. */
+function pcf_docsUploading() {
+    return !!$pcf('pcf-docs').querySelector('tr[data-uploading="1"]');
+}
+
+/* The {document_name, link} pairs of every row that has something to link: a file that uploaded, or a pasted link. */
 function pcf_collectDocs() {
-    return Array.from($pcf('pcf-docs').querySelectorAll('.pcf-doc-row'))
-        .map(row => ({
-            document_name: row.querySelector('.pcf-doc-name').value.trim(),
-            link: row.dataset.link || '',
-        }))
-        .filter(d => d.link);
+    return Array.from($pcf('pcf-docs').querySelectorAll('tr')).map(tr => {
+        const isLink = tr.dataset.mode === 'link';
+        const link = isLink ? (tr.querySelector('.pcf-doc-link')?.value.trim() || '') : (tr.dataset.link || '');
+        const name = tr.querySelector('.pcf-doc-name').value.trim() || (isLink ? 'Document link' : 'Document');
+        return { document_name: name, link };
+    }).filter(d => d.link);
 }
 
 /* ── Save ──────────────────────────────────────────────────── */
@@ -609,6 +689,8 @@ async function pcf_save(ev) {
         pcf_showErr(`Authorized amount cannot exceed the custodian's accountability of ${pcf_money(pcf_accountability)}.`);
         return;
     }
+
+    if (pcf_docsUploading()) { pcf_showErr('Wait for the documents to finish uploading.'); return; }
 
     $pcf('pcf-save').disabled = true;
     window.PagePreloader?.show();

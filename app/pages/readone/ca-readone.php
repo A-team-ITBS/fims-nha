@@ -225,7 +225,6 @@ function cav_render(r) {
             ${cav_field('Registration No.', r.ca_number, { mono: true })}
             <div class="cav-field"><p class="cav-label">Status</p><p class="cav-val">${ca_statusBadge(r)}</p></div>
             ${cav_field('Fiscal Year', r.fiscal_yr)}
-            ${cav_field('Region / RC', office)}
             ${cav_field('Fund Source', r.fund_source_name)}
         </div>
         <div style="margin-top:14px;">
@@ -236,12 +235,15 @@ function cav_render(r) {
         <p class="cav-section">2 · Accountable Officer</p>
         <div class="cav-grid">
             ${cav_field('Special Disbursing Officer', r.officer_name, { sub: r.position_title })}
+            ${cav_field('Region / RC', office)}
             ${cav_field('Designation Order', r.designation_order_no, { mono: true })}
-            ${cav_field('Fidelity Bond No.', r.fidelity_bond_no, { mono: true })}
         </div>
         <div class="cav-grid" style="margin-top:14px;">
+            ${cav_field('Fidelity Bond No.', r.fidelity_bond_no, { mono: true })}
             ${cav_field('Bond Expiration', ca_date(r.bond_expiration_date))}
             ${cav_field('Approved Accountability', Number(r.approved_accountability) > 0 ? ca_money(r.approved_accountability) : '')}
+        </div>
+        <div class="cav-grid" style="margin-top:14px;">
             ${cav_field('Bank Account', bank, { sub: r.bank_account_name })}
         </div>
         ${oo ? `<p class="cav-sub" style="margin-top:10px;"><a class="cav-doc-open" href="${ca_esc(oo)}" target="_blank" rel="noopener">Open office order from the Accountable Officer Registry ↗</a></p>` : ''}

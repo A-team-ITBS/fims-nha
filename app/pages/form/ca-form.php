@@ -18,8 +18,10 @@
  * then Remarks and Supporting Documents. Footer: Save Draft / Submit for Approval.
  *
  * Shares the page's ca_ JS namespace, so this file is never included on its own — it leans on ca_api / ca_esc /
- * ca_money / ca_toast / ca_load and the lookup arrays (ca_officers, ca_rcs, ca_funds, ca_years, ca_freqs) the page
- * loads once; the page calls ca_bindModalEvents() + ca_fillModalLookups() from its own boot.
+ * ca_money / ca_toast / ca_load. The form fetches the lookups only it uses (officers, regions) itself, the first time
+ * the modal opens (ca_ensureModalLookups, kept in ca_mOfficers / ca_mRcs). The lookups shared with the list — fund
+ * sources, fiscal years, frequencies (ca_funds / ca_years / ca_freqs) — are fetched once by the page and reused here.
+ * The page calls ca_bindModalEvents() from its boot.
  */
 ?>
 
@@ -82,13 +84,38 @@
 .ca-budget-cell .v { font-size:14px;font-weight:700;font-family:'IBM Plex Mono',monospace;margin:0; }
 #ca-budget-msg { font-size:12px;color:var(--afims-text-muted, #62657E);margin:0; }
 
-/* Supporting documents */
-.ca-doc-row { display:grid;grid-template-columns:1fr 1fr auto;gap:10px;align-items:start;margin-bottom:10px; }
-.ca-doc-remove { margin-top:19px;height:38px;padding:0 12px;border-radius:8px;border:1px solid var(--afims-border, #E4ECF2);
-    background:var(--afims-surface, #FFFFFF);color:var(--afims-danger, #DC3545);cursor:pointer;font-size:14px;font-weight:600; }
-.ca-doc-status { font-size:11px;margin:0; }
+/* Supporting documents — same layout as the Budget Requirement form: a Document Name | Attachment table, then
+   "+ Upload File" / "+ Paste Link". The table hides itself while it has no rows. */
+.ca-docs-hint { font-size:11px;color:var(--afims-text-disabled, #A9AAB8);margin:0 0 10px; }
+.ca-doc-tbl { width:100%;border-collapse:collapse;margin-bottom:10px; }
+.ca-doc-tbl:has(> tbody:empty) { display:none; }
+.ca-doc-tbl th { height:30px;box-sizing:border-box;font-size:10px;font-weight:700;color:var(--afims-text-muted, #62657E);
+    text-transform:uppercase;letter-spacing:.04em;text-align:left;padding:0 6px;
+    background:var(--afims-surface-subtle, #F4F7FA);border-bottom:2px solid var(--afims-border, #E4ECF2); }
+.ca-doc-tbl td { padding:6px;border-bottom:1px solid var(--afims-border, #E4ECF2);vertical-align:top; }
+.ca-doc-tbl .ca-input { font-size:12.5px;padding:6px 9px; }
+.ca-doc-panel { display:flex;align-items:center;gap:6px;min-width:0;min-height:32px; }
+.ca-doc-pick { display:inline-flex;align-items:center;gap:4px;font-size:11px;font-weight:600;
+    color:var(--afims-text, #1A1B21);background:var(--afims-surface-subtle, #F4F7FA);
+    border:1px solid var(--afims-border, #E4ECF2);border-radius:6px;padding:6px 10px;
+    cursor:pointer;white-space:nowrap;flex-shrink:0; }
+.ca-doc-pick:hover:not(:disabled) { background:var(--afims-surface, #FFFFFF); }
+.ca-doc-pick:disabled { opacity:.5;cursor:not-allowed; }
+.ca-doc-filename { font-size:11px;color:var(--afims-text-muted, #62657E);flex:1;min-width:0;
+    overflow:hidden;text-overflow:ellipsis;white-space:nowrap; }
+.ca-doc-open { font-size:11.5px;color:var(--afims-heading-fill, #000E3E);text-decoration:none;white-space:nowrap;flex-shrink:0;font-weight:600; }
+.ca-doc-remove { border:none;background:transparent;color:var(--afims-danger, #DC3545);
+    font-size:16px;line-height:1;cursor:pointer;width:24px;height:24px;border-radius:6px;flex-shrink:0; }
+.ca-doc-remove:hover { background:var(--afims-danger-soft, #FAE1E3); }
+.ca-doc-status { font-size:11px;margin:4px 0 0; }
+.ca-doc-status:empty { display:none; }
 .ca-doc-status.ok  { color:var(--afims-success, #11A752); }
 .ca-doc-status.bad { color:var(--afims-danger, #DC3545); }
+.ca-doc-actions { display:flex;gap:8px; }
+.ca-doc-add { height:34px;padding:0 16px;border-radius:8px;border:1px solid var(--afims-border, #E4ECF2);
+    background:var(--afims-surface, #FFFFFF);color:var(--afims-text, #1A1B21);font-size:12px;font-weight:600;
+    font-family:'IBM Plex Sans',sans-serif;cursor:pointer; }
+.ca-doc-add:hover { background:var(--afims-surface-subtle, #F4F7FA); }
 .ca-saved-doc { display:flex;align-items:center;gap:8px;font-size:12px;padding:6px 0;border-bottom:1px solid var(--afims-border, #E4ECF2); }
 
 #ca-footer { display:flex;align-items:center;justify-content:flex-end;gap:8px;padding:14px 22px;
@@ -136,10 +163,6 @@
                         <select id="ca-fy" class="ca-select"><option value="">Select a fiscal year…</option></select>
                     </div>
                     <div class="ca-group">
-                        <label class="ca-label" for="ca-rc">Region / RC <span class="req">*</span></label>
-                        <select id="ca-rc" class="ca-select"><option value="">Select a region / responsibility center…</option></select>
-                    </div>
-                    <div class="ca-group">
                         <label class="ca-label" for="ca-fund">Fund Source <span class="req">*</span></label>
                         <select id="ca-fund" class="ca-select"><option value="">Select a fund source…</option></select>
                     </div>
@@ -157,7 +180,12 @@
                     <div class="ca-group">
                         <label class="ca-label" for="ca-officer">Special Disbursing Officer (SDO) <span class="req">*</span></label>
                         <select id="ca-officer" class="ca-select"><option value="">Select an accountable officer…</option></select>
-                        <p class="ca-hint">From the Accountable Officer Registry. Choosing a region narrows the list to that region's officers.</p>
+                        <p class="ca-hint">From the Accountable Officer Registry. Choosing an officer fills in their region below.</p>
+                    </div>
+                    <div class="ca-group">
+                        <label class="ca-label" for="ca-rc">Region / RC <span class="req">*</span></label>
+                        <select id="ca-rc" class="ca-select"><option value="">Select a region / responsibility center…</option></select>
+                        <p class="ca-hint">Filled from the officer's registered office; it decides the bank accounts and COB budget shown.</p>
                     </div>
                     <div class="ca-group">
                         <label class="ca-label" for="ca-bank">Bank Account <span class="req">*</span></label>
@@ -210,10 +238,20 @@
                 </div>
 
                 <p class="ca-section">Supporting Documents</p>
+                <p class="ca-docs-hint">Upload a file (≤20 MB — PDF, Word, Excel, or image) or paste a link per document. The officer's own office order, if on file in the Accountable Officer Registry, is shown under Accountable Officer.</p>
                 <div id="ca-saved-docs"></div>
-                <div id="ca-docs"></div>
-                <button type="button" class="ca-btn ca-btn-ghost" id="ca-doc-add" style="margin-top:4px;">+ Add Document</button>
-                <p class="ca-hint" style="margin-top:8px;">Each file is uploaded as it is chosen; the record is linked to them when you save. The officer's own office order, if on file in the Accountable Officer Registry, is shown under Accountable Officer.</p>
+                <table class="ca-doc-tbl">
+                    <thead><tr>
+                        <th style="width:35%;">Document Name</th>
+                        <th>Attachment</th>
+                        <th style="width:26px;"></th>
+                    </tr></thead>
+                    <tbody id="ca-docs"></tbody>
+                </table>
+                <div class="ca-doc-actions">
+                    <button type="button" class="ca-doc-add" id="ca-doc-add-upload">+ Upload File</button>
+                    <button type="button" class="ca-doc-add" id="ca-doc-add-link">+ Paste Link</button>
+                </div>
             </div>
 
             <div id="ca-footer">
@@ -228,8 +266,8 @@
 <script>
 /* ══════════════════════════════════════════════════════════════
    REGISTER / EDIT REGIONAL CASH ADVANCE MODAL   prefix: ca_
-   Included by ca-page.php, which owns ca_api / ca_esc / ca_money / ca_toast / ca_load
-   and the lookup arrays these functions read.
+   Included by ca-page.php, which owns the shared helpers (ca_api / ca_esc / ca_money / ca_toast / ca_load) and the
+   lookups shared with the list (ca_funds / ca_years / ca_freqs). The form's own lookups load here (ca_ensureModalLookups).
 ═══════════════════════════════════════════════════════════════ */
 
 let ca_accountability = null;   // the picked officer's approved accountability, or null when none is picked
@@ -239,7 +277,8 @@ function ca_bindModalEvents() {
     $ca('ca-cancel').addEventListener('click', ca_closeModal);
     $ca('ca-form').addEventListener('submit', ev => { ev.preventDefault(); ca_save(false); });
     $ca('ca-submit').addEventListener('click', () => ca_save(true));
-    $ca('ca-doc-add').addEventListener('click', () => ca_addDocRow());
+    $ca('ca-doc-add-upload').addEventListener('click', () => ca_addDocRow('upload'));
+    $ca('ca-doc-add-link').addEventListener('click', () => ca_addDocRow('link'));
     $ca('ca-officer').addEventListener('change', ca_onOfficerPicked);
     $ca('ca-rc').addEventListener('change', ca_onRegionChanged);
     $ca('ca-fy').addEventListener('change', ca_loadBudget);
@@ -278,32 +317,63 @@ function ca_liveFormatAmt(input) {
     input.setSelectionRange(pos, pos);
 }
 
-/* Fiscal Year / Region / Fund Source / Frequency selects, from the lookups the page fetched once. */
-function ca_fillModalLookups() {
-    $ca('ca-fy').insertAdjacentHTML('beforeend', ca_years.map(y =>
-        `<option value="${ca_esc(y.fiscal_yr)}">${ca_esc(y.fiscal_yr)}</option>`).join(''));
-    $ca('ca-rc').insertAdjacentHTML('beforeend', ca_rcs.map(r =>
-        `<option value="${ca_esc(r.rc_id)}">${ca_esc(r.rc_code)} — ${ca_esc(r.rc_name)}</option>`).join(''));
-    $ca('ca-fund').insertAdjacentHTML('beforeend', ca_funds.map(f =>
-        `<option value="${ca_esc(f.type_of_fund_id)}">${ca_esc(f.name)}</option>`).join(''));
-    $ca('ca-freq').innerHTML = ca_freqs.map(f => `<option value="${ca_esc(f.code)}">${ca_esc(f.label)}</option>`).join('');
-    ca_fillOfficers();
+/* Lookups only the form uses: it fetches these itself. Fund sources, fiscal years and frequencies are shared with the
+   list's filters and labels, so the page fetches those once (ca_funds / ca_years / ca_freqs) and the form reuses them. */
+let ca_mOfficers = [];
+let ca_mRcs      = [];
+let ca_modalLookupsLoaded = false;
+let ca_modalLookupsPromise = null;
+
+/* Fetches the officers and regions the first time the modal opens, then fills ALL the selects once (those two from what
+   was just fetched, the rest from the page's shared arrays). A failure is reported and leaves the load to be retried the
+   next time the modal opens. */
+function ca_ensureModalLookups() {
+    if (ca_modalLookupsLoaded) return Promise.resolve();
+    if (!ca_modalLookupsPromise) {
+        ca_modalLookupsPromise = ca_loadModalLookups().finally(() => { ca_modalLookupsPromise = null; });
+    }
+    return ca_modalLookupsPromise;
 }
 
-/* The SDO options — narrowed to the chosen region's officers once a region is picked. `keepId` is an officer that must stay
-   in the list (the one already on a record being edited). */
-function ca_fillOfficers(keepId = '') {
-    const rc = $ca('ca-rc').value;
-    const sel = $ca('ca-officer');
-    const current = keepId || sel.value;
-    const list = ca_officers.filter(o => !rc || String(o.rc_id) === String(rc) || String(o.accountable_officer_id) === String(current));
-    sel.innerHTML = '<option value="">Select an accountable officer…</option>' + list.map(o =>
+async function ca_loadModalLookups() {
+    const [officers, rcs] = await Promise.allSettled([
+        ca_api('accountable-officers/all?status=ACTIVE&with_accountability=1'),
+        ca_api('responsibility-center/all?status=Active'),
+    ]);
+    const take = (res, what, assign) => {
+        if (res.status === 'fulfilled') { assign(res.value); return true; }
+        ca_toast(`Could not load ${what}: ` + res.reason.message, 'error');
+        return false;
+    };
+    const ok = [
+        take(officers, 'accountable officers',     v => { ca_mOfficers = v.data ?? []; }),
+        take(rcs,      'responsibility centers',   v => { ca_mRcs = v.data ?? []; }),
+    ].every(Boolean);
+
+    // Region / Fiscal Year / Fund Source / Frequency selects — rebuilt from their placeholder option, so a retry never duplicates.
+    const fill = (id, rows, value, label) => {
+        const sel = $ca(id);
+        sel.innerHTML = sel.querySelector('option[value=""]')?.outerHTML ?? '';
+        sel.insertAdjacentHTML('beforeend', rows.map(r => `<option value="${ca_esc(value(r))}">${ca_esc(label(r))}</option>`).join(''));
+    };
+    fill('ca-fy',   ca_years, y => y.fiscal_yr,        y => y.fiscal_yr);
+    fill('ca-rc',   ca_mRcs,  r => r.rc_id,            r => `${r.rc_code} — ${r.rc_name}`);
+    fill('ca-fund', ca_funds, f => f.type_of_fund_id,  f => f.name);
+    $ca('ca-freq').innerHTML = ca_freqs.map(f => `<option value="${ca_esc(f.code)}">${ca_esc(f.label)}</option>`).join('');
+    ca_fillOfficers();
+    ca_modalLookupsLoaded = ok;
+}
+
+/* The SDO options — every active officer with an accountability amount, labelled with their office. Picking one fills the
+   region (ca_onOfficerPicked), so the list is not narrowed by it. */
+function ca_fillOfficers() {
+    $ca('ca-officer').innerHTML = '<option value="">Select an accountable officer…</option>' + ca_mOfficers.map(o =>
         `<option value="${ca_esc(o.accountable_officer_id)}">${ca_esc(o.officer_name)}${o.rc_code ? ' — ' + ca_esc(o.rc_code) : ''}</option>`).join('');
-    sel.value = list.some(o => String(o.accountable_officer_id) === String(current)) ? current : '';
 }
 
 /* ── Open / close ──────────────────────────────────────────── */
-function ca_openModal(mode, row = null) {
+async function ca_openModal(mode, row = null) {
+    await ca_ensureModalLookups();   // first open: fetch the form's selects; later opens return at once
     ca_showErr('');
     $ca('ca-mode').value = mode;
     $ca('ca-id').value = row?.cash_advance_id ?? '';
@@ -328,10 +398,10 @@ function ca_openModal(mode, row = null) {
 
     ca_accountability = null;
     // The record's own officer may no longer be in the picker (e.g. since made inactive) — keep them so a re-save does not lose them.
-    if (row && !ca_officers.some(o => String(o.accountable_officer_id) === String(row.accountable_officer_id))) {
-        ca_officers.push({ accountable_officer_id: row.accountable_officer_id, officer_name: row.officer_name, rc_id: row.rc_id, rc_code: row.rc_code });
+    if (row && !ca_mOfficers.some(o => String(o.accountable_officer_id) === String(row.accountable_officer_id))) {
+        ca_mOfficers.push({ accountable_officer_id: row.accountable_officer_id, officer_name: row.officer_name, rc_id: row.rc_id, rc_code: row.rc_code });
     }
-    ca_fillOfficers(row?.accountable_officer_id ?? '');
+    ca_fillOfficers();
     $ca('ca-officer').value = row?.accountable_officer_id ?? '';
     $ca('ca-officer-info').classList.remove('show');
     if (row) {
@@ -367,10 +437,8 @@ function ca_showErr(msg) {
     if (msg) el.scrollIntoView({ block: 'nearest' });
 }
 
-/* ── Region -> officers, bank accounts, budget ─────────────── */
+/* ── Region -> bank accounts, budget ───────────────────────── */
 function ca_onRegionChanged() {
-    ca_fillOfficers();
-    if (!$ca('ca-officer').value) { $ca('ca-officer-info').classList.remove('show'); ca_accountability = null; ca_amountNote(); }
     ca_loadBanks('');
     ca_loadBudget();
 }
@@ -434,8 +502,8 @@ async function ca_loadBudget() {
     }
 }
 
-/* ── "Auto fill": picking an SDO reads their designation order, bond and accountability from the registries. The region is only
-      DEFAULTED from the officer's own office — and only while none is chosen. ───────────────────────────────────────────── */
+/* ── "Auto fill": picking an SDO reads their designation order, bond and accountability from the registries, and sets the
+      Region / RC to the officer's own office (the bank accounts and COB budget follow it). ─────────────────────────────── */
 async function ca_onOfficerPicked() {
     const officerId = $ca('ca-officer').value;
     if (!officerId) {
@@ -449,9 +517,8 @@ async function ca_onOfficerPicked() {
         const d = json.data ?? {};
         ca_showOfficerInfo(d);
         ca_accountability = Number(d.accountability_amount) || null;
-        if (d.rc_id && !$ca('ca-rc').value) {
+        if (d.rc_id && $ca('ca-rc').value !== String(d.rc_id)) {
             $ca('ca-rc').value = d.rc_id;
-            ca_fillOfficers(officerId);
             ca_loadBanks('');
             ca_loadBudget();
         }
@@ -522,65 +589,111 @@ function ca_renderSavedDocs(docs) {
         </div>`).join('');
 }
 
-function ca_addDocRow() {
-    const row = document.createElement('div');
-    row.className = 'ca-doc-row';
-    row.innerHTML = `
-        <div class="ca-group">
-            <label class="ca-label">Document Name</label>
-            <input type="text" class="ca-input ca-doc-name" maxlength="255" placeholder="e.g. Office Order">
-        </div>
-        <div class="ca-group">
-            <label class="ca-label">File</label>
-            <input type="file" class="ca-input ca-doc-file">
-            <p class="ca-doc-status"></p>
-        </div>
-        <button type="button" class="ca-doc-remove" title="Remove">&times;</button>`;
+const ca_DOC_MAX_BYTES = 20 * 1024 * 1024;   // 20 MB — what the form tells the user; the server's own cap is 25 MB
+const ca_DOC_ALLOWED_EXT = new Set(['pdf', 'doc', 'docx', 'xls', 'xlsx', 'jpg', 'jpeg', 'png']);
 
-    const fileEl = row.querySelector('.ca-doc-file');
-    const nameEl = row.querySelector('.ca-doc-name');
-    const statusEl = row.querySelector('.ca-doc-status');
-    row.querySelector('.ca-doc-remove').addEventListener('click', () => row.remove());
+/* One row of the Supporting Documents table. mode 'upload': choose a file — it goes to POST /upload/file as soon as it is
+   chosen and the row keeps the storage link it gets back (tr.dataset.link). mode 'link': paste a web link, kept as typed. */
+function ca_addDocRow(mode) {
+    const tr = document.createElement('tr');
+    tr.dataset.mode = mode;
+    const panel = mode === 'link'
+        ? '<div class="ca-doc-panel"><input type="text" class="ca-input ca-doc-link" placeholder="https://drive.google.com/…"></div>'
+        : `<div class="ca-doc-panel">
+               <input type="file" class="ca-doc-file" accept=".pdf,.doc,.docx,.xls,.xlsx,.jpg,.jpeg,.png" style="display:none;">
+               <button type="button" class="ca-doc-pick">Choose File</button>
+               <span class="ca-doc-filename"></span>
+           </div>`;
+    tr.innerHTML = `
+        <td><input type="text" class="ca-input ca-doc-name" maxlength="225" placeholder="Document name"></td>
+        <td>${panel}<p class="ca-doc-status"></p></td>
+        <td><button type="button" class="ca-doc-remove" title="Remove document">&times;</button></td>`;
+    tr.querySelector('.ca-doc-remove').addEventListener('click', () => tr.remove());
 
-    fileEl.addEventListener('change', async () => {
-        const f = fileEl.files?.[0];
-        row.dataset.link = '';
-        if (!f) { statusEl.textContent = ''; return; }
-        if (f.size > 25 * 1024 * 1024) {
-            statusEl.textContent = 'That file is over the 25 MB limit.';
-            statusEl.className = 'ca-doc-status bad';
-            fileEl.value = '';
-            return;
-        }
-        if (!nameEl.value.trim()) nameEl.value = f.name.replace(/\.[^.]+$/, '');
-        statusEl.textContent = 'Uploading…';
-        statusEl.className = 'ca-doc-status';
-        fileEl.disabled = true;
-        try {
-            const fd = new FormData();
-            fd.append('file', f);
-            const json = await ca_api('upload/file', { method: 'POST', body: fd });
-            row.dataset.link = json.link || '';
-            statusEl.textContent = 'Uploaded: ' + f.name;
-            statusEl.className = 'ca-doc-status ok';
-        } catch (e) {
-            statusEl.textContent = /not configured|not available/i.test(e.message || '')
-                ? 'File storage is not set up on this server (DO_SPACES_* in .env).'
-                : (e.message || 'Upload failed.');
-            statusEl.className = 'ca-doc-status bad';
-            fileEl.value = '';
-        } finally {
-            fileEl.disabled = false;
-        }
-    });
-    $ca('ca-docs').appendChild(row);
+    const nameEl = tr.querySelector('.ca-doc-name');
+    const statusEl = tr.querySelector('.ca-doc-status');
+    const setStatus = (msg, cls = '') => { statusEl.textContent = msg; statusEl.className = 'ca-doc-status' + (cls ? ' ' + cls : ''); };
+
+    if (mode === 'link') {
+        const linkEl = tr.querySelector('.ca-doc-link');
+        // "Open ↗" appears once what is typed is a web address.
+        linkEl.addEventListener('input', () => {
+            const panelEl = linkEl.closest('.ca-doc-panel');
+            let a = panelEl.querySelector('a.ca-doc-open');
+            const v = linkEl.value.trim();
+            if (/^https?:\/\//i.test(v)) {
+                if (!a) {
+                    a = document.createElement('a');
+                    a.className = 'ca-doc-open'; a.target = '_blank'; a.rel = 'noopener'; a.textContent = 'Open ↗';
+                    panelEl.appendChild(a);
+                }
+                a.href = v;
+            } else if (a) {
+                a.remove();
+            }
+        });
+    } else {
+        const fileEl = tr.querySelector('.ca-doc-file');
+        const pickEl = tr.querySelector('.ca-doc-pick');
+        const nameShown = tr.querySelector('.ca-doc-filename');
+        pickEl.addEventListener('click', () => fileEl.click());
+        fileEl.addEventListener('change', async () => {
+            const f = fileEl.files?.[0];
+            tr.dataset.link = '';
+            if (!f) return;
+            const ext = f.name.split('.').pop().toLowerCase();
+            if (!ca_DOC_ALLOWED_EXT.has(ext)) {
+                setStatus('File type not allowed. Accepted: ' + [...ca_DOC_ALLOWED_EXT].join(', '), 'bad');
+                fileEl.value = '';
+                return;
+            }
+            if (f.size > ca_DOC_MAX_BYTES) {
+                setStatus(`File too large — max is ${ca_DOC_MAX_BYTES / 1024 / 1024} MB.`, 'bad');
+                fileEl.value = '';
+                return;
+            }
+            if (!nameEl.value.trim()) nameEl.value = f.name.replace(/\.[^.]+$/, '');
+            nameShown.textContent = f.name;
+            pickEl.textContent = 'Re-select';
+            setStatus('Uploading…');
+            tr.dataset.uploading = '1';
+            pickEl.disabled = true;
+            try {
+                const fd = new FormData();
+                fd.append('file', f);
+                const json = await ca_api('upload/file', { method: 'POST', body: fd });
+                tr.dataset.link = json.link || '';
+                setStatus('Uploaded', 'ok');
+            } catch (e) {
+                // File storage not being configured is the common case here — say so plainly.
+                setStatus(/not configured|not available/i.test(e.message || '')
+                    ? 'File storage is not set up on this server (DO_SPACES_* in .env).'
+                    : (e.message || 'Upload failed.'), 'bad');
+                nameShown.textContent = '';
+                pickEl.textContent = 'Choose File';
+                fileEl.value = '';
+            } finally {
+                tr.dataset.uploading = '';
+                pickEl.disabled = false;
+            }
+        });
+    }
+    $ca('ca-docs').appendChild(tr);
 }
 
-/* The {document_name, link} pairs of every row whose file actually uploaded. */
+/* True while a chosen file is still uploading — Save waits for it, or the document would be dropped. */
+function ca_docsUploading() {
+    return !!$ca('ca-docs').querySelector('tr[data-uploading="1"]');
+}
+
+/* The {document_name, link} pairs of every row that has something to link: a file that uploaded, or a pasted link. */
 function ca_collectDocs() {
-    return Array.from($ca('ca-docs').querySelectorAll('.ca-doc-row'))
-        .map(row => ({ document_name: row.querySelector('.ca-doc-name').value.trim(), link: row.dataset.link || '' }))
-        .filter(d => d.link);
+    return Array.from($ca('ca-docs').querySelectorAll('tr')).map(tr => {
+        const isLink = tr.dataset.mode === 'link';
+        const link = isLink ? (tr.querySelector('.ca-doc-link')?.value.trim() || '') : (tr.dataset.link || '');
+        const name = tr.querySelector('.ca-doc-name').value.trim() || (isLink ? 'Document link' : 'Document');
+        return { document_name: name, link };
+    }).filter(d => d.link);
 }
 
 /* ── Save ────────────────────────────────────────────────────
@@ -621,6 +734,8 @@ async function ca_save(andSubmit) {
         ca_showErr(`Authorized amount per cycle cannot exceed the officer's approved accountability of ${ca_money(ca_accountability)}.`);
         return;
     }
+
+    if (ca_docsUploading()) { ca_showErr('Wait for the documents to finish uploading.'); return; }
 
     $ca('ca-save').disabled = true;
     $ca('ca-submit').disabled = true;

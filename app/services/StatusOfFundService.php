@@ -149,7 +149,7 @@ class StatusOfFundService
              JOIN (SELECT a2.dv_id, SUM(e2.amount) AS total
                      FROM {$this->tableEarmark} e2
                      JOIN {$this->tableAllocation} a2 ON a2.allocation_id = e2.allocation_id AND a2.deleted_at IS NULL AND UPPER(a2.allocation_type) IN ('RFA', 'LAA')
-                    WHERE e2.status = 'converted' AND a2.dv_id IS NOT NULL
+                    WHERE e2.status = 'converted' AND e2.office = 'main' AND a2.dv_id IS NOT NULL
                     GROUP BY a2.dv_id) tot ON tot.dv_id = a.dv_id
              JOIN {$this->tableLines} li ON li.budget_line_item_id = e.budget_line_item_id
              JOIN {$this->tableBudgetReq} br ON br.budget_reference_number = li.budget_reference_number
@@ -157,7 +157,7 @@ class StatusOfFundService
              LEFT JOIN {$this->tableBudgetReqProgram} brpg ON brpg.budget_req_program_id = brpj.budget_req_program_id
              LEFT JOIN {$this->tableProgram} pg ON pg.program_code = brpg.program_code
              LEFT JOIN {$this->tableTypeOfFund} tof ON tof.type_of_fund_id = li.type_of_fund_id
-             WHERE e.status = 'converted'
+             WHERE e.status = 'converted' AND e.office = 'main'
                {$this->notSaroLinkedSql()}
              GROUP BY br.fiscal_yr, brpg.program_code, pg.program_name, 4",
             'DB'
@@ -658,9 +658,9 @@ class StatusOfFundService
              LEFT JOIN (SELECT a2.dv_id, SUM(e2.amount) AS total
                           FROM {$this->tableEarmark} e2
                           JOIN {$this->tableAllocation} a2 ON a2.allocation_id = e2.allocation_id AND a2.deleted_at IS NULL AND UPPER(a2.allocation_type) IN ('RFA', 'LAA')
-                         WHERE e2.status = 'converted' AND a2.dv_id IS NOT NULL
+                         WHERE e2.status = 'converted' AND e2.office = 'main' AND a2.dv_id IS NOT NULL
                          GROUP BY a2.dv_id) tot ON tot.dv_id = a.dv_id
-             WHERE e.status = 'converted' AND {$scope}
+             WHERE e.status = 'converted' AND e.office = 'main' AND {$scope}
              GROUP BY a.allocation_id, a.allocation_type, a.allocation_number, a.request_referrence_no, a.description, a.requesting_rc_id, rc.rc_name, rc.rc_code,
                       v.vendor_name, dv.dv_id, dv.dv_no, dv.claimant_name, dv.gross_amount, dst.name".($saroId > 0 ? ', a.fund_tracking_id' : '').'
              ORDER BY a.allocation_id',

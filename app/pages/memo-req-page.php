@@ -428,6 +428,15 @@ function mrq_openFromUrl() {
     mrq_pendingPcfId = Number(url.searchParams.get('pcf')) || null;
     // ?pcr=: the petty cash REPLENISHMENT this RFA is raised for (Petty Cash Voucher tab -> Replenish -> Create RFA); written onto it once the RFA saves.
     mrq_pendingPcrId = Number(url.searchParams.get('pcr')) || null;
+    // ?ca= (with ?type=LAA): the Cash Advance authority this LAA is raised for (Cash Advance page -> Release Requests ->
+    // Request for Release of Cash); linked to it once the LAA saves. ?type= is read here and dropped, then handed to the form
+    // as an option, so the LAA preset does not outlive this one open.
+    mrq_pendingCaId = Number(url.searchParams.get('ca')) || null;
+    const allocType = (url.searchParams.get('type') || '').trim().toUpperCase();
+    const maxAmount = Number(url.searchParams.get('max')) || 0;   // ?max=: ceiling on the LAA's total (the authority's amount per cycle)
+    url.searchParams.delete('max');
+    url.searchParams.delete('ca');
+    url.searchParams.delete('type');
     url.searchParams.delete('pcr');
     url.searchParams.delete('open');
     url.searchParams.delete('coe');
@@ -439,7 +448,10 @@ function mrq_openFromUrl() {
     history.replaceState(null, '', url);
     if (want === 'new') {
         // A petty cash RFA (?pcf= establishing a fund, ?pcr= replenishing one) has no Requirements Checklist to fill in.
-        mrq_new(coe ? { directCoe: true, requestedAmount: amount, payeeName: payee, description: desc, coeLines: Array.isArray(coeLines) ? coeLines : [], hideChecklist: !!(mrq_pendingPcfId || mrq_pendingPcrId) } : undefined);
+        const opts = coe ? { directCoe: true, requestedAmount: amount, payeeName: payee, description: desc, coeLines: Array.isArray(coeLines) ? coeLines : [], hideChecklist: !!(mrq_pendingPcfId || mrq_pendingPcrId) } : {};
+        if (allocType === 'LAA' || allocType === 'RFA') opts.allocationType = allocType;
+        if (mrq_pendingCaId && maxAmount > 0) opts.maxAmount = maxAmount;
+        mrq_new(Object.keys(opts).length ? opts : undefined);
     } else {
         mrq_edit(id);
     }
@@ -806,6 +818,7 @@ function mrq_goTo(page) { if (page >= 1) { mrq_page = page; mrq_load(); } }
    can never be attached to a fund it has nothing to do with. */
 let mrq_pendingPcfId = null;
 let mrq_pendingPcrId = null;   // the petty cash replenishment this RFA is raised for (?pcr=)
+let mrq_pendingCaId = null;    // the cash advance authority this LAA is raised for (?ca=)
 
 /* Called by the form modal after a successful save (budget-allocation-form.php's cbaAfterSave()). The
    form itself knows nothing about petty cash — this is where that knowledge lives.
@@ -819,8 +832,22 @@ let mrq_pendingPcrId = null;   // the petty cash replenishment this RFA is raise
 async function mrq_onMemoSaved({ allocationId, edit }) {
     const pcfId = mrq_pendingPcfId;
     const pcrId = mrq_pendingPcrId;
+    const caId  = mrq_pendingCaId;
     mrq_pendingPcfId = null;
     mrq_pendingPcrId = null;
+    mrq_pendingCaId  = null;
+    if (caId && allocationId && !edit) {
+        try {
+            await mrq_request(`${MRQ_BASE}/cash-advances/releases/${encodeURIComponent(caId)}`, {
+                method : 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body   : JSON.stringify({ allocation_id: allocationId }),
+            });
+            mrq_toast('Linked to the cash advance authority.', 'success');
+        } catch (e) {
+            mrq_toast(`The LAA was saved, but it could not be linked to the cash advance: ${e.message}`, 'warning');
+        }
+    }
     if (pcrId && allocationId && !edit) {
         try {
             await mrq_request(`${MRQ_BASE}/petty-cash-vouchers/replenishments/${encodeURIComponent(pcrId)}/rfa`, {
@@ -857,6 +884,9 @@ function mrq_new(opts) {
         mrq_toast('The memo request form could not be loaded. Please refresh the page.', 'error');
         return;
     }
+    // A cash advance link is only for the open that arrived with ?ca= (which passes the LAA preset); any other
+    // "New" must not inherit it from an earlier open that was cancelled.
+    if (!(opts && opts.allocationType === 'LAA')) mrq_pendingCaId = null;
     window.cbaModal.open(null, opts);
 }
 
@@ -868,6 +898,7 @@ function mrq_edit(id) {
         mrq_toast('The memo request form could not be loaded. Please refresh the page.', 'error');
         return;
     }
+    mrq_pendingCaId = null;
     window.cbaModal.open(id);
 }
 

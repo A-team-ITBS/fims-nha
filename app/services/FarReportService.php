@@ -440,9 +440,9 @@ class FarReportService
                          SELECT SUM(e2.amount) AS total
                          FROM fims.budget_line_item_earmark e2
                          JOIN fims.budget_allocation a2 ON a2.allocation_id = e2.allocation_id AND a2.deleted_at IS NULL AND UPPER(a2.allocation_type) IN ('RFA', 'LAA')
-                         WHERE e2.status = 'converted' AND a2.dv_id = a.dv_id
+                         WHERE e2.status = 'converted' AND e2.office = 'main' AND a2.dv_id = a.dv_id
                      ) dvt ON dvt.total > 0
-                     WHERE e.status = 'converted'
+                     WHERE e.status = 'converted' AND e.office = 'main'
                        AND COALESCE(dv.treasury_released_at, dv.updated_at)::date <= {$this->q($monthEnd)}
                  ) s
                  GROUP BY s.program_code, s.project_code",

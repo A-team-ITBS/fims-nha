@@ -38,6 +38,13 @@ namespace PHPMaker2024\FIMS\Service;
  * is what lets "Revised - CBA Requested = Available" (the COB sheet's identity) and this class's
  * own available_amount agree.
  *
+ * OFFICE: every earmark row is `office = 'main'` (the main office's reservations / draws — the default) or `office = 'region'` (a regional cash advance's own
+ *   RFA/LAA, raised against cash a release already obligated — it uses the same statuses). Every reader that sums earmark rows for the main office's
+ *   balances MUST filter `office = 'main'`, or a region's spending is counted a second time on top of the release that obligated it (migration 110).
+ *
+ * REGION COLUMNS: budget_line_items.region_obligation / region_disbursement (migration 111) are what a region has committed / paid on its own cash advance RFA/LAAs.
+ *   They are NOT part of any figure here — the cash was already obligated by the release (`obligation`) — and are written only by BudgetLineItemService::region*().
+ *
  * LOCKING CONTRACT: a `SELECT ... FOR UPDATE` on a budget_line_items row is a mutex for its
  * earmark rows ONLY because every writer of those earmark rows takes that lock FIRST, in
  * ascending budget_line_item_id order (across every line item one call touches, when it touches
@@ -97,6 +104,7 @@ final class BudgetLineBalanceSql
         return "COALESCE((SELECT SUM(e.amount) FROM {$earmarkTable} e
                            JOIN {$allocationTable} a ON a.allocation_id = e.allocation_id AND a.deleted_at IS NULL
                           WHERE e.budget_line_item_id = {$li}.budget_line_item_id
+                            AND e.office = 'main'
                             AND (e.status = 'active' OR (e.status = 'converted' AND UPPER(a.allocation_type) IN ('RFA', 'LAA')))
                          ), 0)";
     }
@@ -129,6 +137,7 @@ final class BudgetLineBalanceSql
                                           THEN e.original_amount END), 0) AS cba_original
                 FROM {$earmarkTable} e
                 JOIN {$allocationTable} a ON a.allocation_id = e.allocation_id AND a.deleted_at IS NULL
+                WHERE e.office = 'main'
                 GROUP BY e.budget_line_item_id";
     }
 

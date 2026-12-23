@@ -336,7 +336,7 @@ class DisbursementVoucherService
                             st.name AS status_name
                      FROM {$this->tableRfa} a
                      LEFT JOIN {$this->tableSettingsStatus} st ON st.id = a.status_id
-                     WHERE a.allocation_id = " . (int) $rfaId . " AND a.allocation_type = 'RFA'",
+                     WHERE a.allocation_id = " . (int) $rfaId . " AND a.allocation_type IN ('RFA', 'LAA')",
                     'DB'
                 );
                 if (!$rfa) {
@@ -1186,11 +1186,11 @@ class DisbursementVoucherService
                    FROM {$this->table} dv
                    LEFT JOIN {$this->tableSettingsStatus} st ON st.id = dv.status_id
                    CROSS JOIN LATERAL unnest(dv.rfa_allocation_ids) AS cited(allocation_id)
-                   JOIN fims.budget_line_item_earmark e ON e.allocation_id = cited.allocation_id AND e.status = 'converted'
+                   JOIN fims.budget_line_item_earmark e ON e.allocation_id = cited.allocation_id AND e.status = 'converted' AND e.office = 'main'
                    JOIN {$this->tableRfa} a ON a.allocation_id = e.allocation_id AND a.deleted_at IS NULL AND UPPER(a.allocation_type) IN ('RFA', 'LAA')
                    CROSS JOIN LATERAL (SELECT SUM(e2.amount) AS total
                                          FROM unnest(dv.rfa_allocation_ids) AS c2(allocation_id)
-                                         JOIN fims.budget_line_item_earmark e2 ON e2.allocation_id = c2.allocation_id AND e2.status = 'converted') tot
+                                         JOIN fims.budget_line_item_earmark e2 ON e2.allocation_id = c2.allocation_id AND e2.status = 'converted' AND e2.office = 'main') tot
                   WHERE e.budget_line_item_id IN (" . implode(',', $lineIds) . ")
                     AND dv.admin_fee_id IS NULL
                     AND COALESCE(st.name, '') NOT IN ('CANCELLED', 'REJECTED'){$notThis}",
@@ -1233,7 +1233,7 @@ class DisbursementVoucherService
             $out['fund_saro'] = App\ExecuteRow(
                 "SELECT ft.id, ft.reference_id, ft.unreleased FROM {$this->tableRfa} a
                  JOIN {$this->tableFundTracking} ft ON ft.id = a.fund_tracking_id AND ft.deleted_at IS NULL
-                 WHERE a.allocation_type = 'RFA' AND a.allocation_id IN ({$in}) ORDER BY a.allocation_id LIMIT 1",
+                 WHERE a.allocation_type IN ('RFA', 'LAA') AND a.allocation_id IN ({$in}) ORDER BY a.allocation_id LIMIT 1",
                 'DB'
             ) ?: null;
             if ($out['fund_saro']) {
@@ -1272,7 +1272,7 @@ class DisbursementVoucherService
             // Only Approved RFAs can fund a DV (a Draft / For Review / Returned one has no allotment yet) — except an
             // RFA the DV being edited already cites, so its chip still shows.
             $approved = "a.status_id = (SELECT id FROM {$this->tableSettingsStatus} WHERE status_for = 'budget_allocation' AND name = 'Approved' LIMIT 1)";
-            $where = ["a.allocation_type = 'RFA'",
+            $where = ["a.allocation_type IN ('RFA', 'LAA')",
                 $excludeDvId !== null ? "({$approved} OR a.allocation_id IN (SELECT unnest(rfa_allocation_ids) FROM {$this->table} WHERE dv_id = {$excludeDvId}))" : $approved];
             if (!empty($filters['fiscal_yr'])) {
                 $where[] = 'a.fiscal_year = ' . (int) $filters['fiscal_yr'];
@@ -1411,7 +1411,7 @@ class DisbursementVoucherService
     {
         $id = App\ExecuteScalar(
             "SELECT a.fund_tracking_id FROM {$this->tableRfa} a
-             WHERE a.allocation_type = 'RFA' AND a.fund_tracking_id IS NOT NULL
+             WHERE a.allocation_type IN ('RFA', 'LAA') AND a.fund_tracking_id IS NOT NULL
                AND a.allocation_id IN (SELECT unnest(rfa_allocation_ids) FROM {$this->table} WHERE dv_id = {$dvId})
              ORDER BY a.allocation_id LIMIT 1",
             'DB'
@@ -1462,7 +1462,7 @@ class DisbursementVoucherService
                  LEFT JOIN {$this->tableRc}             rc ON rc.rc_id = a.requesting_rc_id
                  LEFT JOIN {$this->tableVendor}         v  ON v.vendor_id = a.vendor_id
                  LEFT JOIN {$this->tableBudgetCategory} bc ON bc.budget_category_id = a.category_id
-                 WHERE a.allocation_id = {$id} AND a.allocation_type = 'RFA'",
+                 WHERE a.allocation_id = {$id} AND a.allocation_type IN ('RFA', 'LAA')",
                 'DB'
             );
             if (!$rfa) {
@@ -1866,7 +1866,7 @@ class DisbursementVoucherService
                      LEFT JOIN {$this->tableRc}             rc ON rc.rc_id = a.requesting_rc_id
                      LEFT JOIN {$this->tableVendor}         v  ON v.vendor_id = a.vendor_id
                      LEFT JOIN {$this->tableBudgetCategory} bc ON bc.budget_category_id = a.category_id
-                     WHERE a.allocation_type = 'RFA' AND a.allocation_id IN (SELECT unnest(rfa_allocation_ids) FROM {$this->table} WHERE dv_id = {$dvId})
+                     WHERE a.allocation_type IN ('RFA', 'LAA') AND a.allocation_id IN (SELECT unnest(rfa_allocation_ids) FROM {$this->table} WHERE dv_id = {$dvId})
                      ORDER BY a.allocation_id",
                     'DB'
                 ) ?: []
@@ -1894,7 +1894,7 @@ class DisbursementVoucherService
                  FROM {$this->tableRfa} a
                  JOIN {$this->tableFundTracking} ft ON ft.id = a.fund_tracking_id AND ft.deleted_at IS NULL
                  LEFT JOIN {$this->tableBankAccounts} ba ON ba.bank_account_id = ft.bank_account_id
-                 WHERE a.allocation_type = 'RFA' AND a.fund_tracking_id IS NOT NULL
+                 WHERE a.allocation_type IN ('RFA', 'LAA') AND a.fund_tracking_id IS NOT NULL
                    AND a.allocation_id IN (SELECT unnest(rfa_allocation_ids) FROM {$this->table} WHERE dv_id = {$dvId})
                  ORDER BY a.allocation_id
                  LIMIT 1",

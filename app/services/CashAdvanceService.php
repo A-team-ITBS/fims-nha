@@ -29,7 +29,10 @@ use PHPMaker2024\FIMS as App;
  * deleted only while it is DRAFT or RETURNED. Saving a draft only needs the officer, region and fiscal year;
  * submit() applies the full rules (validateForSubmit()).
  *
- * NOT HERE YET: the Request for Release (-> LAA), the DV / check postings, the region's Confirmation of
+ * RELEASE REQUESTS  each one is an LAA raised in the RFA/LAA module and linked here (fims.cash_advance_releases,
+ * linkRelease() / fetchReleases()); the LAA total is held to authorized_amount.
+ *
+ * NOT HERE YET: the DV / check postings, the region's Confirmation of
  * Receipt and Cash in Bank register, utilization, and Liquidation. They refer back to this row by
  * cash_advance_id / ca_number.
  */
@@ -41,6 +44,7 @@ class CashAdvanceService
     private string $tableTypeOfFund = 'fims.type_of_fund';
     private string $tableStatus = 'fims.settings_status';
     private string $tableBank = 'fims.bank_accounts';
+    private string $tableRelease = 'fims.cash_advance_releases';
 
     /** This module's rows in fims.settings_status and fims.status_change_log. */
     public const STATUS_FOR = 'cash_advance';
@@ -744,5 +748,294 @@ class CashAdvanceService
 
             return $this->fail('Failed to delete the cash advance.');
         }
+    }
+
+    // -----------------------------------------------------------------------
+    // Requests for Release of Cash — the LAAs raised against an authority
+    // -----------------------------------------------------------------------
+
+    /**
+     * Links an LAA just raised in the RFA/LAA module to this authority (POST /cash-advances/releases/{id}
+     * { allocation_id }). The authority must be Approved; the allocation must be an LAA, not linked to another
+     * authority, and its total requested amount must not pass the authority's amount per cycle.
+     */
+    public function linkRelease(int|string $id, int|string $allocationId, ?int $userId = null): array
+    {
+        try {
+            $id = (int) $id;
+            $allocationId = (int) $allocationId;
+            if ($allocationId <= 0) {
+                return $this->fail('Choose the LAA to link.');
+            }
+            $r = App\ExecuteRow(
+                "SELECT ca.ca_number, ca.authorized_amount, st.status_code FROM {$this->table} ca
+                 LEFT JOIN {$this->tableStatus} st ON st.id = ca.status_id
+                 WHERE ca.cash_advance_id = {$id} AND ca.deleted_at IS NULL",
+                'DB'
+            );
+            if (!$r) {
+                return $this->fail("Cash advance #{$id} not found.");
+            }
+            if (strtoupper((string) $r['status_code']) !== self::STATUS_APPROVED) {
+                return $this->fail('A release can only be requested against an Approved cash advance.');
+            }
+            $alloc = (new BudgetAllocationService())->fetchById($allocationId);
+            if (empty($alloc['success'])) {
+                return $this->fail("Memo request #{$allocationId} not found.");
+            }
+            $a = $alloc['data'];
+            if (strtoupper((string) ($a['allocation_type'] ?? '')) !== 'LAA') {
+                return $this->fail('Only an LAA can be linked as a Request for Release of Cash.');
+            }
+            $taken = App\ExecuteRow(
+                "SELECT ca.ca_number FROM {$this->tableRelease} r JOIN {$this->table} ca ON ca.cash_advance_id = r.cash_advance_id
+                 WHERE r.allocation_id = {$allocationId}",
+                'DB'
+            );
+            if ($taken) {
+                return $this->fail("This LAA is already linked to cash advance {$taken['ca_number']}.");
+            }
+            $requested = (float) ($a['requested_total'] ?? 0);
+            $cap = (float) $r['authorized_amount'];
+            if ($cap > 0 && $requested > $cap + 0.004) {
+                return $this->fail('The LAA total (₱' . number_format($requested, 2) . ') is more than the authorized amount per cycle (₱' . number_format($cap, 2) . ').');
+            }
+            App\Execute(
+                "INSERT INTO {$this->tableRelease} (cash_advance_id, allocation_id, created_by)
+                 VALUES ({$id}, {$allocationId}, " . ($userId !== null ? (int) $userId : 'NULL') . ')',
+                'DB'
+            );
+
+            return ['success' => true, 'message' => "LAA linked to cash advance {$r['ca_number']}."];
+        } catch (\Throwable $e) {
+            App\LogError('CashAdvanceService::linkRelease ' . $e->getMessage());
+
+            return $this->fail('Failed to link the LAA to the cash advance.');
+        }
+    }
+
+    /** The release requests (LAAs) of every authority in the caller's scope, newest first; $caId limits it to one authority. */
+    public function fetchReleases(?int $caId = null, string $scopeRcId = ''): array
+    {
+        try {
+            $where = ['ca.deleted_at IS NULL'];
+            if ($caId !== null && $caId > 0) {
+                $where[] = "r.cash_advance_id = {$caId}";
+            }
+            if (trim($scopeRcId) !== '') {
+                $ids = GlobalService::getRcIdsInScope($scopeRcId) ?: [$scopeRcId];
+                $where[] = 'ca.rc_id IN (' . implode(', ', array_map(fn ($i) => $this->str((string) $i), $ids)) . ')';
+            }
+            $rows = App\ExecuteRows(
+                "SELECT r.cash_advance_release_id, r.cash_advance_id, r.allocation_id, r.created_at,
+                        ca.ca_number, ca.authorized_amount, ca.release_frequency, ca.rc_id, rc.rc_code, rc.rc_name,
+                        " . self::FULL_NAME_SQL . " AS officer_name,
+                        -- the Disbursement Voucher raised against the LAA (not cancelled): the DV draws on it through rfa_allocation_ids
+                        dvx.dv_id, dvx.dv_no, dvx.dv_status, dvx.net_amount AS dv_net_amount,
+                        r.confirmed_at, r.date_credited, r.amount_received, r.confirmation_remarks
+                 FROM {$this->tableRelease} r
+                 JOIN {$this->table} ca ON ca.cash_advance_id = r.cash_advance_id
+                 JOIN {$this->tableOfficer} ao ON ao.accountable_officer_id = ca.accountable_officer_id
+                 LEFT JOIN {$this->tableRc} rc ON rc.rc_id = ca.rc_id
+                 LEFT JOIN LATERAL (
+                     SELECT dv.dv_id, dv.dv_no, dv.net_amount, dvst.name AS dv_status
+                       FROM fims.disbursement_vouchers dv
+                       LEFT JOIN fims.settings_status dvst ON dvst.id = dv.status_id
+                      WHERE r.allocation_id = ANY(dv.rfa_allocation_ids) AND dv.admin_fee_id IS NULL AND COALESCE(dvst.name, '') <> 'CANCELLED'
+                      ORDER BY dv.dv_id DESC LIMIT 1
+                 ) dvx ON TRUE
+                 WHERE " . implode(' AND ', $where) . ' ORDER BY r.cash_advance_release_id DESC LIMIT 500',
+                'DB'
+            ) ?: [];
+
+            // The LAA's own facts live with the LAA (status and total come from the same reader the RFA/LAA page uses).
+            $budget = new BudgetAllocationService();
+            foreach ($rows as &$row) {
+                $alloc = $budget->fetchById((int) $row['allocation_id']);
+                $a = !empty($alloc['success']) ? $alloc['data'] : [];
+                $row['request_referrence_no'] = $a['request_referrence_no'] ?? null;
+                $row['allocation_number'] = $a['allocation_number'] ?? null;
+                $row['requested_total'] = (float) ($a['requested_total'] ?? 0);
+                $row['status_name'] = $a['status_name'] ?? null;
+                $row['status_color'] = $a['status_color'] ?? null;
+                // The region's Confirmation of Receipt: once the DV that releases the cash is RELEASED the cash is on its way to the
+                // region's bank account ("For Confirmation") until the region confirms it.
+                $row['receipt_state'] = $row['confirmed_at'] !== null ? 'CONFIRMED'
+                    : (strtoupper((string) ($row['dv_status'] ?? '')) === 'RELEASED' ? 'FOR_CONFIRMATION' : null);
+            }
+            unset($row);
+
+            return ['success' => true, 'data' => $rows];
+        } catch (\Throwable $e) {
+            App\LogError('CashAdvanceService::fetchReleases ' . $e->getMessage());
+
+            return $this->fail('Failed to load the release requests.');
+        }
+    }
+
+    /**
+     * The region's Confirmation of Receipt for one release (POST /cash-advances/releases/confirm/{releaseId}
+     * { date_credited, amount_received, certified, remarks? }). Allowed once the DV that releases the LAA's cash is RELEASED, and
+     * only once; $scopeRcId limits it to the caller's own region (a region confirms its own cash, nobody else's).
+     */
+    public function confirmReceipt(int|string $releaseId, array $body, ?int $userId = null, string $scopeRcId = ''): array
+    {
+        try {
+            $releaseId = (int) $releaseId;
+            $row = App\ExecuteRow(
+                "SELECT r.cash_advance_release_id, r.allocation_id, r.confirmed_at, ca.ca_number, ca.rc_id, dvx.dv_no, dvx.dv_status
+                 FROM {$this->tableRelease} r
+                 JOIN {$this->table} ca ON ca.cash_advance_id = r.cash_advance_id AND ca.deleted_at IS NULL
+                 LEFT JOIN LATERAL (
+                     SELECT dv.dv_no, dvst.name AS dv_status
+                       FROM fims.disbursement_vouchers dv
+                       LEFT JOIN fims.settings_status dvst ON dvst.id = dv.status_id
+                      WHERE r.allocation_id = ANY(dv.rfa_allocation_ids) AND dv.admin_fee_id IS NULL AND COALESCE(dvst.name, '') <> 'CANCELLED'
+                      ORDER BY dv.dv_id DESC LIMIT 1
+                 ) dvx ON TRUE
+                 WHERE r.cash_advance_release_id = {$releaseId}",
+                'DB'
+            );
+            if (!$row) {
+                return $this->fail("Release request #{$releaseId} not found.");
+            }
+            if (trim($scopeRcId) !== '') {
+                $ids = GlobalService::getRcIdsInScope($scopeRcId) ?: [$scopeRcId];
+                if (!in_array((string) $row['rc_id'], array_map('strval', $ids), true)) {
+                    return $this->fail('Only the region that holds this cash advance can confirm receipt of its cash.');
+                }
+            }
+            if ($row['confirmed_at'] !== null) {
+                return $this->fail('Receipt of this release has already been confirmed.');
+            }
+            if (strtoupper((string) ($row['dv_status'] ?? '')) !== 'RELEASED') {
+                return $this->fail('The cash can be confirmed only after its Disbursement Voucher is Released.');
+            }
+
+            $date = $this->sqlDateOrNull($body['date_credited'] ?? null);
+            if ($date === false || $date === 'NULL') {
+                return $this->fail('Enter the actual date the cash was credited to the bank account.');
+            }
+            if (trim((string) $body['date_credited']) > date('Y-m-d')) {
+                return $this->fail('The date credited cannot be in the future.');
+            }
+            $amount = $this->amount($body['amount_received'] ?? 0);
+            if ($amount <= 0) {
+                return $this->fail('Enter the actual amount received.');
+            }
+            if (empty($body['certified'])) {
+                return $this->fail('Tick the certification to confirm receipt.');
+            }
+            $remarks = trim((string) ($body['remarks'] ?? ''));
+
+            App\Execute(
+                "UPDATE {$this->tableRelease} SET confirmed_at = CURRENT_TIMESTAMP, confirmed_by = " . ($userId !== null && $userId > 0 ? (int) $userId : 'NULL')
+                . ", date_credited = {$date}, amount_received = {$amount}, confirmation_remarks = " . $this->sqlStrOrNull($remarks)
+                . " WHERE cash_advance_release_id = {$releaseId}",
+                'DB'
+            );
+
+            return ['success' => true, 'message' => "Receipt of the cash for {$row['ca_number']} confirmed (₱" . number_format($amount, 2) . ').'];
+        } catch (\Throwable $e) {
+            App\LogError('CashAdvanceService::confirmReceipt ' . $e->getMessage());
+
+            return $this->fail('Failed to confirm receipt of the cash.');
+        }
+    }
+
+    // -----------------------------------------------------------------------
+    // Reference LAA — what a region's own RFA is raised against (budget_allocation.ref_id, migration 112)
+    // -----------------------------------------------------------------------
+
+    /** SQL list of the given RC and every RC above it (its region, then up) — the offices whose cash advance a user of $rcId may spend from. */
+    private function rcAncestorsSql(string $rcId): string
+    {
+        return "(WITH RECURSIVE up AS (
+                    SELECT rc_id, parent_rc_id FROM fims.responsibility_code WHERE rc_id = " . $this->str($rcId) . "
+                    UNION
+                    SELECT p.rc_id, p.parent_rc_id FROM fims.responsibility_code p JOIN up ON p.rc_id = up.parent_rc_id
+                ) SELECT rc_id FROM up)";
+    }
+
+    /**
+     * The release LAAs a regional user may reference on an RFA (GET /cash-advances/release-options): the releases of an Approved cash advance of the
+     * user's own region whose receipt the region has CONFIRMED and that still have cash left — confirmed amount received minus what the RFAs already
+     * raised against that LAA have asked for. $excludeAllocationId is the RFA being edited, so its own request does not count against its own balance.
+     */
+    public function releaseOptions(string $ownRcId, ?int $excludeAllocationId = null): array
+    {
+        try {
+            if (trim($ownRcId) === '') {
+                return ['success' => true, 'data' => []];   // a user with no RC is nobody's region
+            }
+            $rows = App\ExecuteRows(
+                "SELECT r.cash_advance_release_id, r.allocation_id, r.amount_received, r.date_credited,
+                        a.request_referrence_no, a.allocation_number, ca.cash_advance_id, ca.ca_number, " . self::FULL_NAME_SQL . " AS officer_name
+                 FROM {$this->tableRelease} r
+                 JOIN {$this->table} ca ON ca.cash_advance_id = r.cash_advance_id AND ca.deleted_at IS NULL
+                 JOIN {$this->tableStatus} st ON st.id = ca.status_id AND st.status_code = '" . self::STATUS_APPROVED . "'
+                 JOIN {$this->tableOfficer} ao ON ao.accountable_officer_id = ca.accountable_officer_id
+                 JOIN fims.budget_allocation a ON a.allocation_id = r.allocation_id AND a.deleted_at IS NULL
+                 WHERE r.confirmed_at IS NOT NULL AND ca.rc_id IN " . $this->rcAncestorsSql($ownRcId) . '
+                 ORDER BY r.cash_advance_release_id DESC',
+                'DB'
+            ) ?: [];
+
+            $budget = new BudgetAllocationService();
+            $out = [];
+            foreach ($rows as $row) {
+                $used = $budget->referenceUsedTotal((int) $row['allocation_id'], $excludeAllocationId);
+                $row['used_amount'] = $used;
+                $row['remaining'] = round((float) $row['amount_received'] - $used, 2);
+                if ($row['remaining'] > 0) {
+                    $out[] = $row;
+                }
+            }
+
+            return ['success' => true, 'data' => $out];
+        } catch (\Throwable $e) {
+            App\LogError('CashAdvanceService::releaseOptions ' . $e->getMessage());
+
+            return $this->fail('Failed to load the cash advance releases.');
+        }
+    }
+
+    /**
+     * Is this RFA allowed to reference that release LAA, for that total? null = yes, otherwise the reason. Run when the RFA is saved and again when it is
+     * approved. $requestingRcId is the RFA's own requesting office; $excludeAllocationId the RFA itself (it must not count against its own balance).
+     */
+    public function checkRegionalReference(int $refAllocationId, string $requestingRcId, float $total, ?int $excludeAllocationId = null): ?string
+    {
+        $row = App\ExecuteRow(
+            "SELECT r.amount_received, r.confirmed_at, ca.ca_number, ca.rc_id, st.status_code, a.allocation_type
+             FROM {$this->tableRelease} r
+             JOIN {$this->table} ca ON ca.cash_advance_id = r.cash_advance_id AND ca.deleted_at IS NULL
+             LEFT JOIN {$this->tableStatus} st ON st.id = ca.status_id
+             JOIN fims.budget_allocation a ON a.allocation_id = r.allocation_id AND a.deleted_at IS NULL
+             WHERE r.allocation_id = {$refAllocationId}",
+            'DB'
+        );
+        if (!$row || strtoupper((string) $row['allocation_type']) !== 'LAA') {
+            return 'The reference LAA is not the release of a cash advance.';
+        }
+        if (strtoupper((string) $row['status_code']) !== self::STATUS_APPROVED) {
+            return "Cash advance {$row['ca_number']} is not Approved.";
+        }
+        if ($row['confirmed_at'] === null) {
+            return "The region has not confirmed receipt of the cash for {$row['ca_number']} yet.";
+        }
+        $mine = trim($requestingRcId) !== '' && (bool) App\ExecuteScalar(
+            'SELECT 1 WHERE ' . $this->str((string) $row['rc_id']) . ' IN ' . $this->rcAncestorsSql($requestingRcId),
+            'DB'
+        );
+        if (!$mine) {
+            return "Cash advance {$row['ca_number']} belongs to another region.";
+        }
+        $left = round((float) $row['amount_received'] - (new BudgetAllocationService())->referenceUsedTotal($refAllocationId, $excludeAllocationId), 2);
+        if ($total > $left + 0.004) {
+            return 'The total Requested Amount (₱' . number_format($total, 2) . ') is more than what is left on the reference LAA (₱' . number_format(max($left, 0), 2) . ').';
+        }
+
+        return null;
     }
 }
