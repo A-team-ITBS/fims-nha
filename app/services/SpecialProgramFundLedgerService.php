@@ -201,7 +201,7 @@ class SpecialProgramFundLedgerService
                   JOIN (SELECT a2.dv_id, SUM(e2.amount) AS total
                           FROM {$this->tEarmark} e2
                           JOIN {$this->tAlloc} a2 ON a2.allocation_id = e2.allocation_id AND a2.deleted_at IS NULL AND UPPER(a2.allocation_type) IN ('RFA', 'LAA')
-                         WHERE e2.status = 'converted' AND a2.dv_id IS NOT NULL
+                         WHERE e2.status = 'converted' AND e2.office = 'main' AND a2.dv_id IS NOT NULL
                          GROUP BY a2.dv_id) tot ON tot.dv_id = a.dv_id
                   JOIN {$this->tLines} li ON li.budget_line_item_id = e.budget_line_item_id
                   JOIN {$this->tBr} br ON br.budget_reference_number = li.budget_reference_number
@@ -209,7 +209,7 @@ class SpecialProgramFundLedgerService
                   LEFT JOIN {$this->tBrProg} brpg ON brpg.budget_req_program_id = brpj.budget_req_program_id
                   LEFT JOIN {$this->tProg} pg ON pg.program_code = brpg.program_code
                   LEFT JOIN {$this->tTof} tof ON tof.type_of_fund_id = li.type_of_fund_id
-                 WHERE e.status = 'converted'
+                 WHERE e.status = 'converted' AND e.office = 'main'
                    AND NOT EXISTS (SELECT 1 FROM {$this->tFt} fl WHERE fl.dv_id = dv.dv_id AND fl.deleted_at IS NULL)
                  GROUP BY a.dv_id, br.fiscal_yr, brpg.program_code, pg.program_name, 5";
     }

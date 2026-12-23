@@ -979,7 +979,7 @@ class BudgetLineItemService
         if ($type === 'RFA' || $type === 'LAA') {
             $converted = App\ExecuteRows(
                 "SELECT earmark_id, budget_line_item_id, budget_allocation_project_id, amount, source_earmark_id FROM {$this->tableEarmark}
-                 WHERE allocation_id = {$allocationId} AND status = 'converted'
+                 WHERE allocation_id = {$allocationId} AND status = 'converted' AND office = 'main'
                  ORDER BY budget_line_item_id, earmark_id FOR UPDATE",
                 'DB'
             ) ?: [];
@@ -989,7 +989,7 @@ class BudgetLineItemService
         } else {
             $held = App\ExecuteRows(
                 "SELECT earmark_id, budget_line_item_id, original_amount FROM {$this->tableEarmark}
-                 WHERE allocation_id = {$allocationId} AND balance_applied = TRUE AND status IN ('active', 'converted')
+                 WHERE allocation_id = {$allocationId} AND balance_applied = TRUE AND status IN ('active', 'converted') AND office = 'main'
                  ORDER BY earmark_id FOR UPDATE",
                 'DB'
             ) ?: [];
@@ -1006,7 +1006,7 @@ class BudgetLineItemService
 
         App\Execute(
             "UPDATE {$this->tableEarmark} SET status = 'released', released_at = COALESCE(released_at, CURRENT_TIMESTAMP)
-             WHERE allocation_id = {$allocationId} AND status IN ('active', 'converted')",
+             WHERE allocation_id = {$allocationId} AND status IN ('active', 'converted') AND office = 'main'",
             'DB'
         );
     }
@@ -1031,7 +1031,7 @@ class BudgetLineItemService
         try {
             $held = App\ExecuteRows(
                 "SELECT earmark_id, budget_line_item_id, original_amount FROM {$this->tableEarmark}
-                 WHERE allocation_id = {$allocationId} AND status = 'active' AND balance_applied = TRUE
+                 WHERE allocation_id = {$allocationId} AND status = 'active' AND balance_applied = TRUE AND office = 'main'
                  ORDER BY budget_line_item_id, earmark_id FOR UPDATE",
                 'DB'
             ) ?: [];
@@ -1047,7 +1047,7 @@ class BudgetLineItemService
 
             App\Execute(
                 "UPDATE {$this->tableEarmark} SET status = 'released', released_at = COALESCE(released_at, CURRENT_TIMESTAMP)
-                 WHERE allocation_id = {$allocationId} AND status = 'active'",
+                 WHERE allocation_id = {$allocationId} AND status = 'active' AND office = 'main'",
                 'DB'
             );
 
@@ -1086,7 +1086,7 @@ class BudgetLineItemService
         try {
             $rows = App\ExecuteRows(
                 "SELECT earmark_id, budget_line_item_id, amount FROM {$this->tableEarmark}
-                 WHERE allocation_id = {$allocationId} AND status = 'converted'
+                 WHERE allocation_id = {$allocationId} AND status = 'converted' AND office = 'main'
                  ORDER BY budget_line_item_id, earmark_id FOR UPDATE",
                 'DB'
             ) ?: [];
@@ -1556,5 +1556,212 @@ class BudgetLineItemService
         } catch (\Exception $e) {
             return ['success' => false, 'message' => $e->getMessage()];
         }
+    }
+
+    // -----------------------------------------------------------------------
+    // Regional cash advance utilization (fims.budget_line_items.region_obligation / region_disbursement)
+    //
+    // A cash advance is obligated and disbursed at the MAIN office (the release LAA: obligation + the DV). What the region then spends is its own
+    // RFA/LAA + DV, which must not charge the budget again — so these methods never touch `obligation`, the main earmark rows or available_amount.
+    // They write earmark rows with office = 'region' (same statuses as a main row; every main reader filters office = 'main' — see BudgetLineBalanceSql)
+    // and keep the two running totals beside `obligation`. Same locking contract as every other writer: the line's row first, ascending id.
+    // Callers run inside their own transaction (no BEGIN / COMMIT here); a failure result tells them to roll back.
+    // -----------------------------------------------------------------------
+
+    /** Per-line totals of a line_transaction, ascending by line id — the lock order. */
+    private function regionLineTotals(mixed $lineTransaction): array
+    {
+        $totals = [];
+        foreach ($this->parseLineTransaction($lineTransaction) as $line) {
+            $id = $line['budget_line_item_id'];
+            $totals[$id] = ($totals[$id] ?? 0) + $line['requested_amount'];
+        }
+        ksort($totals, SORT_NUMERIC);
+
+        return $totals;
+    }
+
+    /**
+     * A regional RFA/LAA's approval: one office = 'region' 'converted' earmark row per line, and region_obligation up by the same amount. No COB balance
+     * check and nothing taken from the line's available balance — the cash was already obligated by the release; the caller checks the amount against the
+     * cash advance's own balance instead. $budgetAllocationProjectId is the RFA/LAA's own project block. Idempotent per allocation: refuses a second
+     * obligation for an allocation that already has region rows.
+     */
+    public function regionObligate(int $allocationId, int $budgetAllocationProjectId, mixed $lineTransaction): array
+    {
+        $totals = $this->regionLineTotals($lineTransaction);
+        if (!$totals) {
+            return ['success' => true];
+        }
+        $already = (int) App\ExecuteScalar(
+            "SELECT COUNT(*) FROM {$this->tableEarmark} WHERE allocation_id = {$allocationId} AND office = 'region' AND status = 'converted'",
+            'DB'
+        );
+        if ($already > 0) {
+            return ['success' => false, 'message' => "Request #{$allocationId} is already obligated by its region."];
+        }
+        foreach ($totals as $lineItemId => $requested) {
+            if (!App\ExecuteRow("SELECT budget_line_item_id FROM {$this->table} WHERE budget_line_item_id = {$lineItemId} FOR UPDATE", 'DB')) {
+                return ['success' => false, 'message' => "Budget line item #{$lineItemId} no longer exists."];
+            }
+        }
+        foreach ($totals as $lineItemId => $requested) {
+            $amount = App\QuotedValue(round($requested, 2), DataType::NUMBER, 'DB');
+            App\Execute(
+                "INSERT INTO {$this->tableEarmark} (budget_line_item_id, allocation_id, budget_allocation_project_id, amount, original_amount, status, released_at, source_earmark_id, office)
+                 VALUES ({$lineItemId}, {$allocationId}, {$budgetAllocationProjectId}, {$amount}, {$amount}, 'converted', CURRENT_TIMESTAMP, NULL, 'region')",
+                'DB'
+            );
+            App\Execute("UPDATE {$this->table} SET region_obligation = region_obligation + {$amount} WHERE budget_line_item_id = {$lineItemId}", 'DB');
+        }
+
+        return ['success' => true];
+    }
+
+    /**
+     * Undoes regionObligate() for an allocation (it was deleted or returned after approval): its region rows are released and region_obligation comes
+     * back down. Refused when that would leave a line with more paid than committed — money already paid on it must be reversed first.
+     */
+    public function regionReverse(int $allocationId): array
+    {
+        $rows = App\ExecuteRows(
+            "SELECT earmark_id, budget_line_item_id, amount FROM {$this->tableEarmark}
+             WHERE allocation_id = {$allocationId} AND office = 'region' AND status = 'converted'
+             ORDER BY budget_line_item_id, earmark_id FOR UPDATE",
+            'DB'
+        ) ?: [];
+        $locked = [];
+        foreach ($rows as $row) {
+            $lineItemId = (int) $row['budget_line_item_id'];
+            if (!isset($locked[$lineItemId])) {
+                App\ExecuteRow("SELECT 1 FROM {$this->table} WHERE budget_line_item_id = {$lineItemId} FOR UPDATE", 'DB');
+                $locked[$lineItemId] = true;
+            }
+        }
+        foreach ($rows as $row) {
+            $lineItemId = (int) $row['budget_line_item_id'];
+            $amount = App\QuotedValue(round((float) $row['amount'], 2), DataType::NUMBER, 'DB');
+            $line = App\ExecuteRow("SELECT region_obligation, region_disbursement FROM {$this->table} WHERE budget_line_item_id = {$lineItemId}", 'DB');
+            if ($line && round((float) $line['region_obligation'] - (float) $row['amount'], 2) < round((float) $line['region_disbursement'], 2)) {
+                return ['success' => false, 'message' => "Budget line item #{$lineItemId} has region payments recorded against it — reverse those first."];
+            }
+            App\Execute("UPDATE {$this->table} SET region_obligation = GREATEST(0, region_obligation - {$amount}) WHERE budget_line_item_id = {$lineItemId}", 'DB');
+            App\Execute(
+                "UPDATE {$this->tableEarmark} SET status = 'released', released_at = COALESCE(released_at, CURRENT_TIMESTAMP) WHERE earmark_id = ".(int) $row['earmark_id'],
+                'DB'
+            );
+        }
+
+        return ['success' => true];
+    }
+
+    /** Spreads $amount over an allocation's region earmark rows in proportion to what each committed. Returns [budget_line_item_id => share], remainder on the last. */
+    private function regionShares(int $allocationId, float $amount): array
+    {
+        $rows = App\ExecuteRows(
+            "SELECT budget_line_item_id, SUM(amount) AS amount FROM {$this->tableEarmark}
+             WHERE allocation_id = {$allocationId} AND office = 'region' AND status = 'converted'
+             GROUP BY budget_line_item_id ORDER BY budget_line_item_id",
+            'DB'
+        ) ?: [];
+        $total = array_sum(array_map(fn ($r) => (float) $r['amount'], $rows));
+        if ($total <= 0) {
+            return [];
+        }
+        $shares = [];
+        $given = 0.0;
+        $last = count($rows) - 1;
+        foreach ($rows as $i => $r) {
+            $share = $i === $last ? round($amount - $given, 2) : round($amount * (float) $r['amount'] / $total, 2);
+            $given = round($given + $share, 2);
+            $shares[(int) $r['budget_line_item_id']] = $share;
+        }
+
+        return $shares;
+    }
+
+    /**
+     * A regional DV's release: region_disbursement up by the DV's amount, spread over the lines of the regional RFA/LAA it draws on. Refused when a line
+     * would have more paid than committed.
+     */
+    public function regionDisburse(int $allocationId, float $amount): array
+    {
+        return $this->applyRegionDisbursement($allocationId, round($amount, 2), 1);
+    }
+
+    /** Undoes regionDisburse() (the DV was cancelled after release). */
+    public function regionReverseDisbursement(int $allocationId, float $amount): array
+    {
+        return $this->applyRegionDisbursement($allocationId, round($amount, 2), -1);
+    }
+
+    private function applyRegionDisbursement(int $allocationId, float $amount, int $sign): array
+    {
+        if ($amount <= 0) {
+            return ['success' => true];
+        }
+        $shares = $this->regionShares($allocationId, $amount);
+        if (!$shares) {
+            return ['success' => false, 'message' => "Request #{$allocationId} has no regional obligation to pay against."];
+        }
+        foreach ($shares as $lineItemId => $share) {
+            App\ExecuteRow("SELECT 1 FROM {$this->table} WHERE budget_line_item_id = {$lineItemId} FOR UPDATE", 'DB');
+            $line = App\ExecuteRow("SELECT region_obligation, region_disbursement FROM {$this->table} WHERE budget_line_item_id = {$lineItemId}", 'DB');
+            if (!$line) {
+                return ['success' => false, 'message' => "Budget line item #{$lineItemId} no longer exists."];
+            }
+            $next = round((float) $line['region_disbursement'] + $sign * $share, 2);
+            if ($next > round((float) $line['region_obligation'], 2) + 0.004) {
+                return ['success' => false, 'message' => "Payments on budget line item #{$lineItemId} would be more than the region has committed there."];
+            }
+            App\Execute(
+                "UPDATE {$this->table} SET region_disbursement = GREATEST(0, {$next}) WHERE budget_line_item_id = {$lineItemId}",
+                'DB'
+            );
+        }
+
+        return ['success' => true];
+    }
+
+    /**
+     * Recomputes region_obligation (from the office = 'region' 'converted' earmark rows) and region_disbursement (from the Released DVs of those RFA/LAAs,
+     * spread by each line's share of the DV) and returns every line where a stored column differs. Read-only; a column nothing writes is the only
+     * way these can drift, and this is how to find out.
+     */
+    public function reconcileRegionColumns(): array
+    {
+        return App\ExecuteRows(
+            "WITH ob AS (
+                 SELECT e.budget_line_item_id, SUM(e.amount) AS amount
+                 FROM {$this->tableEarmark} e
+                 JOIN {$this->tableBudgetAllocation} a ON a.allocation_id = e.allocation_id AND a.deleted_at IS NULL
+                 WHERE e.office = 'region' AND e.status = 'converted'
+                 GROUP BY e.budget_line_item_id
+             ), dv AS (
+                 SELECT e.budget_line_item_id,
+                        SUM(d.gross_amount * e.amount / NULLIF(tot.total, 0)) AS amount
+                 FROM {$this->tableEarmark} e
+                 JOIN {$this->tableBudgetAllocation} a ON a.allocation_id = e.allocation_id AND a.deleted_at IS NULL AND a.dv_id IS NOT NULL
+                 JOIN fims.disbursement_vouchers d ON d.dv_id = a.dv_id
+                 JOIN fims.settings_status ds ON ds.id = d.status_id AND UPPER(ds.name) = 'RELEASED'
+                 JOIN (SELECT a2.dv_id, SUM(e2.amount) AS total
+                         FROM {$this->tableEarmark} e2
+                         JOIN {$this->tableBudgetAllocation} a2 ON a2.allocation_id = e2.allocation_id AND a2.deleted_at IS NULL
+                        WHERE e2.office = 'region' AND e2.status = 'converted' AND a2.dv_id IS NOT NULL
+                        GROUP BY a2.dv_id) tot ON tot.dv_id = a.dv_id
+                 WHERE e.office = 'region' AND e.status = 'converted'
+                 GROUP BY e.budget_line_item_id
+             )
+             SELECT li.budget_line_item_id,
+                    li.region_obligation, ROUND(COALESCE(ob.amount, 0), 2) AS expected_obligation,
+                    li.region_disbursement, ROUND(COALESCE(dv.amount, 0), 2) AS expected_disbursement
+             FROM {$this->table} li
+             LEFT JOIN ob ON ob.budget_line_item_id = li.budget_line_item_id
+             LEFT JOIN dv ON dv.budget_line_item_id = li.budget_line_item_id
+             WHERE li.region_obligation <> ROUND(COALESCE(ob.amount, 0), 2)
+                OR li.region_disbursement <> ROUND(COALESCE(dv.amount, 0), 2)
+             ORDER BY li.budget_line_item_id",
+            'DB'
+        ) ?: [];
     }
 }

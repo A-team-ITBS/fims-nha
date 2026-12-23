@@ -1229,6 +1229,19 @@ $cbaAllowedTypes = array_values(array_intersect(['CBA', 'RFA', 'LAA', 'CFA'], ar
 				</div>
 			</div>
 
+			<!-- Reference LAA — a REGIONAL user's RFA only (cbaApplyRefRow()): the release LAA of a cash advance whose cash this RFA spends. Options come from
+			     GET /cash-advances/release-options (the user's own region, receipt confirmed, cash left). Picking one means the RFA spends cash the main office has
+			     already obligated: it is not held to the COB's available balance, is not charged to a SARO, and has Direct COE accounts only. -->
+			<div class="form-row" id="ref_laa_row" style="display:none;">
+				<div class="form-group form-group-wide">
+					<label for="ref_id" class="form-label">Reference LAA</label>
+					<select id="ref_id" name="ref_id" class="form-select">
+						<option value="">None — not spent from a cash advance</option>
+					</select>
+					<div class="form-hint" id="ref_id_hint" style="font-size:12px;color:#62657E;margin-top:4px;"></div>
+				</div>
+			</div>
+
 			<!-- Category — hidden for CBA / RFA / LAA (cbaApplyAllocationTypeVisibility() toggles #category_row
 			     and clears any stale pick); still shown for CFA. To bring it back everywhere, drop that toggle
 			     and restore `required` on #cat_search below. -->
@@ -1457,6 +1470,7 @@ $cbaAllowedTypes = array_values(array_intersect(['CBA', 'RFA', 'LAA', 'CFA'], ar
 					position: absolute;
 					top: 12px;
 					right: 12px;
+					z-index: 2; /* the block's own .form-group (position:relative, later in the markup) would otherwise paint over this button and swallow clicks on most of it */
 					width: 24px;
 					height: 24px;
 					border: 1px solid var(--afims-border, #E4ECF2);
@@ -2975,7 +2989,7 @@ include_once __DIR__.'/../readone/print-preview-readone.php';
 		// never trigger the "generate RFA/LAA from parent CBA" autofill flow.
 		const _urlParams = new URLSearchParams(window.location.search);
 		const _presetType = CBA_EDIT_MODE ? '' :
-			(CBA_ALLOWED_TYPES.length === 1 ? CBA_ALLOWED_TYPES[0] : (_urlParams.get('type') || '').toUpperCase());
+			(CBA_ALLOWED_TYPES.length === 1 ? CBA_ALLOWED_TYPES[0] : (CBA_OPEN_ALLOC_TYPE || (_urlParams.get('type') || '').toUpperCase()));
 		const _presetCbaId = CBA_EDIT_MODE ? '' : (_urlParams.get('parent_cba_id') || '').trim();
 
 		if ((_presetType === 'CBA' || _presetType === 'RFA' || _presetType === 'LAA') &&
@@ -3132,6 +3146,7 @@ include_once __DIR__.'/../readone/print-preview-readone.php';
 		//    other fields (CBA parent row, category, doc type).
 		g('allocation_type').value = a.allocation_type || 'CBA';
 		cbaSyncPrintButton();
+		await cbaApplyRefRow(a);   // the Reference LAA of a regional cash advance RFA, when it has one (visibility + the saved pick)
 		toggleCbaIdRow();
 		updateSubmitLabel();
 		pcrApplyMode();
@@ -3853,6 +3868,105 @@ include_once __DIR__.'/../readone/print-preview-readone.php';
 	// the start. Both reappear once every block of a kind has been removed. A record edited back in that
 	// already mixes both kinds (restoreProjectBlocksFromSaved(), old data saved before this rule) shows both
 	// buttons too — nothing here forces it back to one kind.
+	// ── Reference LAA (a regional cash advance RFA) ────────────────────────────────────────────────────────────────
+	// Only a REGIONAL logged-in user (their own RC's office type — CBA_CONFIG.requestingRc, not the record's) sees the dropdown, and only on an RFA. A record
+	// that already carries a reference shows it to anyone who opens it, read-only unless they are that regional user.
+	var CBA_REF_OPTIONS = [];
+
+	function cbaIsRegionalUser() {
+		return String(((CBA_CONFIG.requestingRc || {}).office_type) || '').toLowerCase() === 'regional';
+	}
+
+	function cbaRefId() {
+		var el = document.getElementById('ref_id');
+		return el && el.value ? el.value : '';
+	}
+
+	// What the chosen reference LAA still has — the ceiling for this RFA's total Requested Amount (0 when none is chosen).
+	function cbaRefRemaining() {
+		var id = cbaRefId();
+		var o = CBA_REF_OPTIONS.filter(function(x) { return String(x.allocation_id) === id; })[0];
+		return o ? Number(o.remaining) || 0 : 0;
+	}
+
+	function cbaRefRowShown() {
+		var row = document.getElementById('ref_laa_row');
+		return !!row && row.style.display !== 'none';
+	}
+
+	function cbaRenderRefHint() {
+		var hint = document.getElementById('ref_id_hint');
+		if (!hint) return;
+		var rem = cbaRefRemaining();
+		hint.textContent = cbaRefId() ?
+			'Spends cash already released to the region: it does not draw on the COB again. Up to ₱' + baaFormatAmt(rem) + ' can still be requested against this LAA.' :
+			(CBA_REF_OPTIONS.length ? '' : 'No confirmed cash advance with cash left for your region.');
+	}
+
+	// (Re)loads the options and rebuilds the select, keeping the current pick. $keep = an option to keep even when the API no longer lists it (an
+	// already-saved reference whose cash has since been used up) — built from the record's own ref_* fields.
+	async function cbaLoadRefOptions(keep) {
+		var sel = document.getElementById('ref_id');
+		if (!sel) return;
+		var current = sel.value;
+		var qs = CBA_EDIT_MODE && CBA_CONFIG.allocationId ? '?exclude_id=' + encodeURIComponent(CBA_CONFIG.allocationId) : '';
+		try {
+			var json = await cba_apiFetch(API_BASE + '/cash-advances/release-options' + qs);
+			CBA_REF_OPTIONS = json.data || [];
+		} catch (e) {
+			CBA_REF_OPTIONS = [];
+		}
+		if (keep && !CBA_REF_OPTIONS.some(function(o) { return String(o.allocation_id) === String(keep.allocation_id); })) CBA_REF_OPTIONS.push(keep);
+		sel.innerHTML = '<option value="">None — not spent from a cash advance</option>' + CBA_REF_OPTIONS.map(function(o) {
+			var label = (o.request_referrence_no || o.allocation_number || ('LAA #' + o.allocation_id)) + ' — ' + (o.ca_number || '') +
+				(o.officer_name ? ' · ' + o.officer_name : '') + ' · ₱' + baaFormatAmt(o.remaining) + ' left';
+			return '<option value="' + String(o.allocation_id).replace(/"/g, '') + '">' + label.replace(/&/g, '&amp;').replace(/</g, '&lt;') + '</option>';
+		}).join('');
+		sel.value = current;
+		cbaRenderRefHint();
+	}
+
+	// Shows / hides the row for the current type, loading the options the first time it shows. $record = the saved request on edit.
+	async function cbaApplyRefRow(record) {
+		var row = document.getElementById('ref_laa_row');
+		var sel = document.getElementById('ref_id');
+		if (!row || !sel) return;
+		var isRfa = (document.getElementById('allocation_type') || {}).value === 'RFA';
+		if (!record && CBA_EDIT_MODE && sel.value && !cbaIsRegionalUser()) return;   // someone else viewing a saved reference: a later type refresh must not wipe it
+		var saved = record && record.ref_id ? record : null;
+		var show = isRfa && (cbaIsRegionalUser() || !!saved);
+		row.style.display = show ? '' : 'none';
+		if (!show) {
+			sel.value = '';
+			cbaRenderRefHint();
+			cbaUpdateAddBlockButtonsVisibility();
+			return;
+		}
+		var keep = saved ? {
+			allocation_id: saved.ref_id,
+			request_referrence_no: saved.ref_request_referrence_no,
+			allocation_number: saved.ref_allocation_number,
+			ca_number: saved.ref_ca_number,
+			officer_name: '',
+			remaining: 0
+		} : null;
+		if (cbaIsRegionalUser()) await cbaLoadRefOptions(keep);
+		else { CBA_REF_OPTIONS = keep ? [keep] : []; await Promise.resolve(); sel.innerHTML = '<option value="">None</option>' + (keep ? '<option value="' + String(keep.allocation_id) + '">' + (keep.request_referrence_no || keep.allocation_number || ('LAA #' + keep.allocation_id)) + ' — ' + (keep.ca_number || '') + '</option>' : ''); }
+		if (saved) sel.value = String(saved.ref_id);
+		sel.disabled = !cbaIsRegionalUser();   // anyone else just sees it
+		cbaRenderRefHint();
+		cbaUpdateAddBlockButtonsVisibility();
+	}
+
+	// Picking / clearing a reference changes what the blocks may be and what their amounts are held to — refresh both. Delegated: the form's markup is
+	// rebuilt on every modal open, so the select itself cannot carry a one-time listener.
+	document.addEventListener('change', function(e) {
+		if (!e.target || e.target.id !== 'ref_id') return;
+		cbaRenderRefHint();
+		cbaUpdateAddBlockButtonsVisibility();
+		BAA_ROWS.forEach(function(idx) { baaValidateRequestedAmount(idx); });
+	});
+
 	function cbaUpdateAddBlockButtonsVisibility() {
 		var addBtn = document.getElementById('add_project_block_btn');
 		var addDirectBtn = document.getElementById('add_direct_cob_block_btn');
@@ -3864,7 +3978,8 @@ include_once __DIR__.'/../readone/print-preview-readone.php';
 		}
 		var hasParentDriven = PROJECT_BLOCKS.some(function(b) { return !b.directCob; });
 		var hasDirect = PROJECT_BLOCKS.some(function(b) { return b.directCob; });
-		addBtn.style.display = (!PROJECT_BLOCKS.length || hasParentDriven) ? '' : 'none';
+		// An RFA spending a cash advance has nothing to draw from a Parent CBA: Direct COE accounts only.
+		addBtn.style.display = (!cbaRefId() && (!PROJECT_BLOCKS.length || hasParentDriven)) ? '' : 'none';
 		addDirectBtn.style.display = (!PROJECT_BLOCKS.length || hasDirect) ? '' : 'none';
 	}
 
@@ -3880,6 +3995,7 @@ include_once __DIR__.'/../readone/print-preview-readone.php';
 
 	function cbaApplyAllocationTypeVisibility() {
 		cbaSyncPrintButton();
+		cbaApplyRefRow();
 		var allocTypeVal = document.getElementById('allocation_type').value;
 		var isCBA = allocTypeVal === 'CBA';
 		var usesIndependentProject = cbaUsesIndependentProject();
@@ -6511,6 +6627,7 @@ include_once __DIR__.'/../readone/print-preview-readone.php';
 	// has genuinely resolved to 0 (a COB fully drawn by its parent must still block any positive Requested
 	// Amount, not be read as "unknown, let it through").
 	function baaRequestedExceedsProposed(idx) {
+		if (cbaRefId()) return false; // a cash advance RFA spends cash the release already obligated: its limit is the reference LAA's balance (checked on submit), not this COB line's available amount
 		if (!COB_SEL[idx]) return false; // no COB picked for this line yet
 		var direct = lineIsDirectDraw(idx);
 		if (isRfaOrLaa() && !direct && !cbaParentIdForLine(idx)) return false; // this line's own block has no Parent CBA picked yet
@@ -7687,6 +7804,8 @@ include_once __DIR__.'/../readone/print-preview-readone.php';
 			),
 			category_id: v('category_id'),
 			vendor_id: v('vendor_id'),
+			// Reference LAA: sent only when the regional user's dropdown is on screen and editable ('' clears it); anyone else never touches it
+			ref_id: (cbaRefRowShown() && !g('ref_id').disabled) ? v('ref_id') : undefined,
 			fund_tracking_id: v('fund_tracking_id'),   // the SARO an RFA is charged to — '' for no SARO / any other type (postToApi() settles what is sent)
 			...pcrPayloadFields(), // pr_number + pr_amount, or po_number + po_amount (RFA / LAA)
 			file_data: getSupportingDocs(),
@@ -7932,6 +8051,28 @@ include_once __DIR__.'/../readone/print-preview-readone.php';
 			return;
 		}
 
+		// A request opened with a ceiling (an LAA for a cash advance authority): the total may not pass it.
+		if (CBA_OPEN_MAX_AMOUNT > 0 && !CBA_EDIT_MODE) {
+			var capTotal = parseFloat((document.getElementById('requested_amount_raw') || {}).value) || 0;
+			if (capTotal > CBA_OPEN_MAX_AMOUNT + 0.004) {
+				await cbaNotify('Amount Exceeded',
+					'The total Requested Amount (₱' + baaFormatAmt(capTotal) + ') cannot exceed the authorized amount per release cycle (₱' +
+					baaFormatAmt(CBA_OPEN_MAX_AMOUNT) + ').', 'warning');
+				return;
+			}
+		}
+
+		// An RFA raised against a cash advance: the total may not pass what is left on its reference LAA (the server checks it again on save and on approval).
+		if (cbaRefRowShown() && cbaRefId() && !document.getElementById('ref_id').disabled) {
+			var refTotal = parseFloat((document.getElementById('requested_amount_raw') || {}).value) || 0;
+			var refLeft = cbaRefRemaining();
+			if (refTotal > refLeft + 0.004) {
+				await cbaNotify('Amount Exceeded',
+					'The total Requested Amount (₱' + baaFormatAmt(refTotal) + ') cannot exceed what is left on the reference LAA (₱' + baaFormatAmt(refLeft) + ').', 'warning');
+				return;
+			}
+		}
+
 		// NOTE: there is deliberately NO SARO guard for an RFA here (or server-side — saroShortfall() is
 		// CBA-only, BudgetAllocationService.php's own doc comment) — an RFA may be submitted/approved over
 		// its SARO's balance. sarShortMessage() still renders the informational #saro_alert banner
@@ -7972,7 +8113,9 @@ include_once __DIR__.'/../readone/print-preview-readone.php';
 		if (!confirmed) return;
 		var decision = CBA_SUBMIT_DECISION;
 
-		var submitBtn = this.querySelector('button[type="submit"]');
+		// In modal mode the button bar is moved out of the <form> into the modal footer (#cba-modal-foot), so it is looked up by id
+		// rather than inside the form; the form's own button stays the fallback for the full-page rendering.
+		var submitBtn = document.getElementById('submit_cba_btn') || this.querySelector('button[type="submit"]');
 		submitBtn.disabled = true;
 		submitBtn.innerHTML = '<span>' + decision.busy + '&hellip;</span>';
 
@@ -8425,6 +8568,8 @@ include_once __DIR__.'/../readone/print-preview-readone.php';
 	var CBA_OPEN_NO_CHECKLIST = false;   // cbaModal.open(null, { hideChecklist: true }) — petty cash RFAs (establishing a fund / a replenishment) have no Requirements Checklist
 	var CBA_OPEN_COE_LINES = [];   // cbaModal.open(null, { directCoe, coeLines: [{ code, amount }] }) — one Direct COE block per account code (the petty cash replenishment RFA: the PCVs' expense accounts)
 	var CBA_OPEN_DESCRIPTION = '';   // cbaModal.open(null, { description }) — prefilled Description (e.g. the petty cash replenishment RFA)
+	var CBA_OPEN_MAX_AMOUNT = 0;   // cbaModal.open(null, { maxAmount }) — the most the request's total Requested Amount may be (an LAA for a cash advance: the authority's amount per cycle); 0 = no cap. The server re-checks when it links the LAA.
+	var CBA_OPEN_ALLOC_TYPE = '';   // cbaModal.open(null, { allocationType: 'LAA' }) — preset (and lock) the request type without a ?type= on the address (the Cash Advance page's "Request for Release of Cash")
 
 	function cbaResetState() {
 		cbaPvReset();   // the live preview pane starts empty too
@@ -8435,6 +8580,8 @@ include_once __DIR__.'/../readone/print-preview-readone.php';
 		CBA_OPEN_REQUESTED_AMOUNT = 0;
 		CBA_OPEN_PAYEE = '';
 		CBA_OPEN_DESCRIPTION = '';
+		CBA_OPEN_ALLOC_TYPE = '';
+		CBA_OPEN_MAX_AMOUNT = 0;
 		CBA_OPEN_COE_LINES = [];
 		CBA_OPEN_NO_CHECKLIST = false;
 		var descHintReset = document.getElementById('project_description_autofill_hint');
@@ -8520,6 +8667,8 @@ include_once __DIR__.'/../readone/print-preview-readone.php';
 				CBA_OPEN_PAYEE = (opts && typeof opts.payeeName === 'string') ? opts.payeeName.trim() : '';
 				CBA_OPEN_DESCRIPTION = (opts && typeof opts.description === 'string') ? opts.description.trim() : '';
 				CBA_OPEN_NO_CHECKLIST = !!(opts && opts.hideChecklist);
+				CBA_OPEN_MAX_AMOUNT = (opts && Number(opts.maxAmount)) || 0;
+				CBA_OPEN_ALLOC_TYPE = (opts && typeof opts.allocationType === 'string') ? opts.allocationType.trim().toUpperCase() : '';
 				CBA_OPEN_COE_LINES = (opts && Array.isArray(opts.coeLines)) ? opts.coeLines.filter(function(l) { return l && l.code; }) : [];
 
 				// create or edit — decided here, before cbaBoot() reads it. The markup was just reset to the server's

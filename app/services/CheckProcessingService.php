@@ -537,7 +537,7 @@ class CheckProcessingService
                  FROM fims.budget_allocation a
                  JOIN fims.budget_allocation_project bap ON bap.allocation_id = a.allocation_id AND bap.deleted_at IS NULL
                  JOIN fims.program p ON p.program_code = bap.program_code
-                 WHERE a.dv_id = dv.dv_id AND a.allocation_type = 'RFA'
+                 WHERE a.dv_id = dv.dv_id AND a.allocation_type IN ('RFA', 'LAA')
              ) prog ON TRUE
              WHERE st.status_for = 'disbursement_voucher' AND st.name = 'FOR_TREASURY'
                AND NOT EXISTS (SELECT 1 FROM {$this->tableChecks} c WHERE c.dv_number = dv.dv_no AND c.status <> 'CANCELLED')
@@ -1131,7 +1131,7 @@ BAT;
                      FROM fims.budget_allocation a
                      JOIN fims.budget_allocation_project bap ON bap.allocation_id = a.allocation_id AND bap.deleted_at IS NULL
                      JOIN fims.program p ON p.program_code = bap.program_code
-                     WHERE a.dv_id = dv.dv_id AND a.allocation_type = 'RFA'
+                     WHERE a.dv_id = dv.dv_id AND a.allocation_type IN ('RFA', 'LAA')
                  ) prog ON TRUE
                  LEFT JOIN LATERAL (
                      SELECT reference_id FROM {$this->tableFundTracking} ft

@@ -59,9 +59,9 @@ class BurService
                         FROM {$this->tableEarmark} e2
                         JOIN {$this->tableAllocation} a2 ON a2.allocation_id = e2.allocation_id AND a2.deleted_at IS NULL
                                                         AND UPPER(a2.allocation_type) IN ('RFA', 'LAA')
-                       WHERE e2.status = 'converted' AND a2.dv_id IS NOT NULL
+                       WHERE e2.status = 'converted' AND e2.office = 'main' AND a2.dv_id IS NOT NULL
                        GROUP BY a2.dv_id) tot ON tot.dv_id = a.dv_id
-                WHERE e.status = 'converted'
+                WHERE e.status = 'converted' AND e.office = 'main'
                   AND UPPER(COALESCE((SELECT s.name FROM fims.settings_status s WHERE s.id = dv.status_id), '')) NOT IN ('CANCELLED', 'REJECTED')
                 GROUP BY e.budget_line_item_id";
     }
