@@ -44,7 +44,7 @@ class PersonalData
     public $RenderingView = false;
 
     // CSS class/style
-    public $CurrentPageName = "CaPageController";
+    public $CurrentPageName = "Far5PrintHistoryPageController";
 
     // Page headings
     public $Heading = "";

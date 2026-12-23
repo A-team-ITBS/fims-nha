@@ -9,7 +9,7 @@ namespace PHPMaker2024\FIMS;
  * released under it (NCA / OR), what has been Obligated by the RFAs / LAAs under it, what has been Disbursed, the Balance and the Utilization. The filters are Fiscal Year,
  * Region (where the fund has one), Program, Project and a search; the Project list narrows to the Program picked. The Amount Unit filter (Centavos (Full Amount) · Thousand · Million · Billion Pesos,
  * the full amount by default) sets what the cards and the table show their amounts in; the figures themselves are always pesos. The statement dialog has its own Amount Unit picker: it opens on the
- * unit the page is on and the PDF is printed in the one picked there (million pesos is the client's sheet) — the server prints it (`unit` of POST /print/sof), so the preview, Print and Download PDF agree.
+ * unit the page is on and the PDF is printed in the one picked there (million pesos is the client's sheet) — the server prints it (`unit` of POST /print/sof), so the preview, Print, Download PDF and Download Excel agree.
  *
  * The table and its filters are the ones of Monitoring → Fund Utilization Monitoring (app/pages/fund-utilization-monitoring-page.php, copied here): what the figures and the filters mean
  * (and which funds are in the register — every saved fund) is written up in app/services/FundUtilizationService.php. The page asks for the register ONCE
@@ -19,16 +19,26 @@ namespace PHPMaker2024\FIMS;
  *
  * What this page has that the monitoring page has not is the PRINTING: on the SARO tab a click on a row (its ID is focusable too, Enter / Space, for the keyboard) opens the Status of
  * Funds statement of that SARO (the client's `for print` sheet — the SARO and its NCAs, then the RFAs / LAAs obligated under it with what has been disbursed against each, and the
- * balance), optionally limited to one RC (shown as "Region" on the page and the PDF). It is PDF only: the preview is the PDF the server renders (POST /print/sof →
- * StatusOfFundPrintService) and Print / Download PDF use that same file. The header's Print Statement button opens the same dialog on the first SARO of the list. The RFAs / LAAs
+ * balance), optionally limited to one RC (shown as "Region" on the page and the PDF). The preview is the PDF the server renders (POST /print/sof →
+ * StatusOfFundPrintService) and Print / Download PDF use that same file. Download Excel gives the same statement as a spreadsheet (POST /print/sof/excel → StatusOfFundPrintService::xlsx(): the same
+ * rows and figures, the amounts as numbers in the Amount Unit picked); it is built from the statement the dialog has loaded, so it does not wait for the PDF. The header's Print Statement button opens the same dialog on the first SARO of the list. The RFAs / LAAs
  * listed are, first, the ones CONNECTED to the SARO — its number picked on the RFA form (SARO section, budget_allocation.fund_tracking_id) — which are exact and count whatever
  * their Sub-Program; the SARO picker says how many each SARO has, and the info line under the filters how many of the listed rows are connected. Besides them: the RFAs / LAAs on
  * the budget lines of the supplemental budgets linked to the SARO, or — a SARO with none — those that name no SARO matched by its Sub-Program (see
- * StatusOfFundService::loadObligations()). There is no Excel / CSV version. Trust Fund and NDRRMC rows have no statement.
+ * StatusOfFundService::loadObligations()). There is no CSV version. Trust Fund and NDRRMC rows have no statement.
+ *
+ * The dialog has TWO reports, picked in its Report list: the Status of Funds statement above (the default), and the List of Due and Demandable Accounts Payable of the same SARO (the DUE tab of
+ * the client's per-SARO workbooks — what is still unpaid under the SARO, one row per RFA / LAA: Obligation, Payment, Gross, Tax, Other Deductions, Net). Both are printed from the statement the
+ * dialog already loaded, so picking the other one loads nothing; the preview, Print, Download PDF and Download Excel all follow the report picked (SOF_REPORTS). FIMS keeps no Tax, 10% Retention or
+ * Liquidation of Mobilization Fee for what is still unpaid (the client types them on its sheet; the 10% Ret. is `=Obligation*0.1` on the rows it applies to), so under the DUE report a panel lists every
+ * RFA / LAA of the statement with a field for each — typed in pesos, "10%" fills the retention — and the report is printed again with them (the server works out Gross and Net). They are not saved:
+ * they stay while the dialog is on that SARO and go when it is closed or another SARO is picked.
  *
  *   /fund_utilization/list?with_options=1          (app/routes/fund_utilization.php)
  *   /status_of_fund/saros  /status_of_fund/statement/{id}?rc_id=   (app/routes/status_of_fund.php)   the statement of the SARO clicked
  *   POST /print/sof                                the PDF
+ *   POST /print/sof/excel                          the same statement as an .xlsx (app/routes/print.php)
+ *   POST /print/due  POST /print/due/excel         the List of Due and Demandable Accounts Payable, PDF / .xlsx (DueAccountsPayablePrintService)
  *
  * A link from elsewhere can open the statement of one SARO straight away: StatusOfFundPage?saro=<id> (the "Go to Report" button of the Status of Funds dialog in Monitoring → Fund Utilization
  * Monitoring) — see sof_openFromLink(). The address is cleaned afterwards, so a refresh does not open it again.
@@ -56,6 +66,26 @@ $_sof_api = Config('API.FIMS_URL');
     #sof-root .sof-rp-info { margin: 0 0 10px; font-size: 12px; line-height: 1.5; color: var(--afims-text-muted, #62657E); }
     #sof-root .sof-rp-msg { padding: 60px 20px; text-align: center; font-size: 13px; color: var(--afims-text-muted, #62657E); }
     #sof-root .sof-rp-msg.err { color: #B42318; }
+    #sof-root .sof-rp-xmsg { margin: 0 0 10px; font-size: 12px; line-height: 1.5; color: #B42318; }   /* the Download Excel failed — the PDF below stays */
+    #sof-root .sof-rp-xmsg[hidden] { display: none; }
+    #sof-root .sof-rp-filters .sof-rp-kind { min-width: 340px; }   /* the name of the second report is long */
+    /* the Tax / 10% Ret. / Liquidation of Mobilization Fee the client types per RFA / LAA on its Due and Demandable sheet (the DUE report only) */
+    #sof-root .sof-rp-ded { margin: 0 0 12px; background: #FFFFFF; border: 1px solid var(--afims-border, #E4ECF2); border-radius: 3px; }
+    #sof-root .sof-rp-ded[hidden] { display: none; }
+    #sof-root .sof-rp-ded-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 12px; font-size: 12px; line-height: 1.5; color: var(--afims-text-muted, #62657E); border-bottom: 1px solid var(--afims-border, #E4ECF2); }
+    #sof-root .sof-rp-ded-head strong { color: var(--afims-text, #1F2145); }
+    #sof-root .sof-rp-ded-err { display: block; color: #B42318; }
+    #sof-root .sof-rp-ded-err:empty { display: none; }
+    #sof-root .sof-rp-ded-scroll { max-height: 236px; overflow: auto; }
+    #sof-root .sof-rp-ded-tbl { width: 100%; border-collapse: collapse; font-size: 12px; }
+    #sof-root .sof-rp-ded-tbl .sof-ded-cr { min-width: 150px; max-width: 190px; overflow-wrap: anywhere; }
+    #sof-root .sof-rp-ded-tbl th { position: sticky; top: 0; z-index: 1; background: #F4F6FA; text-align: left; font-weight: 600; padding: 6px 6px; line-height: 1.25; border-bottom: 1px solid var(--afims-border, #E4ECF2); }
+    #sof-root .sof-rp-ded-tbl td { padding: 4px 6px; border-bottom: 1px solid #EEF1F6; vertical-align: middle; }
+    #sof-root .sof-rp-ded-tbl .num { text-align: right; white-space: nowrap; }
+    #sof-root .sof-ded-in { width: 98px; height: 28px; padding: 0 8px; text-align: right; font: inherit; background: #FFFFFF; border: 1px solid var(--afims-border, #CBD5E1); border-radius: 3px; }
+    #sof-root .sof-ded-in.bad { border-color: #B42318; background: #FEF3F2; }
+    #sof-root .sof-ded-pct { display: inline-block; margin-left: 4px; padding: 2px 6px; font-size: 11px; line-height: 1.4; cursor: pointer; user-select: none; color: var(--afims-text-muted, #62657E); border: 1px solid var(--afims-border, #CBD5E1); border-radius: 10px; }
+    #sof-root .sof-ded-pct:hover, #sof-root .sof-ded-pct:focus-visible { color: var(--afims-text, #1F2145); border-color: var(--afims-text-muted, #62657E); }
     #sof-root .sof-rp-frame { display: block; width: 100%; height: 68vh; min-height: 420px; border: 1px solid var(--afims-border, #E4ECF2); border-radius: 3px; background: #FFFFFF; }
     #sof-root .sof-rp-frame[hidden] { display: none; }   /* `display: block` above beats the hidden attribute: no blank sheet under "Loading…" */
 </style>
@@ -71,14 +101,14 @@ $_sof_api = Config('API.FIMS_URL');
         </div>
         <div>
             <h1 class="app-page-title">Status of Funds</h1>
-            <p class="app-page-subtitle">How much of each registered fund has been used — click a SARO to print its Status of Funds</p>
+            <p class="app-page-subtitle">How much of each registered fund has been used — click a SARO to print its Status of Funds or its List of Due and Demandable Accounts Payable</p>
         </div>
         <div class="app-page-header-actions">
             <button id="sof-refresh" type="button" class="nha-btn-hdr" title="Refresh">
                 <svg viewBox="0 0 24 24" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
                 Refresh
             </button>
-            <button id="sof-report-open" type="button" class="nha-btn-hdr nha-btn-hdr-white" title="Print the Status of Funds statement of a SARO">
+            <button id="sof-report-open" type="button" class="nha-btn-hdr nha-btn-hdr-white" title="Print the Status of Funds or the Due and Demandable Accounts Payable of a SARO">
                 <svg viewBox="0 0 24 24" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z"/></svg>
                 Print Statement
             </button>
@@ -177,11 +207,16 @@ $_sof_api = Config('API.FIMS_URL');
                 <div class="nha-modal-hdr-actions">
                     <button type="button" class="nha-btn nha-btn-ghost nha-btn-sm" id="sof-rp-print" disabled>Print</button>
                     <button type="button" class="nha-btn nha-btn-ghost nha-btn-sm" id="sof-rp-download" disabled>Download PDF</button>
+                    <button type="button" class="nha-btn nha-btn-ghost nha-btn-sm" id="sof-rp-excel" disabled title="The report shown as an Excel spreadsheet, in the Amount Unit picked">Download Excel</button>
                     <button type="button" class="nha-modal-close" id="sof-rp-close" aria-label="Close">&times;</button>
                 </div>
             </div>
             <div class="nha-modal-body sof-rp-body">
                 <div class="sof-rp-filters">
+                    <div class="nha-filter-group nha-filter-group-lg sof-rp-kind">
+                        <label class="nha-filter-label" for="sof-rp-kind">Report</label>
+                        <select id="sof-rp-kind" class="nha-filter-select" title="Which report of the SARO to preview, print or download"></select>   <!-- options: SOF_REPORTS (sof_bind) -->
+                    </div>
                     <div class="nha-filter-group nha-filter-group-lg">
                         <label class="nha-filter-label" for="sof-rp-saro">SARO</label>
                         <select id="sof-rp-saro" class="nha-filter-select"></select>
@@ -196,6 +231,20 @@ $_sof_api = Config('API.FIMS_URL');
                     </div>
                 </div>
                 <p class="sof-rp-info" id="sof-rp-info"></p>
+                <p class="sof-rp-xmsg" id="sof-rp-xmsg" role="alert" hidden></p>
+                <div class="sof-rp-ded" id="sof-rp-ded" hidden>
+                    <div class="sof-rp-ded-head">
+                        <span><strong>Tax and Other Deductions</strong> — type them in pesos for each RFA / LAA, as on the client's sheet; blank means none. <strong>10%</strong> fills the 10% Retention of the obligation (Obligation × 0.1).
+                            <span class="sof-rp-ded-err" id="sof-rp-ded-err" role="alert"></span></span>
+                        <button type="button" class="nha-btn nha-btn-ghost nha-btn-sm" id="sof-rp-ded-clear" title="Take every Tax and deduction off">Clear all</button>
+                    </div>
+                    <div class="sof-rp-ded-scroll">
+                        <table class="sof-rp-ded-tbl">
+                            <thead><tr><th>Obligation No.</th><th>Name of Creditor</th><th class="num">Obligation</th><th class="num" title="Obligation − Payment">Gross Amount</th><th class="num">Tax</th><th class="num">10% Ret.</th><th class="num">Liquidation of Mobilization Fee</th><th class="num">Net Amount</th></tr></thead>
+                            <tbody id="sof-rp-ded-body"></tbody>
+                        </table>
+                    </div>
+                </div>
                 <div class="sof-rp-msg" id="sof-rp-msg">Loading…</div>
                 <iframe class="sof-rp-frame" id="sof-rp-frame" title="Status of Funds statement (PDF)" hidden></iframe>
             </div>
@@ -216,11 +265,19 @@ const SOF_U = {
     saros: SOF_API + '/status_of_fund/saros',                                                       // the SAROs the statement can be printed for (the picker in the dialog)
     stmt:  id => SOF_API + '/status_of_fund/statement/' + encodeURIComponent(id),                   // the statement of one SARO (?rc_id= keeps one RC's RFAs / LAAs)
     print: SOF_API + '/print/sof',                                                                  // POST: the PDF of that statement
+    excel: SOF_API + '/print/sof/excel',   // POST: the same statement as an .xlsx
+};
+
+// The two reports of the statement dialog: what each is called in the list and in the title, and where it is printed. Both take the same payload (sof_rpBody), so the report can be changed
+// without loading anything again. SOF = the Status of Funds statement (the default), DUE = the List of Due and Demandable Accounts Payable of the same SARO.
+const SOF_REPORTS = {
+    SOF: { label: 'Status of Funds (SARO statement)', title: 'Status of Funds', print: SOF_U.print, excel: SOF_U.excel },
+    DUE: { label: 'List of Due and Demandable Accounts Payable', title: 'Due and Demandable Accounts Payable', print: SOF_API + '/print/due', excel: SOF_API + '/print/due/excel' },
 };
 
 // The three tabs. `released`: what the cash released under the fund is called ('' = the kind has none). `obligations`: whether an RFA / LAA can be charged to it.
 const SOF_KINDS = {
-    SARO:   { label: 'SARO',       released: 'NCA Released', obligations: true,  info: 'The <strong>SAROs</strong> of the SARO Registry. <strong>Funding Authority</strong> = the SARO\'s amount plus its approved Fund Adjustments · <strong>NCA Released</strong> = the NCAs released under it · <strong>Obligated</strong> = what the RFAs / LAAs under it have drawn · <strong>Disbursed</strong> = what the released vouchers have paid · <strong>Balance</strong> = authority less obligated · <strong>Utilization</strong> = obligated ÷ authority. <strong>Click a SARO</strong> (its row) to preview and print its Status of Funds statement.' },
+    SARO:   { label: 'SARO',       released: 'NCA Released', obligations: true,  info: 'The <strong>SAROs</strong> of the SARO Registry. <strong>Funding Authority</strong> = the SARO\'s amount plus its approved Fund Adjustments · <strong>NCA Released</strong> = the NCAs released under it · <strong>Obligated</strong> = what the RFAs / LAAs under it have drawn · <strong>Disbursed</strong> = what the released vouchers have paid · <strong>Balance</strong> = authority less obligated · <strong>Utilization</strong> = obligated ÷ authority. <strong>Click a SARO</strong> (its row) to preview and print its Status of Funds statement or its List of Due and Demandable Accounts Payable.' },
     TRUST:  { label: 'Trust Fund', released: 'OR Received',  obligations: true,  info: 'The <strong>Trust Funds</strong>. <strong>Funding Authority</strong> = the Trust Fund\'s amount · <strong>OR Received</strong> = the Official Receipts under it · <strong>Obligated</strong> = what the RFAs / LAAs charged to it have drawn · <strong>Disbursed</strong> = what the released vouchers have paid · <strong>Balance</strong> = authority less obligated · <strong>Utilization</strong> = obligated ÷ authority.' },
     NDRRMC: { label: 'NDRRMC',     released: '',             obligations: false, info: 'The <strong>NDRRMC</strong> records. An RFA / LAA cannot be charged to an NDRRMC record, so there is nothing of it obligated or disbursed — only its <strong>Funding Authority</strong> is monitored here.' },
 };
@@ -239,7 +296,7 @@ const sof = {
     limit: 10,
     loaded: false,
     seq: 0,                   // bumped per load so a stale response never overwrites a newer one
-    rp: { saros: [], saroId: '', rcId: '', unit: 'P', stmt: null, seq: 0, url: null, file: null, opener: null },   // the open statement: the SARO / RC / Amount Unit picked, what was loaded, the PDF shown; seq is bumped by every load and by closing; opener = the SARO link to give the focus back to
+    rp: { saros: [], saroId: '', rcId: '', unit: 'P', stmt: null, seq: 0, url: null, file: null, opener: null, excelOn: false, xlBusy: false, kind: 'SOF', ref: '', ded: {}, dedTimer: null },   // the open statement: the SARO / RC / Amount Unit picked, what was loaded, the PDF shown; seq is bumped by every load and by closing; opener = the SARO link to give the focus back to; excelOn = the statement shown is loaded (Download Excel can be used), xlBusy = an Excel file is being prepared, kind = the report picked (SOF_REPORTS), ref = the SARO number in the title, ded = the Tax / 10% Ret. / Mobilization Fee typed for the Due and Demandable report (by RFA / LAA), dedTimer = the wait before it is printed again
 };
 
 /* ── API helpers ────────────────────────────────────────────── */
@@ -424,7 +481,7 @@ function sof_rowHtml(r) {
     // keyboard can open it too (Enter / Space, see sof_bind). NOT a <button>: custom.css turns every <button> inside a table cell into a tinted rounded icon button (the "pill").
     const refText = sof_esc(r.reference || '#' + r.id);
     const ref = r.kind === 'SARO'
-        ? `<span class="nha-reg-ref nha-reg-link" role="button" tabindex="0" title="Preview and print the Status of Funds of this SARO">${refText}</span>`
+        ? `<span class="nha-reg-ref nha-reg-link" role="button" tabindex="0" title="Preview and print the Status of Funds, or the Due and Demandable Accounts Payable, of this SARO">${refText}</span>`
         : `<span class="nha-reg-ref">${refText}</span>`;
     let html = `<tr${r.kind === 'SARO' ? ` class="nha-reg-click" data-id="${sof_esc(r.id)}"` : ''}>
         <td>${ref}${adj}${r.description ? `<div class="nha-reg-desc" title="${sof_esc(r.description)}">${sof_esc(r.description)}</div>` : ''}</td>
@@ -516,7 +573,16 @@ function sof_rpMsg(text, isErr) {
     el.textContent = text || '';
     el.classList.toggle('err', !!isErr);
 }
+// The dialog's title: the report picked and the SARO's number
+function sof_rpTitle(ref) {
+    sof.rp.ref = ref;
+    $sof('sof-rp-title').textContent = SOF_REPORTS[sof.rp.kind].title + ' — ' + ref;
+}
 function sof_rpReady(on) { $sof('sof-rp-print').disabled = $sof('sof-rp-download').disabled = !on; }
+// Download Excel needs the statement (rp.stmt), not the PDF: it is on from the moment the statement is loaded, off while another one is being loaded, and off while its own file is being prepared
+function sof_rpExcelReady(on) { sof.rp.excelOn = on; sof_rpExcelSync(); }
+function sof_rpExcelSync() { $sof('sof-rp-excel').disabled = !sof.rp.excelOn || sof.rp.xlBusy; }
+function sof_xlMsg(text) { const el = $sof('sof-rp-xmsg'); el.hidden = !text; el.textContent = text || ''; }
 function sof_rpRelease() {
     const rp = sof.rp, frame = $sof('sof-rp-frame');
     if (rp.url) URL.revokeObjectURL(rp.url);
@@ -534,15 +600,17 @@ async function sof_openReport(saroId, opener) {
     const picked = saroId !== undefined && saroId !== null && saroId !== '';   // a SARO row was clicked (else: the header button)
     rp.opener = opener || null;
     rp.saros = []; rp.saroId = ''; rp.rcId = ''; rp.stmt = null;
+    rp.ded = {}; clearTimeout(rp.dedTimer); rp.dedTimer = null;   // what was typed belongs to the SARO it was typed for
     rp.unit = SOF_UNITS[sof.unit] ? sof.unit : 'P'; $sof('sof-rp-unit').value = rp.unit;   // the statement opens in the Amount Unit the page is on
     const row = picked ? sof.rows.find(r => String(r.id) === String(saroId)) : null;
-    $sof('sof-rp-title').textContent = 'Status of Funds — ' + (row ? (row.reference || '#' + row.id) : 'Statement');
+    rp.kind = 'SOF'; $sof('sof-rp-kind').value = 'SOF'; sof_dedSync();   // every opening starts on the Status of Funds statement
+    sof_rpTitle(row ? (row.reference || '#' + row.id) : 'Statement');
     $sof('sof-rp-saro').innerHTML = '<option value="">Loading…</option>';
     $sof('sof-rp-saro').disabled = true;
     $sof('sof-rp-rc').innerHTML = '<option value="">All Regions</option>';
     $sof('sof-rp-rc').disabled = true;
     $sof('sof-rp-info').textContent = '';
-    sof_rpRelease(); sof_rpReady(false); sof_rpMsg('Loading the SAROs…');
+    sof_rpRelease(); sof_rpReady(false); sof_rpExcelReady(false); sof_xlMsg(''); sof_rpMsg('Loading the SAROs…');
     $sof('sof-rp-ov').classList.add('open');
     $sof('sof-rp-close').focus();
 
@@ -578,34 +646,151 @@ async function sof_openReport(saroId, opener) {
 function sof_rpInfo() {
     const d = sof.rp.stmt;
     if (!d) return;
+    if (sof.rp.kind === 'DUE') {   // the List of Due and Demandable Accounts Payable: what is still unpaid, less what is withheld
+        const obs = d.obligations || [], listed = obs.filter(o => Math.abs(sof_dedGross(o)) >= 0.005 || Math.abs(sof_dedNet(o)) >= 0.005).length, typed = obs.filter(o => Object.keys(sof_dedOf(o)).length).length;
+        $sof('sof-rp-info').textContent = d.note || `${d.basis}: ${obs.length} obligated, ${listed} listed (still due, or with a deduction)${d.rc_name ? ' for ' + d.rc_name : ''}. Gross Amount = Obligation − Payment; Net Amount = Gross − Tax − Other Deductions${typed ? ` (typed for ${typed})` : ' (none typed yet — blank means none)'}; amounts in ${(SOF_UNITS[sof.rp.unit] || SOF_UNITS.P).words}.`;
+        return;
+    }
     const nConn = (d.obligations || []).filter(o => o.connected).length;
     $sof('sof-rp-info').textContent = d.note || (`${d.basis}: ${d.obligations.length} listed${nConn ? ` (${nConn} connected to this SARO)` : ''}${d.rc_name ? ' for ' + d.rc_name : ''}. Disbursed = released vouchers; amounts in ${(SOF_UNITS[sof.rp.unit] || SOF_UNITS.P).words}.`);
+}
+
+/* The deductions of the Due and Demandable report: Tax, 10% Ret. and Liquidation of Mobilization Fee, typed in pesos for each RFA / LAA as on the client's sheet (FIMS keeps none of them — the sheet's
+   10% Ret. is `=Obligation*0.1` typed on the rows it applies to, and it can sit on a fully paid LAA). They are kept in sof.rp.ded, by RFA / LAA (allocation_id), for as long as the dialog stays on that
+   SARO: another report, Amount Unit or Region keeps them; another SARO or a new opening clears them. Only the DUE report is sent them (sof_rpBody); the server works out Gross and Net. */
+const SOF_DED_FIELDS = ['tax', 'retention', 'mobilization'];
+const SOF_DED_LABELS = { tax: 'Tax', retention: '10% Ret.', mobilization: 'Liquidation of Mobilization Fee' };
+function sof_dedKey(o) { return o.allocation_id != null && o.allocation_id !== '' ? String(o.allocation_id) : [o.type, o.number, o.payee].join('|'); }
+function sof_dedOf(o) { return sof.rp.ded[sof_dedKey(o)] || {}; }
+function sof_dedFind(key) { return ((sof.rp.stmt && sof.rp.stmt.obligations) || []).find(o => sof_dedKey(o) === key); }
+function sof_dedNum(v) { const n = parseFloat(v); return isFinite(n) ? n : 0; }
+function sof_dedRound(n) { return Math.round(n * 100) / 100; }
+function sof_dedMoney(n) { const a = Math.abs(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); return n <= -0.005 ? '(' + a + ')' : a; }   // a negative in brackets, as the sheet
+function sof_dedGross(o) { return sof_dedRound(sof_dedNum(o.obligated) - sof_dedNum(o.disbursed)); }
+function sof_dedNet(o) { const x = sof_dedOf(o); return sof_dedRound(sof_dedGross(o) - (x.tax || 0) - (x.retention || 0) - (x.mobilization || 0)); }
+// the obligation as the server is sent it: with the Tax / deductions typed for it
+function sof_dedApply(o) {
+    const x = sof_dedOf(o), out = { ...o };
+    SOF_DED_FIELDS.forEach(f => { if (x[f] > 0) out[f] = x[f]; });
+    return out;
+}
+function sof_dedErr(text) { $sof('sof-rp-ded-err').textContent = text || ''; }
+// The panel is for the DUE report, once its statement is loaded and has an RFA / LAA
+function sof_dedSync() {
+    const rp = sof.rp;
+    $sof('sof-rp-ded').hidden = !(rp.kind === 'DUE' && rp.excelOn && rp.stmt && (rp.stmt.obligations || []).length);
+}
+// One row for every RFA / LAA of the statement — the fully paid ones too: the sheet puts a 10% Ret. on a paid LAA (and its Net goes negative)
+function sof_dedRender() {
+    const d = sof.rp.stmt;
+    $sof('sof-rp-ded-body').innerHTML = ((d && d.obligations) || []).map(o => {
+        const x = sof_dedOf(o);
+        const inp = f => `<input type="text" inputmode="decimal" autocomplete="off" class="sof-ded-in" data-f="${f}" placeholder="0.00" value="${x[f] > 0 ? sof_dedMoney(x[f]) : ''}" aria-label="${sof_esc(SOF_DED_LABELS[f] + ' of ' + (o.number || 'this obligation'))}">`;
+        const gross = `Obligation ${sof_dedMoney(sof_dedNum(o.obligated))} − Payment ${sof_dedMoney(sof_dedNum(o.disbursed))}`;   // the Payment is not a column here: it is what the Gross is worked from
+        return `<tr data-k="${sof_esc(sof_dedKey(o))}"><td>${sof_esc(o.number || '')}</td><td class="sof-ded-cr">${sof_esc(o.payee || '')}</td>`
+            + `<td class="num">${sof_dedMoney(sof_dedNum(o.obligated))}</td><td class="num" title="${sof_esc(gross)}">${sof_dedMoney(sof_dedGross(o))}</td>`
+            + `<td class="num">${inp('tax')}</td>`
+            + `<td class="num">${inp('retention')}<span class="sof-ded-pct" role="button" tabindex="0" title="Fill in 10% of the obligation, as the client's sheet does (Obligation × 0.1). Click again to take it off.">10%</span></td>`
+            + `<td class="num">${inp('mobilization')}</td>`
+            + `<td class="num"><span class="sof-ded-net">${sof_dedMoney(sof_dedNet(o))}</span></td></tr>`;
+    }).join('');
+    sof_dedErr('');
+}
+function sof_dedSet(o, f, n) {
+    const rp = sof.rp, k = sof_dedKey(o), x = rp.ded[k] || (rp.ded[k] = {});
+    if (n > 0) x[f] = n; else delete x[f];
+    if (!Object.keys(x).length) delete rp.ded[k];
+}
+// A figure was typed: the row's Net follows, and the report is printed again a moment later (several fields can be typed in a row first)
+function sof_dedQueue(tr, o) {
+    const rp = sof.rp;
+    if (tr && o) tr.querySelector('.sof-ded-net').textContent = sof_dedMoney(sof_dedNet(o));
+    sof_rpReady(false); sof_xlMsg('');   // the PDF on the screen is no longer the one asked for
+    sof_rpInfo();
+    clearTimeout(rp.dedTimer);
+    rp.dedTimer = setTimeout(sof_dedRedo, 450);
+}
+async function sof_dedRedo() {
+    const rp = sof.rp;
+    rp.dedTimer = null;
+    if (rp.kind !== 'DUE' || !rp.stmt || !rp.excelOn) return;   // another report was picked, or a statement is loading: that prints it
+    await sof_rpRePdf('Preparing the report…', 'Could not prepare the report: ');
+}
+function sof_dedChange(input) {
+    const tr = input.closest('tr'), o = tr && sof_dedFind(tr.dataset.k), f = input.dataset.f;
+    if (!o || !SOF_DED_FIELDS.includes(f)) return;
+    const raw = input.value.replace(/[\s,₱]/g, '');
+    if (raw !== '' && !/^(\d+\.?\d*|\.\d+)$/.test(raw)) {   // not an amount: said, marked, and not taken
+        input.classList.add('bad');
+        sof_dedErr(`${SOF_DED_LABELS[f]} of ${o.number || 'this obligation'}: enter an amount in pesos, 0 or more (for example 1,861,561.98).`);
+        return;
+    }
+    input.classList.remove('bad'); sof_dedErr('');
+    const n = raw === '' ? 0 : sof_dedRound(parseFloat(raw));
+    sof_dedSet(o, f, n);
+    input.value = n > 0 ? sof_dedMoney(n) : '';
+    sof_dedQueue(tr, o);
+}
+// "10%": the retention of the row = 10% of its OBLIGATION (the sheet's `=I*0.1`); a second click takes it off
+function sof_dedPct(tr) {
+    const o = tr && sof_dedFind(tr.dataset.k);
+    if (!o) return;
+    const pct = sof_dedRound(sof_dedNum(o.obligated) * 0.1), n = Math.abs((sof_dedOf(o).retention || 0) - pct) < 0.005 ? 0 : pct;
+    sof_dedSet(o, 'retention', n);
+    const input = tr.querySelector('[data-f="retention"]');
+    input.value = n > 0 ? sof_dedMoney(n) : ''; input.classList.remove('bad'); sof_dedErr('');
+    sof_dedQueue(tr, o);
+}
+function sof_dedClear() {
+    sof.rp.ded = {};
+    sof_dedRender();
+    sof_dedQueue();
+}
+
+// The statement it already has printed again — a different Amount Unit, another report, or Tax / deductions typed (nothing is loaded again): the PDF on the screen is dropped and asked for anew
+async function sof_rpRePdf(msg, errPrefix) {
+    const rp = sof.rp, my = ++rp.seq;
+    clearTimeout(rp.dedTimer); rp.dedTimer = null;
+    sof_rpRelease(); sof_rpReady(false); sof_xlMsg(''); sof_rpMsg(msg);
+    sof_rpInfo();
+    try {
+        await sof_rpPdf(my);
+    } catch (e) {
+        if (my === rp.seq) sof_rpMsg(errPrefix + e.message, true);
+    }
 }
 
 // A different Amount Unit: the statement it already has is printed again in that unit (nothing is loaded again)
 async function sof_rpUnit(unit) {
     const rp = sof.rp;
     rp.unit = SOF_UNITS[unit] ? unit : 'P';
-    if (!rp.stmt) return;   // still loading: sof_rpPdf reads the unit when it gets there
-    const my = ++rp.seq;
-    sof_rpRelease(); sof_rpReady(false); sof_rpMsg('Preparing the statement…');
-    sof_rpInfo();
-    try {
-        await sof_rpPdf(my);
-    } catch (e) {
-        if (my === rp.seq) sof_rpMsg('Could not prepare the statement: ' + e.message, true);
-    }
+    if (!rp.stmt || !rp.excelOn) return;   // none yet, or another one is still loading (a re-render now would cancel that load): sof_rpPdf reads the unit when it gets there
+    await sof_rpRePdf('Preparing the statement…', 'Could not prepare the statement: ');
+}
+
+// A different report: the statement it already has is printed again as that report (nothing is loaded again) — the title, the line above the PDF, Print, Download PDF and Download Excel follow it
+async function sof_rpKind(kind) {
+    const rp = sof.rp;
+    rp.kind = SOF_REPORTS[kind] ? kind : 'SOF';
+    if (rp.ref) sof_rpTitle(rp.ref);
+    sof_dedSync();   // the Tax / deductions panel belongs to the DUE report
+    if (!rp.stmt || !rp.excelOn) return;   // none yet, or another one is still loading: sof_rpPdf reads the report when it gets there
+    await sof_rpRePdf('Preparing the report…', 'Could not prepare the report: ');
 }
 
 // Loads the statement of the SARO / RC picked, refreshes the RC options, then renders the PDF
 async function sof_rpLoad() {
     const rp = sof.rp, my = ++rp.seq;
-    sof_rpRelease(); sof_rpReady(false); sof_rpMsg('Preparing the statement…');
+    sof_rpRelease(); sof_rpReady(false); sof_rpExcelReady(false); sof_xlMsg(''); sof_rpMsg('Preparing the statement…');
+    clearTimeout(rp.dedTimer); rp.dedTimer = null; sof_dedSync();   // a typed figure waiting to be printed is moot: this statement is printed when it arrives
     try {
         const json = await sof_api(SOF_U.stmt(rp.saroId) + (rp.rcId ? '?rc_id=' + encodeURIComponent(rp.rcId) : ''));
         if (my !== rp.seq) return;
         const d = rp.stmt = json.data;
-        $sof('sof-rp-title').textContent = 'Status of Funds — ' + (d.saro.reference || '#' + d.saro.id);
+        // the spreadsheet is built from the statement, so it can be had while the PDF is still being prepared (or if that fails)
+        sof_rpExcelReady(true);
+        sof_dedRender(); sof_dedSync();
+        sof_rpTitle(d.saro.reference || '#' + d.saro.id);
 
         const rcs = d.rcs || [], rcSel = $sof('sof-rp-rc');
         rcSel.innerHTML = '<option value="">All Regions</option>' + rcs.map(rc => `<option value="${sof_esc(rc.rc_id)}">${sof_esc(rc.rc_name)} (${rc.count})</option>`).join('');
@@ -619,11 +804,17 @@ async function sof_rpLoad() {
     }
 }
 
+// What the server prints a statement from — the PDF (POST /print/sof) and the spreadsheet (POST /print/sof/excel) take the same payload, so they are the same statement in the same Amount Unit
+function sof_rpBody(d) {
+    const obs = sof.rp.kind === 'DUE' ? (d.obligations || []).map(sof_dedApply) : d.obligations;   // only the DUE report has Tax / deductions
+    return { saro: d.saro, ncas: d.ncas, obligations: obs, rc_name: d.rc_name, note: d.note, unit: sof.rp.unit };
+}
+
 async function sof_rpPdf(my) {
     const rp = sof.rp, d = rp.stmt;
-    const json = await sof_api(SOF_U.print, {
+    const json = await sof_api(SOF_REPORTS[rp.kind].print, {
         method: 'POST', headers: sof_jwtHeaders(),
-        body: JSON.stringify({ format: 'pdf', saro: d.saro, ncas: d.ncas, obligations: d.obligations, rc_name: d.rc_name, note: d.note, unit: rp.unit }),
+        body: JSON.stringify({ format: 'pdf', ...sof_rpBody(d) }),
     });
     if (my !== rp.seq) return;
     const bin = atob(json.data), bytes = new Uint8Array(bin.length);
@@ -649,19 +840,42 @@ function sof_printReport() {
     }
 }
 
-function sof_downloadReport() {
-    const f = sof.rp.file;
-    if (!f) return;
+// Hands a file to the browser's download
+function sof_saveFile(blob, filename) {
     const a = document.createElement('a');
-    const url = URL.createObjectURL(f.blob);
-    a.href = url; a.download = f.filename;
+    const url = URL.createObjectURL(blob);
+    a.href = url; a.download = filename;
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function sof_downloadReport() {
+    const f = sof.rp.file;
+    if (f) sof_saveFile(f.blob, f.filename);
+}
+
+// The statement on the screen as an Excel file. The payload is taken when the button is clicked (the SARO / Region / Amount Unit as they are then); a failure is said above the PDF, which stays.
+async function sof_downloadExcel() {
+    const rp = sof.rp, d = rp.stmt;
+    if (!d || !rp.excelOn || rp.xlBusy) return;
+    const body = sof_rpBody(d), url = SOF_REPORTS[rp.kind].excel;   // the report on the screen at the click
+    rp.xlBusy = true; sof_rpExcelSync(); sof_xlMsg('');
+    try {
+        const json = await sof_api(url, { method: 'POST', headers: sof_jwtHeaders(), body: JSON.stringify(body) });
+        const bin = atob(json.data), bytes = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+        sof_saveFile(new Blob([bytes], { type: json.mime || 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), json.filename || 'Status-of-Funds.xlsx');
+    } catch (e) {
+        sof_xlMsg('Could not prepare the Excel file: ' + e.message);
+    } finally {
+        rp.xlBusy = false; sof_rpExcelSync();
+    }
 }
 
 function sof_closeReport() {
     const rp = sof.rp;
     rp.seq++;
+    clearTimeout(rp.dedTimer); rp.dedTimer = null;
     sof_rpRelease();
     $sof('sof-rp-ov').classList.remove('open');
     if (rp.opener && document.body.contains(rp.opener)) rp.opener.focus();
@@ -768,11 +982,19 @@ function sof_bind() {
     $sof('sof-rp-close').addEventListener('click', sof_closeReport);
     $sof('sof-rp-print').addEventListener('click', sof_printReport);
     $sof('sof-rp-download').addEventListener('click', sof_downloadReport);
+    $sof('sof-rp-excel').addEventListener('click', sof_downloadExcel);
     // a different SARO starts again with every RC; a different RC keeps the SARO
-    $sof('sof-rp-saro').addEventListener('change', e => { sof.rp.saroId = e.target.value; sof.rp.rcId = ''; if (sof.rp.saroId) sof_rpLoad(); });
+    $sof('sof-rp-saro').addEventListener('change', e => { sof.rp.saroId = e.target.value; sof.rp.rcId = ''; sof.rp.ded = {}; if (sof.rp.saroId) sof_rpLoad(); });
     $sof('sof-rp-rc').addEventListener('change', e => { sof.rp.rcId = e.target.value; sof_rpLoad(); });
     $sof('sof-rp-unit').innerHTML = Object.entries(SOF_UNITS).map(([k, u]) => `<option value="${k}">${sof_esc(u.opt)}</option>`).join('');
     $sof('sof-rp-unit').addEventListener('change', e => sof_rpUnit(e.target.value));
+    $sof('sof-rp-kind').innerHTML = Object.entries(SOF_REPORTS).map(([k, r]) => `<option value="${k}">${sof_esc(r.label)}</option>`).join('');
+    $sof('sof-rp-kind').addEventListener('change', e => sof_rpKind(e.target.value));
+    const dedBody = $sof('sof-rp-ded-body');   // the Tax / deductions of the DUE report: a field changed, "10%" clicked (or Enter / Space on it), Clear all
+    dedBody.addEventListener('change', e => { if (e.target.matches('.sof-ded-in')) sof_dedChange(e.target); });
+    dedBody.addEventListener('click', e => { const p = e.target.closest('.sof-ded-pct'); if (p) sof_dedPct(p.closest('tr')); });
+    dedBody.addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('.sof-ded-pct')) { e.preventDefault(); sof_dedPct(e.target.closest('tr')); } });
+    $sof('sof-rp-ded-clear').addEventListener('click', sof_dedClear);
     $sof('sof-rp-ov').addEventListener('click', e => { if (e.target === e.currentTarget) sof_closeReport(); });   // the dim area around the box
     document.addEventListener('keydown', e => { if (e.key === 'Escape' && $sof('sof-rp-ov').classList.contains('open')) sof_closeReport(); });
 }

@@ -41,6 +41,16 @@ $app->get('/fund_adjustment/funds', function ($request, $response, $args) use ($
     }
 })->add($jwtMiddleware);
 
+// GET /fund_adjustment/rfas — the RFAs a request can be attached to (the form's "RFA No." picker): every Approved RFA that has its RFA No. — { allocation_id, number, reference_no, description, payee,
+// fiscal_year, project_code, project_name, fund_tracking_id, fund_reference (the SARO it is charged to, when it is) }, newest first. Not office-scoped.
+$app->get('/fund_adjustment/rfas', function ($request, $response, $args) use ($fundAdjustmentService, $fundAdjustmentReply) {
+    try {
+        return $fundAdjustmentReply($response, $fundAdjustmentService($request)->rfas());
+    } catch (\Exception $e) {
+        return $response->withJson(['success' => false, 'message' => $e->getMessage()], 400);
+    }
+})->add($jwtMiddleware);
+
 // GET /fund_adjustment/fund/{id} — one funding as the form shows it: `fund` (details), `status` (Part 2, Current Funding Status), `assignments` (its projects and what each is assigned now), `elsewhere` (the projects that belong to another funding of the same kind — not offered as a To / increase project)
 $app->get('/fund_adjustment/fund/{id}', function ($request, $response, $args) use ($fundAdjustmentService, $fundAdjustmentReply) {
     try {
@@ -50,7 +60,8 @@ $app->get('/fund_adjustment/fund/{id}', function ($request, $response, $args) us
     }
 })->add($jwtMiddleware);
 
-// GET /fund_adjustment/list?page=&limit= — paged, newest first. Filters: fiscal_year, status (DRAFT | FOR_APPROVAL | APPROVED | RETURNED), adjustment_type, fund_tracking_id, search.
+// GET /fund_adjustment/list?page=&limit= — paged, newest first. Filters: fiscal_year, status (DRAFT | FOR_APPROVAL | APPROVED | RETURNED), adjustment_type (REALIGNMENT | INCREASE | REDUCTION | TRANSFER),
+// fund_tracking_id (a transfer counts for both its SAROs), search (also the attached RFA No.).
 // GET /fund_adjustment/all — the same without paging. Both carry `summary` (the matching requests counted by status).
 $app->get('/fund_adjustment/list', function ($request, $response, $args) use ($fundAdjustmentService, $fundAdjustmentReply) {
     try {
@@ -79,8 +90,11 @@ $app->get('/fund_adjustment/read/{id}', function ($request, $response, $args) us
     }
 })->add($jwtMiddleware);
 
-// POST /fund_adjustment/add — files a request. Body: fund_tracking_id, adjustment_type (REALIGNMENT | INCREASE | REDUCTION), adjustment_date (YYYY-MM-DD, today when omitted), reason,
-// document_ref_no, lines [{ line_role (FROM + TO for a realignment, TARGET otherwise), project_code, amount }], supporting_documents [{ attachment_id } | { document_name, link } |
+// POST /fund_adjustment/add — files a request. Body: fund_tracking_id, adjustment_type (REALIGNMENT | INCREASE | REDUCTION | TRANSFER), adjustment_date (YYYY-MM-DD, today when omitted), reason,
+// to_fund_tracking_id (a TRANSFER only — the SARO the funds go TO; fund_tracking_id is the SARO they leave; both must be SAROs, two different ones),
+// rfa_allocation_id (an INCREASE / REDUCTION only — refused on any other type; REQUIRED to submit: a draft may leave it empty, create / update with save_as submit and /submit/{id} answer 422 without it, approve does not ask;
+// the Approved RFA the request is attached to, see GET /fund_adjustment/rfas; a request comes back with rfa_number and rfa { allocation_id, number, description, payee, project_code }),
+// document_ref_no, lines [{ line_role (FROM + TO for a realignment or a transfer, TARGET otherwise), project_code, amount }], supporting_documents [{ attachment_id } | { document_name, link } |
 // { document_name, file_index }], save_as ('draft' default | 'submit'). 201 + { id, adjustment_no, status }
 $app->post('/fund_adjustment/add', function ($request, $response, $args) use ($fundAdjustmentService, $fundAdjustmentBody, $fundAdjustmentReply) {
     try {

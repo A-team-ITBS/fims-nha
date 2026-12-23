@@ -63,6 +63,11 @@
  *                                so there is no need to leave this form to create it. It is created at SAVE, not as you type, so
  *                                cancelling the form never leaves a stray agency behind. A name that matches an existing agency in
  *                                any letter case (an inactive one too) uses that agency instead — fims.agency.name is unique
+ *   Bank Account (12-21)       → bank_account_id, a read-only field under the Funding Agency: picking the agency shows the bank account that agency has on the Funding Agency page
+ *                                (fims.agency.bank_account_id, "02 - alter_table/110"; the list is GET /bank-management/all) and the record keeps it as fims.fund_tracking.bank_account_id
+ *                                — just the id, the account's details are read from fims.bank_accounts. Nothing is typed or picked here; an agency with no bank account leaves it empty
+ *                                (the hint says to set one on the Funding Agency page). Changing the agency takes the new agency's. An edited record shows the account it was SAVED
+ *                                with (even if the agency's has changed since) until the agency is changed; one saved with none takes the agency's.
  *   (new) Fiscal Year          → fiscal_year, a plain 4-digit year TYPED in (digits only; 1900–2200) — not picked from fims.fiscal_year,
  *                                so a trust fund can be recorded for a year that list does not have (yet). The list page filters by it
  *   Reference ID               → TYPED by the user and REQUIRED (2026-12-16) — there is no generated number ("TF-<FISCAL YEAR>-<NNNN>", "NDRRMC-…") any more:
@@ -241,6 +246,16 @@ $_tf_steps = !empty($tfSteps);   // the host's switch for Part 2 (see the header
                     </div>
                 </div>
 
+                <!-- The Funding Agency's bank account — read-only, follows the agency (syncBank); saved as bank_account_id -->
+                <div class="nha-fg-row" id="tf-bank-row">
+                    <div class="nha-fg" id="tf-bank-group">
+                        <label for="tf-bank">Bank Account</label>
+                        <input type="text" id="tf-bank" readonly tabindex="-1" placeholder="Fills in from the Funding Agency" autocomplete="off">
+                        <input type="hidden" id="tf-bank-id" value="">
+                        <span class="tf-hint" id="tf-bank-hint"></span>
+                    </div>
+                </div>
+
                 <!-- shown only for Fund Source "Other External Funds": the name of that external fund — picked, or typed to add a new one -->
                 <div class="nha-fg-row" id="tf-extfund-row" hidden>
                     <div class="nha-fg">
@@ -349,6 +364,7 @@ $_tf_steps = !empty($tfSteps);   // the host's switch for Part 2 (see the header
         types:    API + '/fund-tracking-type/all',
         agencies: API + '/agency/all',
         agencyAdd: API + '/agency/add',
+        banks:    API + '/bank-management/all',                 // every bank account — the Bank Account box names the one an agency has (syncBank)
         externalFunds: API + '/fund_tracking/external-funds',   // the external funds entered so far (names) — the "Name of External Fund" list
         upload:   API + '/upload/file',                         // one file → object storage; returns its key as `link`
         multi:    API + '/upload/multi-upload',                 // groups document rows (document_name + link) under a new multiple_node_id
@@ -419,6 +435,9 @@ $_tf_steps = !empty($tfSteps);   // the host's switch for Part 2 (see the header
         agencies: [],        // the agencies offered in the list (active ones) [{name}]
         agencyNames: new Map(),  // EVERY agency name (inactive too), lower-cased → its exact spelling: decides "already exists?"
         origAgency: '',      // the agency text of the record being edited — kept as it is, never re-created
+        agencyBank: new Map(),   // EVERY agency's name (lower-cased) → its fims.agency.bank_account_id ('' when it has none)
+        banks: [],           // the bank accounts [{ bank_account_id, account_number, account_name, bank_name, account_type }] — names the account shown in the Bank Account box
+        bank: { id: '', pinned: false, saved: null },   // the account on the form; pinned = an edited record's own saved account (saved = its details), kept until the agency is changed
         extFunds: [],        // the external funds entered so far (names, A–Z) — what the Name of External Fund box offers
         extNames: new Map(), // the same names, lower-cased → exact spelling: decides "already on the list?"
         origExtFund: '',     // the external fund name of the record being edited
@@ -628,9 +647,16 @@ $_tf_steps = !empty($tfSteps);   // the host's switch for Part 2 (see the header
                 }
             },
         },
+        // the bank accounts the Bank Account box can name (the agency's own account is only an id)
+        banks: {
+            label: 'bank accounts', url: U.banks,
+            apply(rows) { S.banks = rows.filter(b => String(b.account_number || '').trim() !== ''); },
+        },
         agencies: {
             label: 'agencies', url: U.agencies,
             apply(rows) {
+                // each agency's bank account (an id, '' for none) — every agency, inactive too, like the name index below
+                S.agencyBank = new Map(rows.filter(a => nameKey(a.name) !== '').map(a => [nameKey(a.name), a.bank_account_id ? String(a.bank_account_id) : '']));
                 // the list offers the active agencies; the name index holds ALL of them, because fims.agency.name is unique —
                 // an inactive agency's name can't be added again, it is simply used
                 S.agencyNames = new Map(rows.filter(a => nameKey(a.name) !== '').map(a => [nameKey(a.name), String(a.name)]));
@@ -658,6 +684,35 @@ $_tf_steps = !empty($tfSteps);   // the host's switch for Part 2 (see the header
     function isNewAgency() {
         const name = $('tf-agency-name').value;
         return name !== '' && !S.agencyNames.has(nameKey(name)) && nameKey(name) !== nameKey(S.origAgency);
+    }
+
+    /* ── The Bank Account box ───────────────────────────────────────
+       Read-only. It shows the bank account of the Funding Agency in the box above (fims.agency.bank_account_id, set on the Funding Agency page) and is what the record saves as
+       bank_account_id. S.bank.pinned: an edited record that was saved WITH an account shows that one (whatever the agency has now) until the user changes the agency. */
+    const bankTypeName = { CURRENT: 'Current', SAVINGS: 'Savings', NON_DRAWING_SAVINGS: 'Non-Drawing Savings', TIME_DEPOSIT: 'Time Deposit', TRUST: 'Trust' };
+    const bankDesc = b => [String(b.bank_name || '').trim(), bankTypeName[String(b.account_type || '').trim().toUpperCase()] || String(b.account_type || '').trim()].filter(Boolean).join(' · ');
+    const bankLabel = b => { const d = bankDesc(b); return String(b.account_number || '').trim() + (d ? ' — ' + d : ''); };   // "0012-3456-78 — Land Bank of the Philippines · Savings"
+    function syncBank() {
+        const name = $('tf-agency-name').value;
+        let id = '';
+        if (S.bank.pinned) id = String(S.bank.id || '');
+        else if (name) id = S.agencyBank.get(nameKey(name)) || '';
+        S.bank.id = id;
+        // the account's own details: the list first, else (a pinned record) what the record came with; an id that is on neither is shown as a number
+        const hit = id ? (S.banks.find(b => String(b.bank_account_id) === id) || (S.bank.pinned && S.bank.saved && String(S.bank.saved.bank_account_id) === id ? S.bank.saved : null)) : null;
+        $('tf-bank-id').value = id;
+        $('tf-bank').value = id ? (hit ? bankLabel(hit) : 'Bank account #' + id) : '';
+        $('tf-bank-hint').textContent = id
+            ? (S.bank.pinned ? 'The bank account saved with this record — pick the agency again to take its current one' : 'The bank account of the Funding Agency')
+            : !name ? 'Fills in when a Funding Agency is picked'
+            : S.agencyNames.has(nameKey(name)) ? 'This agency has no bank account yet — set one on the Funding Agency page'
+            : 'A new agency has no bank account yet — set one on the Funding Agency page';
+    }
+    // the user picked, typed or emptied the agency: the box follows the new agency (an edited record's own saved account is let go)
+    function agencyChanged() {
+        S.bank.pinned = false;
+        syncAgencyHint();
+        syncBank();
     }
 
     function syncAgencyHint() {
@@ -748,7 +803,7 @@ $_tf_steps = !empty($tfSteps);   // the host's switch for Part 2 (see the header
             known: name => S.agencyNames.get(nameKey(name)) || '',
             renderNew: name => `<span class="nha-ss-opt-code">+ New</span><span class="nha-ss-opt-label" style="color:var(--afims-text, #1A1B21);white-space:normal;">Add “${esc(name)}” as a new agency</span>`,
         },
-        onChange: syncAgencyHint,
+        onChange: agencyChanged,
     });
 
     // The external fund of an "Other External Funds" record — the same kind of box as the Agency: pick one entered before, or type a new name to add it
@@ -1267,6 +1322,7 @@ $_tf_steps = !empty($tfSteps);   // the host's switch for Part 2 (see the header
             $('tf-agency').classList.remove('tf-invalid');
         }
         syncAgencyHint();
+        syncBank();   // an NDRRMC record's agency is NDRRMC: its bank account (an edited record keeps its own saved one — S.bank.pinned)
     }
 
     // The Name of External Fund box is there only while the Fund Source is Other External Funds (what was typed stays in it if the source is switched away and back)
@@ -1301,6 +1357,8 @@ $_tf_steps = !empty($tfSteps);   // the host's switch for Part 2 (see the header
         showErr('');
         agencyCombo.reset();
         extFundCombo.reset();
+        S.bank = { id: '', pinned: false, saved: null };    // the last record's bank account is gone
+        syncBank();
         $('tf-form').querySelectorAll('.tf-invalid').forEach(el => el.classList.remove('tf-invalid'));
         S.origAgency = '';
         S.origExtFund = '';
@@ -1329,6 +1387,9 @@ $_tf_steps = !empty($tfSteps);   // the host's switch for Part 2 (see the header
         S.origAgency = agency;                              // saved as it is unless the user changes it — never "created" afresh
         if (agency) agencyCombo.set(agency, agency);        // even a name that is no longer on the agency list
         syncAgencyHint();
+        // the bank account the record was saved with is shown as it is; one saved with none takes its agency's (S.bank.pinned off)
+        S.bank = r.bank_account_id ? { id: String(r.bank_account_id), pinned: true, saved: r.bank_account || null } : { id: '', pinned: false, saved: null };
+        syncBank();
 
         if (S.kind !== 'NDRRMC') {                          // (an NDRRMC record's is fixed)
             // a Trust Fund saved earlier with the NDRRMC source (it was pickable once) still shows it, so its saved value is not lost — only the pick-list of a NEW one leaves it out
@@ -1494,6 +1555,7 @@ $_tf_steps = !empty($tfSteps);   // the host's switch for Part 2 (see the header
                 tracking_type_id: S.typeIds[S.kind],
                 fiscal_year: yr,
                 agency_name: agency.name,
+                bank_account_id: S.bank.id ? Number(S.bank.id) : null,   // the agency's bank account, just its id (null clears it on update)
                 fund_source: $('tf-source').value,
                 external_fund_name: otherExternal ? $('tf-extfund-name').value : null,   // only an "Other External Funds" record has one (the API clears it otherwise)
                 funding_authority_type: $('tf-authority').value,

@@ -298,7 +298,7 @@ class LibisSalesService
         }
         $out = [];
         $in  = implode(',', array_map(fn ($c) => App\QuotedValue($c, App\DataType::STRING, 'DB'), $codes));
-        foreach (App\ExecuteRows("SELECT DISTINCT c.code AS common_code FROM fims.merchandise_inventory m, jsonb_array_elements_text(m.common_codes) AS c(code) WHERE m.type_of_merchandise = " . App\QuotedValue($type, App\DataType::STRING, 'DB') . " AND c.code IN ({$in})", 'DB') ?: [] as $r) {
+        foreach (App\ExecuteRows("SELECT DISTINCT c.code AS common_code FROM fims.merchandise_inventory m, regexp_split_to_table(COALESCE(m.common_codes, ''), ',') AS c(code) WHERE m.type_of_merchandise = " . App\QuotedValue($type, App\DataType::STRING, 'DB') . " AND c.code IN ({$in})", 'DB') ?: [] as $r) {
             $out[(string) $r['common_code']] = true;
         }
 
@@ -586,7 +586,7 @@ class LibisSalesService
             App\Execute(
                 'INSERT INTO fims.merchandise_inventory (type_of_merchandise, total_no_accounts, total_area, total_selling_price, common_codes, swa_id, project_code, jev_id, recorded_by) VALUES ('
                 . App\QuotedValue('SR-CANCELLATION', App\DataType::STRING, 'DB') . ', ' . (int) $t['accounts'] . ', ' . $t['area_sqm'] . ', ' . $t['total_selling_price'] . ', '
-                . App\QuotedValue(json_encode($codes, JSON_UNESCAPED_UNICODE), App\DataType::STRING, 'DB') . '::jsonb, ' . ($match && !empty($match[1]['swa_id']) ? (int) $match[1]['swa_id'] : 'NULL') . ', '
+                . App\QuotedValue(implode(',', $codes), App\DataType::STRING, 'DB') . ', ' . ($match && !empty($match[1]['swa_id']) ? (int) $match[1]['swa_id'] : 'NULL') . ', '
                 . App\QuotedValue($project, App\DataType::STRING, 'DB') . ", {$jevId}, {$by})",
                 'DB'
             );
@@ -895,7 +895,7 @@ class LibisSalesService
             App\Execute(
                 'INSERT INTO fims.merchandise_inventory (type_of_merchandise, total_no_accounts, total_area, total_selling_price, common_codes, swa_id, project_code, jev_id, recorded_by) VALUES ('
                 . App\QuotedValue('SR-AWARDED', App\DataType::STRING, 'DB') . ', ' . (int) $t['accounts'] . ', ' . round((float) $t['area_sqm'], 2) . ', ' . $ledgerCost . ', '
-                . App\QuotedValue(json_encode($codes, JSON_UNESCAPED_UNICODE), App\DataType::STRING, 'DB') . '::jsonb, ' . ($mrec && !empty($mrec[1]['swa_id']) ? (int) $mrec[1]['swa_id'] : 'NULL') . ', '
+                . App\QuotedValue(implode(',', $codes), App\DataType::STRING, 'DB') . ', ' . ($mrec && !empty($mrec[1]['swa_id']) ? (int) $mrec[1]['swa_id'] : 'NULL') . ', '
                 . App\QuotedValue((string) ($lots[0]['project_code'] ?? ''), App\DataType::STRING, 'DB') . ", {$jevId}, {$by})",
                 'DB'
             );

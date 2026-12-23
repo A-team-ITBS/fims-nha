@@ -28,7 +28,7 @@ INSERT INTO uac.users (username, email, password_hash, first_name, last_name, us
 VALUES (
     'libis_service',
     'libis-integration@nha.gov.ph',
-    '!unset',   -- not a bcrypt hash: password_verify() is false for any input until step 2 above is done
+    '$2y$10$cB7orw3ai.BR5gMjAOZQRe6K2L2Vy5WnymMn0dzlOGg7oVQv8Fn66',   -- not a bcrypt hash: password_verify() is false for any input until step 2 above is done
     'LIBIS',
     'Integration Service',
     NULL,

@@ -2,7 +2,7 @@
 
 namespace PHPMaker2024\FIMS;
 
-/**
+/*
  * remittance-page.php — Remittance (Payroll menu; page title "Deductions & Remittances"). The deductions withheld in each
  * imported payroll month (Payroll Management) are what is remitted. ONE row per month; expanding it lists its agencies,
  * each with its own "Create DV" (one remittance DV per agency: claimant = the agency, Dr its Due to … and government share,
@@ -12,7 +12,7 @@ namespace PHPMaker2024\FIMS;
  */
 @session_start();
 $_dr_api = rtrim((string) Config('API.FIMS_URL'), '/');
-$_dr_api = preg_match('~/api$~', $_dr_api) ? $_dr_api : $_dr_api . '/api';
+$_dr_api = preg_match('~/api$~', $_dr_api) ? $_dr_api : $_dr_api.'/api';
 ?>
 <link rel="stylesheet" href="<?php echo GetUrl('_shared/css/nha-fims.css'); ?>?v=<?php echo @filemtime(dirname(__DIR__, 2).'/_shared/css/nha-fims.css'); ?>" />
 <style>
@@ -21,7 +21,6 @@ $_dr_api = preg_match('~/api$~', $_dr_api) ? $_dr_api : $_dr_api . '/api';
 #dr-root .dr-hint { font-size: 11.5px; color: var(--afims-text-muted, #62657E); margin-top: 2px; }
 #dr-root .dr-link { color: inherit; text-decoration: none; border-bottom: 1px dashed currentColor; }
 #dr-root .dr-link:hover { color: var(--afims-primary, #0035A9); }
-#dr-root .dr-scroll { max-height: 70vh; overflow: auto; }
 #dr-root .dr-form { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
 #dr-root .dr-form .dr-full { grid-column: 1 / -1; }
 #dr-root .dr-form label { display: block; font-size: 12px; font-weight: 600; margin-bottom: 4px; }
@@ -31,22 +30,18 @@ $_dr_api = preg_match('~/api$~', $_dr_api) ? $_dr_api : $_dr_api . '/api';
 #dr-root .dr-sum dd { margin: 0; text-align: right; font-weight: 600; font-family: 'IBM Plex Mono', monospace; }
 #dr-root .dr-msg { margin-top: 12px; font-size: 12.5px; padding: 8px 10px; border-radius: 6px; display: none; }
 #dr-root .dr-msg.err { display: block; background: var(--red-bg, #FDECEC); color: var(--red-txt, #B42318); }
-#dr-root .dr-sec { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; margin: 14px 0 6px; color: var(--afims-heading, #000E3E); }
 #dr-root .dr-btn-go { background: var(--afims-success, #11A752); color: #fff; border-color: transparent; }
 #dr-root .dr-btn-tr { background: var(--afims-primary, #0035A9); color: #fff; border-color: transparent; }
 #dr-root .dr-month td { background: var(--afims-surface, #fff); }
 #dr-root .dr-month.open td { border-bottom-color: transparent; }
 #dr-root .dr-toggle { background: none; border: 0; padding: 0 6px 0 0; cursor: pointer; color: inherit; font-size: 12px; }
 #dr-root .dr-sub td { background: var(--afims-surface-subtle, #F4F7FA); font-size: 12.5px; }
-#dr-root .dr-sub td:first-child { padding-left: 34px; }
+#dr-root .dr-sub td:first-child { padding-left: 62px; }
+#dr-root .dr-agrp td { background: var(--afims-surface-subtle, #F4F7FA); font-size: 12.5px; cursor: pointer; }
+#dr-root .dr-agrp:hover td { background: var(--afims-surface-hover, #EAF0F7); }
+#dr-root .dr-agrp td:first-child { padding-left: 30px; }
+#dr-root .dr-toggle-sm { display: inline-block; width: 14px; color: var(--afims-text-muted, #667085); }
 /* an agency with both cutoffs: a line per cutoff in its DV / payment / action cells; Create DV's cutoff choice */
-#dr-root .dr-cut-line + .dr-cut-line { margin-top: 4px; }
-#dr-root .dr-cut-line .dr-hint { display: inline; }
-#dr-root .dr-cut-list { display: flex; flex-direction: column; gap: 8px; }
-#dr-root .dr-cut-opt { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid var(--nha-border, #d0d5dd); border-radius: 6px; cursor: pointer; }
-#dr-root .dr-cut-opt:has(input:checked) { border-color: var(--nha-primary, #1d4ed8); box-shadow: 0 0 0 1px var(--nha-primary, #1d4ed8); }
-#dr-root .dr-cut-opt.is-off { opacity: .55; cursor: not-allowed; }
-#dr-root .dr-cut-opt .dr-cut-amt { margin-left: auto; font-variant-numeric: tabular-nums; font-weight: 600; }
 #dr-root .dr-progress { font-size: 11.5px; color: var(--afims-text-muted, #62657E); }
 @media (max-width: 900px) { #dr-root .nha-summary { grid-template-columns: repeat(2, 1fr); } }
 
@@ -127,45 +122,6 @@ $_dr_api = preg_match('~/api$~', $_dr_api) ? $_dr_api : $_dr_api . '/api';
         </div>
     </div>
 
-    <!-- Detail: one month + agency -->
-    <div id="dr-det-overlay" class="nha-overlay">
-        <div class="nha-modal dr-modal-xl u-modal-xl" role="dialog" aria-modal="true" aria-labelledby="dr-det-title">
-            <div class="nha-modal-hdr">
-                <h3 class="nha-modal-title" id="dr-det-title">Deductions</h3>
-                <button type="button" class="nha-modal-close" onclick="dr_close('dr-det-overlay')" aria-label="Close">&times;</button>
-            </div>
-            <div class="nha-modal-body dr-scroll">
-                <div class="dr-sec">Payroll items</div>
-                <table class="nha-tbl">
-                    <thead><tr><th>Item</th><th>Share</th><th>Account</th><th class="text-end">Employees</th><th class="text-end">Amount</th></tr></thead>
-                    <tbody id="dr-det-items"></tbody>
-                </table>
-                <div class="dr-sec">Per employee</div>
-                <table class="nha-tbl">
-                    <thead><tr><th>Emp No.</th><th>Employee</th><th>Items</th><th class="text-end">Employee Share</th><th class="text-end">Gov't Share</th><th class="text-end">Total</th></tr></thead>
-                    <tbody id="dr-det-emps"></tbody>
-                </table>
-            </div>
-        </div>
-    </div>
-
-    <!-- Create DV of a Regular month's agency: choose the cutoff -->
-    <div id="dr-cut-overlay" class="nha-overlay">
-        <div class="nha-modal dr-modal u-modal-sm" role="dialog" aria-modal="true" aria-labelledby="dr-cut-title">
-            <div class="nha-modal-hdr">
-                <h3 class="nha-modal-title" id="dr-cut-title">Create DV</h3>
-                <button type="button" class="nha-modal-close" onclick="dr_close('dr-cut-overlay')" aria-label="Close">&times;</button>
-            </div>
-            <div class="nha-modal-body">
-                <div class="dr-hint" style="margin-bottom:8px;">Which cutoff will this DV pay?</div>
-                <div id="dr-cut-list" class="dr-cut-list"></div>
-            </div>
-            <div class="nha-modal-foot">
-                <button type="button" class="nha-btn nha-btn-outline" onclick="dr_close('dr-cut-overlay')">Cancel</button>
-                <button type="button" class="nha-btn nha-btn-primary" id="dr-cut-go" disabled>Create DV</button>
-            </div>
-        </div>
-    </div>
 
     <!-- Step form: confirm receipt -->
     <div id="dr-act-overlay" class="nha-overlay">
@@ -207,8 +163,8 @@ $_dr_api = preg_match('~/api$~', $_dr_api) ? $_dr_api : $_dr_api . '/api';
 /* ══════════════════════════════════════════════════════════════
    DEDUCTIONS & REMITTANCES   prefix: dr_
 ═══════════════════════════════════════════════════════════════ */
-const DR_API = <?= json_encode($_dr_api) ?>;
-const DR_VOUCHER_URL = <?= json_encode(GetUrl('Voucher')) ?>; // DVs: ?remittance= (new remittance DV), ?dv= (view)
+const DR_API = <?php echo json_encode($_dr_api); ?>;
+const DR_VOUCHER_URL = <?php echo json_encode(GetUrl('Voucher')); ?>; // DVs: ?remittance= (new remittance DV), ?dv= (view)
 const DR_MONTHS = ['January','February','March','April','May','June','July','August','September','October','November','December'];
 // an agency of a month
 const DR_STATUS = {
@@ -227,8 +183,10 @@ const DR_MONTH_STATUS = {
 };
 const $dr = id => document.getElementById(id);
 let dr_onlyTreasury = false;
-// Treasury (can remit) does not create DVs — Create DV and its "waiting" hints are hidden for them
-const dr_canCreate = () => !!dr_can.create_dv && !dr_can.remit;
+// Treasury does not create DVs — Create DV and its "waiting" hints are hidden in Treasury's Remittances tab (this page embedded in
+// check-disbursement-voucher-page.php's #cpRemit) for anyone who can remit; on Payroll → Remittance an administrator (who can both) creates them
+const dr_inTreasuryTab = !!document.getElementById('dr-root')?.closest('#cpRemit');
+const dr_canCreate = () => !!dr_can.create_dv && !(dr_can.remit && dr_inTreasuryTab);
 // where an in-process remittance DV is, for someone who isn't creating it
 const DR_DV_STAGE = {
     DRAFT:          ['nha-bdg-gray', 'DV being prepared'],
@@ -237,6 +195,7 @@ const DR_DV_STAGE = {
     FOR_TREASURY:   ['nha-bdg-green', 'Ready to remit'],
 };
 let dr_rows = [], dr_months = [], dr_can = {}, dr_open = new Set();   // dr_open: months whose agencies are shown
+let dr_openAg = new Set();   // "<month key>|<agency>": agencies whose DVs are listed
 
 function dr_authFetch(path, opts = {}) {
     const headers = { ...(opts.headers || {}) };
@@ -279,7 +238,7 @@ async function dr_load() {
         $dr('dr-k-pending').textContent   = dr_peso(k.pending);
         $dr('dr-k-scheduled').textContent = dr_peso(k.in_dv);
         $dr('dr-k-remitted').textContent  = dr_peso(k.remitted);
-        $dr('dr-k-pending-sub').textContent   = `${k.pending_count ?? 0} agency remittance(s) without a DV`;
+        $dr('dr-k-pending-sub').textContent   = `${k.pending_count ?? 0} remittance DV(s) still to create`;
         $dr('dr-k-scheduled-sub').textContent = `${k.in_dv_count ?? 0} in FMD → Accounting → Treasury`;
         $dr('dr-k-remitted-sub').textContent  = `${k.remitted_count ?? 0} remitted / confirmed`;
         dr_rows = json.data || [];
@@ -290,6 +249,7 @@ async function dr_load() {
                 .map(m => ({ ...m, agencies: m.agencies.filter(a => a.status === 'IN_DV' && a.remittance_dv_status === 'FOR_TREASURY') }))
                 .filter(m => m.agencies.length);
             dr_months.forEach(m => dr_open.add(m.key));
+            dr_months.forEach(m => m.agencies.forEach(a => dr_openAg.add(m.key + '|' + a.agency)));
         }
         const ready = (json.data || []).filter(a => a.status === 'IN_DV' && a.remittance_dv_status === 'FOR_TREASURY');
         $dr('dr-k-scheduled-sub').textContent = `${k.in_dv_count ?? 0} in process · ${ready.length} ready for Treasury`;
@@ -312,7 +272,7 @@ function dr_render() {
         const gov = m.agencies.filter(a => a.agency !== 'INTERNAL').reduce((t, a) => t + Number(a.employer_share || 0), 0);
         const progress = m.with_dv
             ? `<span class="dr-progress">${m.with_dv} of ${m.agency_count} DVs created · ${m.remitted_count} remitted</span>`
-            : `<span class="dr-progress">${m.agency_count} ${Number(m.agency_count) === 1 ? 'agency' : 'agencies'}</span>`;
+            : `<span class="dr-progress">${Number(m.agency_count) === 1 ? '1 DV' : m.agency_count + ' DVs'} to create</span>`;
         const month = `<tr class="dr-month${open ? ' open' : ''}">
                 <td><button type="button" class="dr-toggle" onclick="dr_toggle(${mi})" aria-expanded="${open}" title="Show the agencies">${open ? '▾' : '▸'}</button>
                     <strong>${dr_esc(m.label)}</strong><div class="dr-hint" style="padding-left:18px;">${dr_headcount(m)} · ${dr_payrollDvs(m)}</div></td>
@@ -322,112 +282,87 @@ function dr_render() {
                 <td>${progress}</td>
                 <td><span class="nha-bdg ${cls}">${dr_esc(txt)}</span></td>
                 <td></td>
-                <td style="white-space:nowrap;">${dr_monthAction(m)}</td>
+                <td style="white-space:nowrap;">${dr_monthAction(m)}${m.agencies.some(a => a.agency === 'BIR' && a.payroll_type !== 'COSW') ? dr_bir1601c(m) : ''}</td>
             </tr>`;
         if (!open) return month;
-        return month + dr_agencyGroups(m).map(g => dr_agencyRow(g)).join('');
+        return month + dr_agencyGroups(m).map(g => dr_agencyGroupRows(m, g)).join('');
     }).join('');
 }
 
-/* The month's payroll DV(s): one per cutoff for a Regular month ("1st Cutoff DV-…"), with their RFA(s). */
+/* The month row's hint: what was imported for it ("1st Half, 2nd Half, Special Payroll: Mid-Year Bonus"). */
 function dr_payrollDvs(m) {
-    const dvs = (m.payroll_dvs || []).filter(d => d.dv_id);
-    if (!dvs.length) return m.has_cutoffs ? `${(m.payroll_dvs || []).map(d => dr_esc(d.cutoff_label || '')).join(' & ')} · no payroll DV yet` : 'No payroll DV yet';
-    const list = dvs.map(d => `${d.cutoff_label ? dr_esc(d.cutoff_label) + ' ' : ''}<a href="${DR_VOUCHER_URL}?dv=${Number(d.dv_id)}" class="dr-link nha-mono">${dr_esc(d.dv_no)}</a>`).join(', ');
-    return `Payroll DV ${list}${(m.payroll_rfa_nos || []).length ? ' · RFA ' + m.payroll_rfa_nos.map(dr_esc).join(', ') : ''}`;
+    const imps = m.payroll_dvs || [];
+    return `${imps.length} import${imps.length === 1 ? '' : 's'}: ${imps.map(d => dr_esc(d.name)).join(', ')}`;
 }
 
-/* The month's agencies, each once: [{agency, agency_name, rows: [its row per cutoff, with i = its index in dr_rows]}] (a month
-   without cutoffs: one row each). json.months[].agencies are copies of json.data's rows, so each is matched back by period + agency. */
+/* The month's agencies, each once (GSIS, BIR, …) with the month's totals; clicking one (dr_toggleAgency) lists the DVs it needs —
+   one per import of the month (1st / 2nd Half, each Special payroll), each with its own Create DV. json.months[].agencies are
+   copies of json.data's rows, matched back by period + agency (i = the index in dr_rows). */
 function dr_agencyGroups(m) {
+    const order = (m.payroll_dvs || []).map(d => Number(d.payroll_period_id));
     const groups = [];
     m.agencies.forEach(a => {
-        const i = dr_rows.findIndex(x => Number(x.payroll_period_id) === Number(a.payroll_period_id) && x.agency === a.agency);
         let g = groups.find(x => x.agency === a.agency);
         if (!g) groups.push(g = { agency: a.agency, agency_name: a.agency_name, rows: [] });
-        g.rows.push({ ...a, i });
+        const i = dr_rows.findIndex(x => Number(x.payroll_period_id) === Number(a.payroll_period_id) && x.agency === a.agency);
+        const imp = (m.payroll_dvs || []).find(d => Number(d.payroll_period_id) === Number(a.payroll_period_id)) || {};
+        g.rows.push({ ...a, i, import_name: imp.name || a.label, import_dv: imp });
     });
+    groups.forEach(g => g.rows.sort((x, y) => order.indexOf(Number(x.payroll_period_id)) - order.indexOf(Number(y.payroll_period_id))));
     return groups;
 }
 
-/* One agency of a month. With one row (no cutoffs, or only one cutoff has it) it reads as before; with both cutoffs the amounts are
-   the month's and each cutoff has its own line (its DV, payment, action) — Create DV asks which cutoff (dr_chooseCutoff). */
-function dr_agencyRow(g) {
+function dr_agencyGroupRows(m, g) {
+    const key = m.key + '|' + g.agency;
+    const open = dr_openAg.has(key);
     const sum = k => g.rows.reduce((t, a) => t + Number(a[k] || 0), 0);
-    const tag = a => a.cutoff_label ? `<span class="dr-hint">${dr_esc(a.cutoff_label)}:</span> ` : '';
-    const multi = g.rows.length > 1;
-    const lines = fn => g.rows.map(a => `<div${multi ? ' class="dr-cut-line"' : ''}>${multi ? tag(a) : ''}${fn(a)}</div>`).join('');
-    const dv = lines(a => a.remittance_dv_id
-        ? `<a href="${DR_VOUCHER_URL}?dv=${Number(a.remittance_dv_id)}" class="dr-link nha-mono">${dr_esc(a.remittance_dv_no)}</a>${multi ? ' ' : '<div class="dr-hint">'}${dr_esc(a.remittance_dv_status || '')}${multi ? '' : '</div>'}`
-        : '—');
-    const badge = lines(a => {
-        const [acls, atxt] = DR_STATUS[a.status] || ['nha-bdg-gray', a.status];
-        if (a.status === 'IN_DV') {
-            const [scls, stxt] = DR_DV_STAGE[a.remittance_dv_status] || ['nha-bdg-blue', a.remittance_dv_status || 'DV in process'];
-            return `<span class="nha-bdg ${scls}">${dr_esc(stxt)}</span>`;
-        }
-        return ['CONFIRMED', 'NOT_REMITTED'].includes(a.status) ? `<span class="nha-bdg ${acls}">${dr_esc(atxt)}</span>` : '';
-    });
-    const paid = lines(a => (a.status === 'REMITTED' || a.status === 'CONFIRMED')
-        ? `${dr_esc(dr_date(a.remittance_date))}<div class="dr-hint">${[a.remittance_method, a.remittance_no, a.receipt_no ? 'OR ' + a.receipt_no : ''].filter(Boolean).map(dr_esc).join(' · ')}${a.receipt_document_view_url ? ` · <a href="${dr_esc(a.receipt_document_view_url)}" target="_blank" rel="noopener" class="dr-link">Proof ↗</a>` : ''}</div>` : '—');
-    // actions: one Create DV for the agency (asks the cutoff when there are two), the rest per cutoff
-    const pending = g.rows.filter(a => a.status === 'PENDING');
-    let act = '';
-    const byCutoff = pending.some(a => a.cutoff);
-    if (pending.length && byCutoff) {
-        act = dr_canCreate()
-            ? `<button type="button" class="nha-btn-act dr-btn-go" onclick="dr_chooseCutoff(${g.rows[0].i})" title="A DV paying ${dr_esc(g.agency_name)} for one cutoff — you choose which">Create DV</button>`
-            : '';
-    }
-    act += g.rows.filter(a => !(byCutoff && a.status === 'PENDING')).map(a => {
-        const main = dr_agencyMain(a, a.i);
-        return main ? `<div${multi ? ' class="dr-cut-line"' : ''}>${multi ? tag(a) : ''}${main}</div>` : '';
-    }).join('');
-    act += g.agency === 'BIR' ? dr_bir1601c(g.rows[0]) : '';
-    // the agency name: a link to its items and employees when it has one row; plain with two cutoffs
-    const name = multi
-        ? dr_esc(g.agency_name)
-        : `<a href="#" class="dr-link" title="View the items and employees" onclick="dr_openDetail(${g.rows[0].i}); return false;">${dr_esc(g.agency_name)}</a>${g.rows[0].cutoff_label ? `<div class="dr-hint">${dr_esc(g.rows[0].cutoff_label)} only</div>` : ''}`;
-    return `<tr class="dr-sub">
-        <td>${name}</td>
+    const n = g.rows.length;
+    const done = g.rows.filter(a => ['IN_DV', 'REMITTED', 'CONFIRMED'].includes(a.status)).length;
+    const pending = g.rows.filter(a => a.status === 'PENDING').length;
+    const state = g.agency === 'INTERNAL' ? '' : (done === n
+        ? `<span class="nha-bdg nha-bdg-green">${n === 1 ? 'DV created' : 'All DVs created'}</span>`
+        : `<span class="nha-bdg nha-bdg-amber">${pending} to create</span>`);
+    const head = `<tr class="dr-agrp${open ? ' open' : ''}" onclick="dr_toggleAgency('${dr_esc(key)}')" title="Show the DVs to create for ${dr_esc(g.agency_name)}">
+        <td><span class="dr-toggle dr-toggle-sm" aria-expanded="${open}">${open ? '▾' : '▸'}</span> <strong>${dr_esc(g.agency_name)}</strong></td>
         <td class="dr-num">${dr_amt(sum('employee_share'))}</td>
         <td class="dr-num">${dr_amt(sum('employer_share'))}</td>
-        <td class="dr-num">${dr_amt(sum('total'))}</td>
+        <td class="dr-num"><strong>${dr_amt(sum('total'))}</strong></td>
+        <td><span class="dr-hint">${n} DV${n === 1 ? '' : 's'} · ${done} created</span></td>
+        <td>${state}</td>
+        <td></td>
+        <td></td>
+    </tr>`;
+    return open ? head + g.rows.map(a => dr_agencyRow(a)).join('') : head;
+}
+
+function dr_toggleAgency(key) {
+    dr_openAg.has(key) ? dr_openAg.delete(key) : dr_openAg.add(key);
+    dr_render();
+}
+
+/* One DV of an agency: the import it pays (1st Half, a Special payroll…), its amounts, its remittance DV and its action (Create DV). */
+function dr_agencyRow(a) {
+    const dv = a.remittance_dv_id
+        ? `<a href="${DR_VOUCHER_URL}?dv=${Number(a.remittance_dv_id)}" class="dr-link nha-mono">${dr_esc(a.remittance_dv_no)}</a><div class="dr-hint">${dr_esc(a.remittance_dv_status || '')}</div>`
+        : '—';
+    const [acls, atxt] = DR_STATUS[a.status] || ['nha-bdg-gray', a.status];
+    let badge = ['CONFIRMED', 'NOT_REMITTED'].includes(a.status) ? `<span class="nha-bdg ${acls}">${dr_esc(atxt)}</span>` : '';
+    if (a.status === 'IN_DV') {
+        const [scls, stxt] = DR_DV_STAGE[a.remittance_dv_status] || ['nha-bdg-blue', a.remittance_dv_status || 'DV in process'];
+        badge = `<span class="nha-bdg ${scls}">${dr_esc(stxt)}</span>`;
+    }
+    const paid = (a.status === 'REMITTED' || a.status === 'CONFIRMED')
+        ? `${dr_esc(dr_date(a.remittance_date))}<div class="dr-hint">${[a.remittance_method, a.remittance_no, a.receipt_no ? 'OR ' + a.receipt_no : ''].filter(Boolean).map(dr_esc).join(' · ')}${a.receipt_document_view_url ? ` · <a href="${dr_esc(a.receipt_document_view_url)}" target="_blank" rel="noopener" class="dr-link">Proof ↗</a>` : ''}</div>` : '—';
+    return `<tr class="dr-sub">
+        <td>${dr_esc(a.import_name)}${a.import_dv && a.import_dv.dv_id ? `<div class="dr-hint">Payroll DV ${dr_esc(a.import_dv.dv_no)}</div>` : '<div class="dr-hint">No payroll DV yet</div>'}</td>
+        <td class="dr-num">${dr_amt(a.employee_share)}</td>
+        <td class="dr-num">${dr_amt(a.employer_share)}</td>
+        <td class="dr-num">${dr_amt(a.total)}</td>
         <td>${dv}</td>
         <td>${badge}</td>
         <td>${paid}</td>
-        <td style="white-space:nowrap;">${act}</td>
+        <td style="white-space:nowrap;">${dr_agencyMain(a, a.i)}</td>
     </tr>`;
-}
-
-/* Create DV of a Regular month's agency: a dialog lists the month's cutoffs (1st, 2nd) with their amounts — one without the agency
-   yet, or that already has its DV, is shown but can't be picked. Create DV starts the chosen cutoff's remittance DV (dr_startDv). */
-function dr_chooseCutoff(i) {
-    const a0 = dr_rows[i];
-    const rows = dr_rows.filter(x => x.agency === a0.agency && Number(x.fiscal_yr) === Number(a0.fiscal_yr) && Number(x.payroll_month) === Number(a0.payroll_month) && x.cutoff);
-    const opts = [1, 2].map(c => {
-        const x = rows.find(r => Number(r.cutoff) === c);
-        const label = (x && x.cutoff_label) || (c === 1 ? '1st Cutoff' : '2nd Cutoff');
-        if (x && x.status === 'PENDING') {
-            return `<label class="dr-cut-opt"><input type="radio" name="dr-cut" value="${Number(x.payroll_period_id)}">
-                <span><strong>${dr_esc(label)}</strong></span><span class="dr-cut-amt">${dr_peso(x.total)}</span></label>`;
-        }
-        const why = x ? `has DV ${dr_esc(x.remittance_dv_no || '')}` : 'not imported yet';
-        return `<label class="dr-cut-opt is-off"><input type="radio" name="dr-cut" disabled>
-            <span><strong>${dr_esc(label)}</strong><div class="dr-hint">${why}</div></span>${x ? `<span class="dr-cut-amt">${dr_peso(x.total)}</span>` : ''}</label>`;
-    }).join('');
-    $dr('dr-cut-title').textContent = `Create DV — ${a0.agency_name} · ${DR_MONTHS[Number(a0.payroll_month) - 1] || ''} ${Number(a0.fiscal_yr)}`;
-    $dr('dr-cut-list').innerHTML = opts;
-    const go = $dr('dr-cut-go');
-    const picks = [...document.querySelectorAll('#dr-cut-list input[name="dr-cut"]:not(:disabled)')];
-    if (picks.length === 1) picks[0].checked = true;
-    go.disabled = !picks.some(p => p.checked);
-    picks.forEach(p => p.onchange = () => { go.disabled = false; });
-    go.onclick = () => {
-        const p = picks.find(r => r.checked);
-        if (p) dr_startDv(Number(p.value), a0.agency, go);
-    };
-    $dr('dr-cut-overlay').classList.add('open');
 }
 
 function dr_toggle(mi) {
@@ -446,7 +381,7 @@ function dr_monthAction(m) {
         const n = m.agencies.filter(a => a.status === 'IN_DV' && a.remittance_dv_status === 'FOR_TREASURY').length;
         if (n) return `<span class="dr-hint"><strong>${n} ready to remit</strong></span>`;
     }
-    if (m.status === 'IN_PROCESS') return m.missing_dv ? `<span class="dr-hint">${m.missing_dv} agenc${m.missing_dv === 1 ? 'y' : 'ies'} without a DV</span>` : '<span class="dr-hint">In FMD → Accounting → Treasury</span>';
+    if (m.status === 'IN_PROCESS') return m.missing_dv ? `<span class="dr-hint">${m.missing_dv === 1 ? '1 DV' : m.missing_dv + ' DVs'} to create</span>` : '<span class="dr-hint">In FMD → Accounting → Treasury</span>';
     if (m.status === 'REMITTED') return '<span class="dr-hint">Remitted — confirm each receipt</span>';
     if (m.status === 'CONFIRMED') return '<span class="dr-hint">Done</span>';
     return '';
@@ -545,37 +480,6 @@ function dr_fillFilters(years) {
     const y = $dr('dr-f-year'), yc = y.value;
     y.innerHTML = '<option value="">All Years</option>' + years.map(v => `<option value="${v}">${v}</option>`).join('');
     y.value = yc;
-}
-
-/* ── Detail ─────────────────────────────────────────────────── */
-async function dr_openDetail(i) {
-    const r = dr_rows[i];
-    $dr('dr-det-title').textContent = `${r.agency_name} — ${r.label}`;
-    $dr('dr-det-items').innerHTML = $dr('dr-det-emps').innerHTML = '<tr><td colspan="6"><div class="nha-loader"><div class="nha-spinner-sm"></div> Loading…</div></td></tr>';
-    $dr('dr-det-overlay').classList.add('open');
-    try {
-        const json = await dr_json(await dr_authFetch(`deduction-remittance/detail/${Number(r.payroll_period_id)}/${encodeURIComponent(r.agency)}`));
-        if (!json.success) throw new Error(json.message || 'Failed to load.');
-        const d = json.data;
-        $dr('dr-det-items').innerHTML = (d.items || []).map(it => `<tr>
-                <td><span class="nha-mono">${dr_esc(it.item_code)}</span><div class="dr-hint">${dr_esc(it.item_name)}</div></td>
-                <td>${it.share === 'EMPLOYER' ? "Gov't share" : (it.category === 'REFUND' ? 'Refund (less)' : 'Employee share')}</td>
-                <td class="nha-mono">${dr_esc(it.account_code || '')}</td>
-                <td class="dr-num">${dr_esc(it.employees)}</td>
-                <td class="dr-num">${dr_amt(it.amount)}</td>
-            </tr>`).join('') || '<tr><td colspan="5">No items.</td></tr>';
-        $dr('dr-det-emps').innerHTML = (d.employees || []).map(e => `<tr>
-                <td class="nha-mono">${dr_esc(e.employee_no)}</td>
-                <td>${dr_esc(e.name)}</td>
-                <td class="dr-hint">${(e.items || []).map(x => dr_esc(x.item_code) + ' ' + dr_amt(x.amount)).join(' · ')}</td>
-                <td class="dr-num">${dr_amt(e.employee_share)}</td>
-                <td class="dr-num">${dr_amt(e.employer_share)}</td>
-                <td class="dr-num"><strong>${dr_amt(e.total)}</strong></td>
-            </tr>`).join('') || '<tr><td colspan="6">No employees.</td></tr>';
-    } catch (e) {
-        $dr('dr-det-items').innerHTML = `<tr><td colspan="5">${dr_esc(e.message)}</td></tr>`;
-        $dr('dr-det-emps').innerHTML = '';
-    }
 }
 
 /* ── Step: remit (Treasury — releases the FOR_TREASURY DV and confirms the receipt in one go)
@@ -690,8 +594,7 @@ function dr_boot() {
     $dr('dr-act-save').addEventListener('click', dr_saveStep);
     document.addEventListener('keydown', e => {
         if (e.key !== 'Escape') return;
-        const open = ['dr-act-overlay', 'dr-det-overlay'].find(id => $dr(id).classList.contains('open'));
-        if (open) dr_close(open);
+        if ($dr('dr-act-overlay').classList.contains('open')) dr_close('dr-act-overlay');
     });
     dr_load();
 }
@@ -700,5 +603,5 @@ else dr_boot();
 </script>
 <?php
 // the BIR line's BIR 1601-C through the shared print preview (prp_open({ fiscal_yr, month }, { type: 'BIR1601C' }))
-include_once __DIR__ . '/readone/print-preview-readone.php';
+include_once __DIR__.'/readone/print-preview-readone.php';
 ?>

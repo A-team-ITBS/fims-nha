@@ -85,7 +85,7 @@ $brCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css');
                     <button class="fims-modal-close" data-close="m-br-recon">&times;</button>
                 </div>
                 <div class="fims-modal-body">
-                    <div class="fims-form-grid br-head-grid" style="display:grid;grid-template-columns:2fr 1fr 1fr;gap:12px;margin-bottom:14px;">
+                    <div class="fims-form-grid br-head-grid" style="display:grid;grid-template-columns:2fr 1fr;gap:12px;margin-bottom:14px;">
                         <div class="fims-form-group">
                             <label class="fims-label">Bank</label>
                             <select class="fims-select" id="field-bank-account-id">
@@ -93,11 +93,7 @@ $brCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css');
                             </select>
                         </div>
                         <div class="fims-form-group">
-                            <label class="fims-label">From (Month)</label>
-                            <input type="month" class="fims-input" id="field-period-from">
-                        </div>
-                        <div class="fims-form-group">
-                            <label class="fims-label">To (Month) <span class="br-hint">(as of month-end)</span></label>
+                            <label class="fims-label">Month <span class="br-hint">(as of month-end)</span></label>
                             <input type="month" class="fims-input" id="field-period">
                         </div>
                     </div>
@@ -164,6 +160,12 @@ $brCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css');
                             <div class="fims-form-group"><label class="fims-label">Unrecorded Withholding Tax</label><input type="text" inputmode="decimal" autocomplete="off" class="fims-input br-mono br-amt" id="field-less-withholding-tax" value="0"></div>
                             <div class="fims-form-group"><label class="fims-label">Unrecorded Bank Charges/Cost of Checkbooks</label><input type="text" inputmode="decimal" autocomplete="off" class="fims-input br-mono br-amt" id="field-less-bank-charges" value="0"></div>
                             <div class="fims-form-group"><label class="fims-label">Book Error <span class="br-hint">(over recording of deposits / misposting)</span></label><input type="text" inputmode="decimal" autocomplete="off" class="fims-input br-mono br-amt" id="field-less-book-error-over" value="0"></div>
+                            <div class="br-recon-sub" style="display:flex;align-items:center;justify-content:space-between;">
+                                <span>Other Reconciling Items:</span>
+                                <button type="button" class="fims-btn fims-btn-outline fims-btn-sm" id="brAddLineBtn" style="text-transform:none;letter-spacing:0;font-weight:600;"><i class="fas fa-plus mr-1"></i>Add Line</button>
+                            </div>
+                            <ul class="br-item-list" id="brManualLinesList"><li class="br-item-empty">None</li></ul>
+                            <input type="text" class="fims-input br-mono" id="field-other-items-net" value="0.00" readonly style="margin-bottom:8px;">
                             <div class="br-recon-total">
                                 <span>Reconciled Balance</span>
                                 <span class="br-mono" id="calc-adjusted-book">0.00</span>
@@ -177,6 +179,10 @@ $brCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css');
                                 <label class="fims-label">Unreconciled Balance <span class="br-hint">(per bank statement)</span></label>
                                 <input type="text" inputmode="decimal" autocomplete="off" class="fims-input br-mono br-amt" id="field-bank-balance" value="0">
                                 <p class="br-hint" id="brSoaBalanceHint" style="margin:4px 2px 0;">No SOA uploaded for this account yet.</p>
+                            </div>
+                            <div class="fims-form-group">
+                                <label class="fims-label">Unmatched Bank Items <span class="br-hint">(already on the bank statement, not yet in the book — memo only, booked via Per Books once recorded)</span></label>
+                                <ul class="br-item-list" id="brUnmatchedSoaList"><li class="br-item-empty">None</li></ul>
                             </div>
                             <div class="br-recon-sub">Add:</div>
                             <div class="fims-form-group">
@@ -192,6 +198,12 @@ $brCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css');
                                 <input type="text" class="fims-input br-mono" id="field-less-outstanding-check" value="0.00" readonly>
                             </div>
                             <div class="fims-form-group"><label class="fims-label">Bank Error <span class="br-hint">(over validation of deposits)</span></label><input type="text" inputmode="decimal" autocomplete="off" class="fims-input br-mono br-amt" id="field-less-bank-error-over" value="0"></div>
+                            <div class="br-recon-sub" style="display:flex;align-items:center;justify-content:space-between;">
+                                <span>Other Reconciling Items:</span>
+                                <button type="button" class="fims-btn fims-btn-outline fims-btn-sm" id="brAddLineBankBtn" style="text-transform:none;letter-spacing:0;font-weight:600;"><i class="fas fa-plus mr-1"></i>Add Line</button>
+                            </div>
+                            <ul class="br-item-list" id="brManualLinesBankList"><li class="br-item-empty">None</li></ul>
+                            <input type="text" class="fims-input br-mono" id="field-other-bank-items-net" value="0.00" readonly style="margin-bottom:8px;">
                             <div class="br-recon-total">
                                 <span>Reconciled Balance</span>
                                 <span class="br-mono" id="calc-adjusted-bank">0.00</span>
@@ -226,8 +238,8 @@ $brCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css');
                         <div id="brJevAlreadyPosted" style="display:none;" class="br-jev-posted"></div>
                         <p id="brJevLockedNote" class="br-hint" style="display:none;margin:6px 0 0;"><i class="fas fa-lock mr-1"></i>The Per Books Add/Less amounts are locked — they're already in the General Ledger through this JEV, so the Reconciled Balance counts the ledger balance only.</p>
 
-                        <!-- The adjusting JEV itself is created from the listing: row Actions > Create JEV (see m-br-jev),
-                             once the reconciliation is Submitted. This panel only reports a JEV that already exists. -->
+                        <!-- The adjusting JEV itself is created on the standard Journal Entry Voucher page (row Actions >
+                             Create JEV, once the reconciliation is Submitted). This panel only reports a JEV that already exists. -->
                     </div>
 
                     <div class="fims-form-group" style="margin-top:12px;">
@@ -248,34 +260,8 @@ $brCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css');
         </div>
     </div>
 
-    <!-- MODAL: Create the adjusting JEV for a submitted reconciliation (opened from the row's Actions menu) -->
-    <div class="fims-modal-overlay" id="m-br-jev" style="display:none;">
-        <div class="fims-modal-dialog fims-modal-lg">
-            <div class="fims-modal-content">
-                <div class="fims-modal-header">
-                    <div><div class="fims-modal-title">Create Adjusting JEV</div>
-                        <div class="br-hint" id="brJevModalSub"></div></div>
-                    <button class="fims-modal-close" data-close="m-br-jev">&times;</button>
-                </div>
-                <div class="fims-modal-body">
-                    <p class="br-hint" style="margin:0 0 8px;">These Per Books amounts aren't in the General Ledger yet. Choose a Book, pick a contra account for each line, review the entry below, then click Submit — the JEV is created and sent for review (Section Chief → Division Manager → Department Manager). It posts to the General Ledger only when the Department Manager approves it.</p>
-                    <div class="fims-form-group" style="max-width:260px;">
-                        <label class="fims-label">Book</label>
-                        <select class="fims-select" id="field-jev-book"></select>
-                    </div>
-                    <table class="fims-table br-jev-entries" style="margin-top:6px;">
-                        <thead><tr><th>Account Code / Account Description</th><th>Particulars</th><th class="text-right" style="width:140px">Debit (₱)</th><th class="text-right" style="width:140px">Credit (₱)</th></tr></thead>
-                        <tbody id="brJevItemsBody"></tbody>
-                        <tfoot id="brJevItemsFoot"></tfoot>
-                    </table>
-                </div>
-                <div class="fims-modal-footer">
-                    <button type="button" class="fims-btn fims-btn-ghost" data-close="m-br-jev">Cancel</button>
-                    <button type="button" class="fims-btn fims-btn-primary" id="brPostJevBtn"><i class="fas fa-paper-plane mr-1"></i>Submit JEV for Review</button>
-                </div>
-            </div>
-        </div>
-    </div>
+    <!-- The adjusting JEV itself is created on the standard Journal Entry Voucher page now (row Actions >
+         Create JEV redirects there, prefilled) — see JournalEntryVoucher?new_jev_from=bank_reconciliation. -->
 
     <!-- MODAL: pick the book line a bank statement line belongs to -->
     <div class="fims-modal-overlay" id="m-br-pick" style="display:none;">
@@ -293,6 +279,34 @@ $brCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css');
                 <div class="fims-modal-footer">
                     <button type="button" class="fims-btn fims-btn-ghost" data-close="m-br-pick">Cancel</button>
                     <button type="button" class="fims-btn fims-btn-primary" id="brPickOk">Match</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- MODAL: add a free-form reconciling item, either side (see manualLineModalSide) -->
+    <div class="fims-modal-overlay" id="m-br-manual-line" style="display:none;">
+        <div class="fims-modal-dialog">
+            <div class="fims-modal-content">
+                <div class="fims-modal-header">
+                    <div><div class="fims-modal-title">Add Reconciling Item</div>
+                        <div class="br-hint" id="brManualLineModalSub">An item not covered by the categories above (e.g. a specific credit memo with its own reference).</div></div>
+                    <button class="fims-modal-close" data-close="m-br-manual-line">&times;</button>
+                </div>
+                <div class="fims-modal-body">
+                    <div class="fims-form-group"><label class="fims-label">Particulars</label><input type="text" class="fims-input" id="field-manual-particulars" placeholder="e.g. Bank service charge"></div>
+                    <div class="fims-form-grid" style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
+                        <div class="fims-form-group"><label class="fims-label">Doc Type</label><input type="text" class="fims-input" id="field-manual-doc-type" placeholder="e.g. DM, CM, OR"></div>
+                        <div class="fims-form-group"><label class="fims-label">Ref. No.</label><input type="text" class="fims-input" id="field-manual-ref-no"></div>
+                    </div>
+                    <div class="fims-form-group">
+                        <label class="fims-label">Amount <span class="br-hint">(positive = Add, negative = Less)</span></label>
+                        <input type="text" inputmode="decimal" autocomplete="off" class="fims-input br-mono br-amt" id="field-manual-amount" value="0">
+                    </div>
+                </div>
+                <div class="fims-modal-footer">
+                    <button type="button" class="fims-btn fims-btn-ghost" data-close="m-br-manual-line">Cancel</button>
+                    <button type="button" class="fims-btn fims-btn-primary" id="brManualLineSaveBtn">Add Line</button>
                 </div>
             </div>
         </div>
@@ -337,6 +351,7 @@ html.afims-dark[data-bs-theme="dark"] #brModule .app-page-header-actions .fims-b
 #brModule .br-soa-tag-manual { background:var(--afims-warning-soft); color:var(--afims-warning-text); }#brModule .br-item-list { list-style:none; margin:0 0 6px; padding:0; font-size:var(--fs-sm); }
 #brModule .br-item-list li { display:flex; justify-content:space-between; gap:8px; padding:2px 4px; border-bottom:1px dashed var(--fims-border,#E4ECF2); }
 #brModule .br-item-list .br-item-empty { color:var(--fims-text-subtle); justify-content:center; border-bottom:none; }
+#brModule .br-item-list .br-item-divider { justify-content:flex-start; border-bottom:none; padding-top:8px; font-size:var(--fs-2xs); font-weight:700; text-transform:uppercase; letter-spacing:.04em; color:var(--fims-text-subtle); }
 #brModule .br-recon-grid { display:grid; grid-template-columns:1fr 1fr; gap:20px; }
 #brModule .br-recon-col { border:1px solid var(--fims-border,#E4ECF2); border-radius:8px; padding:12px; }
 #brModule .br-recon-col-title { font-size:var(--fs-sm); font-weight:700; text-transform:uppercase; letter-spacing:.04em; color:var(--fims-text-subtle); margin-bottom:10px; text-align:center; }
@@ -361,16 +376,6 @@ html.afims-dark[data-bs-theme="dark"] .br-menu-drop .nha-menu-item svg { opacity
 @media (max-width:900px) { #brModule .br-sign-grid { grid-template-columns:1fr; } }
 #brModule .br-jev-panel { border:1px solid var(--fims-border,#E4ECF2); border-radius:8px; padding:12px; }
 #brModule .br-jev-posted { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; padding:8px 10px; border-radius:6px; background:var(--afims-primary-soft); color:var(--afims-primary-text); font-size:var(--fs-base); font-weight:600; }
-#brModule .br-jev-entries thead th { background:#0B1E4B; color:#fff; font-size:var(--fs-sm); letter-spacing:.04em; text-transform:uppercase; }
-#brModule .br-jev-entries td { vertical-align:middle; }
-#brModule .br-jev-entries tfoot td { font-weight:700; border-top:2px solid var(--afims-border, #E4ECF2); }
-#brModule .br-jev-account-cell { position:relative; }
-#brModule .br-jev-account-search { width:100%; }
-#brModule .br-jev-account-dropdown.up { top:auto; bottom:100%; margin-top:0; margin-bottom:2px; }
-#brModule .br-jev-account-dropdown { display:none; position:absolute; top:100%; left:0; right:0; margin-top:2px; background:var(--afims-surface); border:1px solid var(--afims-border); border-radius:6px; max-height:160px; overflow-y:auto; z-index:1002; box-shadow:0 4px 12px rgba(0,0,0,.1); }
-#brModule .br-jev-account-item { padding:7px 10px; cursor:pointer; font-size:var(--fs-sm); border-bottom:1px solid var(--afims-border); }
-#brModule .br-jev-account-item:hover { background:var(--afims-surface-subtle); }
-
 html.afims-dark[data-bs-theme="dark"] #brModule { color-scheme:dark; }
 html.afims-dark[data-bs-theme="dark"] #brModule .fims-btn-primary { background:#3861BC; border-color:#3861BC; color:#fff; }
 html.afims-dark[data-bs-theme="dark"] #brModule .fims-btn-primary:hover { background:#2E59B8; color:#fff; }
@@ -386,9 +391,6 @@ html.afims-dark[data-bs-theme="dark"] #brModule .br-status-banner.reconciled { b
 html.afims-dark[data-bs-theme="dark"] #brModule .br-status-banner.unreconciled { background:#3A1414; color:#F5A3A3; border-color:#6B2222; }
 html.afims-dark[data-bs-theme="dark"] #brModule .br-jev-panel { border-color:var(--afims-border-strong, #4A5270); }
 html.afims-dark[data-bs-theme="dark"] #brModule .br-jev-posted { background:#15294D; color:#8FB8FF; }
-html.afims-dark[data-bs-theme="dark"] #brModule .br-jev-account-dropdown { background:var(--afims-surface, #1A1F38); border-color:var(--afims-border-strong, #4A5270); }
-html.afims-dark[data-bs-theme="dark"] #brModule .br-jev-account-item { border-color:var(--afims-border-strong, #4A5270); color:var(--afims-text, #E4ECF2); }
-html.afims-dark[data-bs-theme="dark"] #brModule .br-jev-account-item:hover { background:var(--afims-surface-subtle, #22294A); }
 </style>
 
 <script>
@@ -497,9 +499,12 @@ html.afims-dark[data-bs-theme="dark"] #brModule .br-jev-account-item:hover { bac
                     (r.reconciliation_id ? BRX_ICON.edit + 'Edit' : BRX_ICON.scale + 'Reconcile') + '</a>' : '') +
             (r.reconciliation_id ? '<a class="nha-menu-item" href="javascript:void(0);" data-print="' + r.reconciliation_id + '">' + BRX_ICON.print + 'Print</a>' : '') +
             // Create JEV: only once the reconciliation has been Submitted (approval beyond Draft), is Reconciled,
-            // and has no adjusting JEV yet. The server enforces the same rules (postAdjustingJev()).
-            (r.reconciliation_id && !r.jev_id && r.status === 'RECONCILED' && r.approval_status && r.approval_status !== 'DRAFT'
-                ? '<a class="nha-menu-item" href="javascript:void(0);" data-create-jev="' + r.reconciliation_id + '">' + BRX_ICON.jev + 'Create JEV</a>' : '') +
+            // has no adjusting JEV yet, AND there's actually a non-zero Per Books item to post (has_jev_items —
+            // see getList()) — otherwise jevPrefill() has nothing to build and the Add form would open just to
+            // show "Nothing to post". The server enforces the same rules. Opens the standard Journal Entry
+            // Voucher "Add" form, prefilled — same deep-link convention as "View JEV" below.
+            (r.reconciliation_id && !r.jev_id && r.status === 'RECONCILED' && r.has_jev_items && r.approval_status && r.approval_status !== 'DRAFT'
+                ? '<a class="nha-menu-item" href="JournalEntryVoucher?new_jev_from=bank_reconciliation&bank_reconciliation_id=' + r.reconciliation_id + '">' + BRX_ICON.jev + 'Create JEV</a>' : '') +
             // The adjusting JEV's review chain, driven from here (same chain as the Journal Entry Voucher screen).
             (r.jev_id && JEV_NEXT_LABEL[r.jev_status]
                 ? '<a class="nha-menu-item" href="javascript:void(0);" data-advance-jev="' + r.reconciliation_id + '">' + BRX_ICON.jev + escapeHtml(JEV_NEXT_LABEL[r.jev_status]) + '</a>' : '') +
@@ -569,9 +574,6 @@ html.afims-dark[data-bs-theme="dark"] #brModule .br-jev-account-item:hover { bac
                     btn.addEventListener('click', function () { closeMenus(); printSaved(this.dataset.print); });
                 });
                 // The Actions dropdown is moved to <body> while open, so look the item up there, not in tbody.
-                document.querySelectorAll('[data-create-jev]').forEach(function (btn) {
-                    btn.addEventListener('click', function () { closeMenus(); openJevModal(this.dataset.createJev); });
-                });
                 document.querySelectorAll('[data-advance-jev]').forEach(function (btn) {
                     btn.addEventListener('click', function () { closeMenus(); advanceJev(this.dataset.advanceJev); });
                 });
@@ -650,7 +652,7 @@ html.afims-dark[data-bs-theme="dark"] #brModule .br-jev-account-item:hover { bac
         // View is read-only for the DATA (no Save / Submit), but the sign-off buttons stay: a reviewer or the
         // superadmin opens View, then reviews / certifies / returns it. They only appear when allowed (can_*).
         if (viewMode) document.getElementById('brSubmitBtn').style.display = 'none';
-        ['field-period', 'field-period-from'].forEach(id => { document.getElementById(id).disabled = viewMode; });
+        document.getElementById('field-period').disabled = viewMode;
         document.querySelector('#m-br-recon .fims-modal-title').textContent = viewMode ? 'Bank Reconciliation — View' : 'Bank Reconciliation';
     }
 
@@ -727,8 +729,6 @@ html.afims-dark[data-bs-theme="dark"] #brModule .br-jev-account-item:hover { bac
         document.getElementById('field-bank-account-id').value = '';
         document.getElementById('field-bank-account-id').disabled = false;
         document.getElementById('field-period').value = '';
-        document.getElementById('field-period-from').value = '';
-        delete document.getElementById('field-period-from').dataset.touched;
         setAmt('field-book-balance', 0);
         setAmt('field-add-deposit-in-transit', 0);
         setAmt('field-less-outstanding-check', 0);
@@ -741,6 +741,11 @@ html.afims-dark[data-bs-theme="dark"] #brModule .br-jev-account-item:hover { bac
         document.getElementById('brSoaLedgerBody').innerHTML = '<tr class="fims-empty"><td colspan="6">No SOA uploaded for this account/period yet.</td></tr>';
         document.getElementById('brDepositsInTransitList').innerHTML = '<li class="br-item-empty">None</li>';
         document.getElementById('brOutstandingChecksList').innerHTML = '<li class="br-item-empty">None</li>';
+        document.getElementById('brUnmatchedSoaList').innerHTML = '<li class="br-item-empty">None</li>';
+        document.getElementById('brManualLinesList').innerHTML = '<li class="br-item-empty">None</li>';
+        document.getElementById('brManualLinesBankList').innerHTML = '<li class="br-item-empty">None</li>';
+        setAmt('field-other-items-net', 0);
+        setAmt('field-other-bank-items-net', 0);
         currentBankAccountId = null;
         currentReconciliationId = null;
         document.getElementById('brJevPanel').style.display = 'none';
@@ -760,17 +765,19 @@ html.afims-dark[data-bs-theme="dark"] #brModule .br-jev-account-item:hover { bac
         const lessWht = amtVal('field-less-withholding-tax');
         const lessBankCharges = amtVal('field-less-bank-charges');
         const lessBookErrorOver = amtVal('field-less-book-error-over');
+        const otherItemsNet = amtVal('field-other-items-net');
         // Once the adjusting JEV is posted these items are already inside the ledger balance above — adding
         // them again would double-count them.
         const adjBook = bookBalance + (jevLocked ? 0 : (addUnrecordedDeposit + addCm + addInt + addBookErrorUnder
-            - lessDm - lessWht - lessBankCharges - lessBookErrorOver));
+            - lessDm - lessWht - lessBankCharges - lessBookErrorOver)) + otherItemsNet;
 
         const bankBalance = amtVal('field-bank-balance');
         const addDit = amtVal('field-add-deposit-in-transit');
         const addBankErrorUnder = amtVal('field-add-bank-error-under');
         const lessOc = amtVal('field-less-outstanding-check');
         const lessBankErrorOver = amtVal('field-less-bank-error-over');
-        const adjBank = bankBalance + addDit + addBankErrorUnder - lessOc - lessBankErrorOver;
+        const otherBankItemsNet = amtVal('field-other-bank-items-net');
+        const adjBank = bankBalance + addDit + addBankErrorUnder - lessOc - lessBankErrorOver + otherBankItemsNet;
 
         document.getElementById('calc-adjusted-book').textContent = peso(adjBook);
         document.getElementById('calc-adjusted-bank').textContent = peso(adjBank);
@@ -800,12 +807,30 @@ html.afims-dark[data-bs-theme="dark"] #brModule .br-jev-account-item:hover { bac
         return period + '-' + String(lastDay).padStart(2, '0');
     }
 
+    // Carried-forward items (is_carried_forward, from a prior period — see getLedger()) get a plain
+    // "mark cleared" action here since they're not shown in the Book Ledger table for this month. Kept
+    // in their own group, under a divider, so "this month" and "carried forward from before" are never
+    // visually mixed together.
+    function itemRowHtml(r, amountKey, clearAttr) {
+        const label = escapeHtml(r.reference_no || '') + ' — ' + escapeHtml(r.description || '');
+        const clearBtn = (clearAttr && !approvalLocked)
+            ? ' <button type="button" class="fims-btn-icon" data-clear-gl-id="' + r.gl_id + '" title="Mark cleared"><i class="fas fa-check"></i></button>' : '';
+        return '<li><span>' + label + '</span><span class="br-mono">' + peso(r[amountKey]) + clearBtn + '</span></li>';
+    }
     function renderItemList(elId, rows, amountKey) {
         const el = document.getElementById(elId);
         if (!rows.length) { el.innerHTML = '<li class="br-item-empty">None</li>'; return; }
-        el.innerHTML = rows.map(r =>
-            '<li><span>' + escapeHtml(r.reference_no || '') + ' — ' + escapeHtml(r.description || '') + '</span><span class="br-mono">' + peso(r[amountKey]) + '</span></li>'
-        ).join('');
+        const current = rows.filter(r => !r.is_carried_forward);
+        const prior = rows.filter(r => r.is_carried_forward);
+        let html = current.map(r => itemRowHtml(r, amountKey, false)).join('');
+        if (prior.length) {
+            html += '<li class="br-item-divider">Carried Forward (Prior Periods)</li>' +
+                prior.map(r => itemRowHtml(r, amountKey, true)).join('');
+        }
+        el.innerHTML = html;
+        el.querySelectorAll('[data-clear-gl-id]').forEach(function (btn) {
+            btn.addEventListener('click', function () { postClear(this.dataset.clearGlId, true); });
+        });
     }
 
     // ── Pairing ───────────────────────────────────────────────────────────
@@ -837,14 +862,15 @@ html.afims-dark[data-bs-theme="dark"] #brModule .br-jev-account-item:hover { bac
         }
         tbody.innerHTML = soaRows.map(function (r) {
             const warn = r.amount_mismatch ? '<span class="br-soa-tag br-soa-tag-manual" title="The book and bank amounts differ">amount differs</span>' : '';
+            const prior = r.is_carried_forward ? '<span class="br-soa-tag br-soa-tag-manual" title="Uploaded in a prior period, still unmatched">prior</span>' : '';
             let matchCell;
             if (r.matched) {
                 matchCell = '<input type="checkbox" checked class="br-soa-tick" data-soa-id="' + r.soa_transaction_id + '" title="Untick to un-match"><span class="fims-badge fims-badge-green">Matched</span>' + warn;
             } else if (r.suggested_gl_id) {
                 matchCell = '<input type="checkbox" class="br-soa-tick" data-soa-id="' + r.soa_transaction_id + '" title="Tick to accept the suggested pair"><span class="fims-badge fims-badge-gray">Unmatched</span>' +
-                    '<span class="br-match-ref">same check no. as ' + escapeHtml(r.suggested_reference_no || '') + '</span>' + warn;
+                    '<span class="br-match-ref">same check no. as ' + escapeHtml(r.suggested_reference_no || '') + '</span>' + warn + prior;
             } else {
-                matchCell = '<input type="checkbox" class="br-soa-tick" data-soa-id="' + r.soa_transaction_id + '" title="Tick to pair with a book ledger line"><span class="fims-badge fims-badge-gray">Unmatched</span>';
+                matchCell = '<input type="checkbox" class="br-soa-tick" data-soa-id="' + r.soa_transaction_id + '" title="Tick to pair with a book ledger line"><span class="fims-badge fims-badge-gray">Unmatched</span>' + prior;
             }
             return '<tr class="' + (r.matched ? '' : 'br-row-uncleared') + '">' +
                 '<td>' + escapeHtml(r.transaction_date) + '</td>' +
@@ -874,6 +900,32 @@ html.afims-dark[data-bs-theme="dark"] #brModule .br-jev-account-item:hover { bac
                 openPicker(soa);
             });
         });
+    }
+
+    // Memo-only mirror of the BANK STATEMENT table's unmatched lines (current + carried forward from a
+    // prior period), surfaced in the PER BANK panel too so the preparer sees it without scrolling back
+    // up. Does not affect any balance — these are book-side omissions, booked via Per Books (or an Other
+    // Reconciling Item) once the book actually records them, same as the table's hint text says.
+    function unmatchedSoaRowHtml(r) {
+        const amt = r.debit_amount > 0 ? r.debit_amount : r.credit_amount;
+        // server already prefixes the date onto description for a carried-forward line — don't double it
+        const label = (r.is_carried_forward ? '' : escapeHtml(r.transaction_date) + ' — ') + escapeHtml(r.description || '');
+        return '<li><span>' + label + '</span><span class="br-mono">' + peso(amt) + '</span></li>';
+    }
+    function renderUnmatchedSoaList(soaRows) {
+        const list = document.getElementById('brUnmatchedSoaList');
+        const items = (soaRows || []).filter(r => !r.matched);
+        if (!items.length) {
+            list.innerHTML = '<li class="br-item-empty">None</li>';
+            return;
+        }
+        const current = items.filter(r => !r.is_carried_forward);
+        const prior = items.filter(r => r.is_carried_forward);
+        let html = current.map(unmatchedSoaRowHtml).join('');
+        if (prior.length) {
+            html += '<li class="br-item-divider">Carried Forward (Prior Periods)</li>' + prior.map(unmatchedSoaRowHtml).join('');
+        }
+        list.innerHTML = html;
     }
 
     // ── Picker: choose the book line a bank line belongs to ──
@@ -918,11 +970,8 @@ html.afims-dark[data-bs-theme="dark"] #brModule .br-jev-account-item:hover { bac
     function loadLedger(bankAccountId, period) {
         if (!bankAccountId || !period) return;
         currentBankAccountId = bankAccountId;
-        // `period` is the To month; the From month (blank = same month) widens the ledger window to a range.
-        const fromPeriod = document.getElementById('field-period-from').value || period;
-        if (fromPeriod > period) { toast('The From month cannot be after the To month.', true); return; }
         const asOfDate = periodToAsOfDate(period);
-        const periodStart = fromPeriod + '-01';
+        const periodStart = period + '-01';
         fetch(API + '/ledger?bank_account_id=' + encodeURIComponent(bankAccountId) + '&period_start=' + periodStart + '&as_of_date=' + asOfDate, { headers: authHeaders() })
             .then(r => r.json())
             .then(function (json) {
@@ -936,6 +985,7 @@ html.afims-dark[data-bs-theme="dark"] #brModule .br-jev-account-item:hover { bac
                     tbody.innerHTML = '<tr class="fims-empty"><td colspan="7">This bank account has no GL account tagged yet — enter the Book Balance manually.</td></tr>';
                     lastBookRows = [];
                     renderSoaLedger(d.soa_rows);
+                    renderUnmatchedSoaList(d.soa_rows);
                     renderItemList('brDepositsInTransitList', [], 'debit');
                     renderItemList('brOutstandingChecksList', [], 'credit');
                     setAmt('field-add-deposit-in-transit', 0);
@@ -990,6 +1040,7 @@ html.afims-dark[data-bs-theme="dark"] #brModule .br-jev-account-item:hover { bac
 
                 lastBookRows = d.rows;
                 renderSoaLedger(d.soa_rows);
+                renderUnmatchedSoaList(d.soa_rows);
                 renderItemList('brDepositsInTransitList', d.outstanding_deposits, 'debit');
                 renderItemList('brOutstandingChecksList', d.outstanding_checks, 'credit');
                 setAmt('field-add-deposit-in-transit', d.outstanding_deposits.reduce((s, r) => s + r.debit, 0));
@@ -1010,19 +1061,102 @@ html.afims-dark[data-bs-theme="dark"] #brModule .br-jev-account-item:hover { bac
     document.getElementById('field-bank-account-id').addEventListener('change', function () {
         loadLedger(this.value, document.getElementById('field-period').value);
     });
-    // From follows To until the user picks a From month by hand (then it's a range). If To is moved before From,
-    // From is pulled back to To so the range is never inverted.
     document.getElementById('field-period').addEventListener('change', function () {
-        const from = document.getElementById('field-period-from');
-        if (!from.dataset.touched || !from.value || from.value > this.value) { from.value = this.value; }
         loadLedger(document.getElementById('field-bank-account-id').value, this.value);
     });
-    document.getElementById('field-period-from').addEventListener('change', function () {
-        this.dataset.touched = '1';
-        const to = document.getElementById('field-period');
-        if (!to.value || this.value > to.value) { to.value = this.value; }
-        loadLedger(document.getElementById('field-bank-account-id').value, to.value);
+
+    // ── Add Line (free-form reconciling item: Particulars/Doc Type/Ref/Amount) — one list per side ──
+    let allManualLines = [];
+    let manualLineModalSide = 'BOOKS';
+    const MANUAL_LINE_SIDES = {
+        BOOKS: { list: 'brManualLinesList', net: 'field-other-items-net' },
+        BANK: { list: 'brManualLinesBankList', net: 'field-other-bank-items-net' },
+    };
+    function renderManualLinesSide(side) {
+        const cfg = MANUAL_LINE_SIDES[side];
+        const list = document.getElementById(cfg.list);
+        const items = allManualLines.filter(m => (m.side || 'BOOKS') === side);
+        if (!items.length) {
+            list.innerHTML = '<li class="br-item-empty">None</li>';
+        } else {
+            list.innerHTML = items.map(function (m) {
+                const amt = Number(m.amount || 0);
+                const label = (m.doc_type ? escapeHtml(m.doc_type) + ' — ' : '') + escapeHtml(m.particulars) + (m.ref_no ? ' (' + escapeHtml(m.ref_no) + ')' : '');
+                return '<li><span>' + label + '</span><span class="br-mono">' + (amt < 0 ? '(' + peso(Math.abs(amt)) + ')' : peso(amt)) +
+                    (approvalLocked ? '' : ' <button type="button" class="fims-btn-icon fims-btn-icon-danger" data-manual-line-id="' + m.manual_line_id + '" title="Remove this item"><i class="fas fa-trash"></i></button>') +
+                    '</span></li>';
+            }).join('');
+        }
+        const net = items.reduce((s, m) => s + Number(m.amount || 0), 0);
+        setAmt(cfg.net, net);
+        list.querySelectorAll('[data-manual-line-id]').forEach(function (btn) {
+            btn.addEventListener('click', function () { deleteManualLine(this.dataset.manualLineId); });
+        });
+    }
+    function renderManualLines(lines) {
+        allManualLines = lines || [];
+        renderManualLinesSide('BOOKS');
+        renderManualLinesSide('BANK');
+        recompute();
+    }
+    function openManualLineModal(side) {
+        if (approvalLocked) { toast('Locked — return the reconciliation to Draft to add a line.', true); return; }
+        const proceed = function () {
+            manualLineModalSide = side;
+            document.getElementById('brManualLineModalSub').textContent = side === 'BANK'
+                ? 'A Per Bank item not covered by the categories above (e.g. a specific bank error with its own reference).'
+                : 'A Per Books item not covered by the categories above (e.g. a specific credit memo with its own reference).';
+            document.getElementById('field-manual-particulars').value = '';
+            document.getElementById('field-manual-doc-type').value = '';
+            document.getElementById('field-manual-ref-no').value = '';
+            setAmt('field-manual-amount', 0);
+            openModal('m-br-manual-line');
+        };
+        // A brand-new worksheet has no reconciliation_id yet — a manual line needs one to attach to (same
+        // "save first" rule as the adjusting JEV panel), so save it as a Draft first instead of just
+        // blocking with an error; saveRecon() itself validates Bank/Month are picked.
+        if (!currentReconciliationId) {
+            saveRecon(false).then(function (ok) { if (ok) proceed(); });
+            return;
+        }
+        proceed();
+    }
+    document.getElementById('brAddLineBtn').addEventListener('click', function () { openManualLineModal('BOOKS'); });
+    document.getElementById('brAddLineBankBtn').addEventListener('click', function () { openManualLineModal('BANK'); });
+    document.getElementById('brManualLineSaveBtn').addEventListener('click', function () {
+        const particulars = document.getElementById('field-manual-particulars').value.trim();
+        if (!particulars) { toast('Particulars is required.', true); return; }
+        const payload = {
+            side: manualLineModalSide,
+            particulars: particulars,
+            doc_type: document.getElementById('field-manual-doc-type').value.trim(),
+            ref_no: document.getElementById('field-manual-ref-no').value.trim(),
+            amount: amtVal('field-manual-amount'),
+        };
+        if (!payload.amount) { toast('Enter a non-zero amount.', true); return; }
+        this.disabled = true;
+        fetch(API + '/' + currentReconciliationId + '/manual-line', { method: 'POST', headers: jsonHeaders(), body: JSON.stringify(payload) })
+            .then(r => r.json())
+            .then(function (json) {
+                if (!json || !json.success) { toast((json && json.message) || 'Could not add the line.', true); return; }
+                closeModal('m-br-manual-line');
+                toast('Line added.');
+                renderManualLines(json.data.lines);
+            })
+            .catch(() => toast('Could not reach the server.', true))
+            .finally(() => { document.getElementById('brManualLineSaveBtn').disabled = false; });
     });
+    function deleteManualLine(manualLineId) {
+        if (!confirm('Remove this item?')) return;
+        fetch(API + '/manual-line/' + encodeURIComponent(manualLineId), { method: 'DELETE', headers: authHeaders() })
+            .then(r => r.json())
+            .then(function (json) {
+                if (!json || !json.success) { toast((json && json.message) || 'Could not remove the item.', true); return; }
+                toast('Item removed.');
+                renderManualLines(json.data.lines);
+            })
+            .catch(() => toast('Could not reach the server.', true));
+    }
 
     function fillReconFields(d) {
         renderApproval(d.approval); // first, so the lock is known when the ledger renders its ticks
@@ -1030,10 +1164,6 @@ html.afims-dark[data-bs-theme="dark"] #brModule .br-jev-account-item:hover { bac
         document.getElementById('field-bank-account-id').value = d.bank_account_id;
         document.getElementById('field-bank-account-id').disabled = true; // editing an existing reconciliation — the bank account is fixed, changing it would silently start a different record
         document.getElementById('field-period').value = String(d.period_year) + '-' + String(d.period_month).padStart(2, '0');
-        // period_start NULL (saved before ranges existed) = a single month, so From = To
-        const fromEl = document.getElementById('field-period-from');
-        fromEl.value = d.period_start ? String(d.period_start).slice(0, 7) : document.getElementById('field-period').value;
-        if (fromEl.value !== document.getElementById('field-period').value) { fromEl.dataset.touched = '1'; }
         setAmt('field-add-unrecorded-deposit', d.add_unrecorded_deposit);
         setAmt('field-add-credit-memo', d.add_credit_memo);
         setAmt('field-add-interest-income', d.add_interest_income);
@@ -1048,6 +1178,7 @@ html.afims-dark[data-bs-theme="dark"] #brModule .br-jev-account-item:hover { bac
         document.getElementById('field-bank-balance').dataset.touched = '1'; // preserve the saved figure — don't let loadLedger() overwrite it with the live SOA balance
         document.getElementById('field-remarks').value = d.remarks || '';
         currentReconciliationId = d.reconciliation_id;
+        renderManualLines(d.manual_lines);
         loadLedger(d.bank_account_id, document.getElementById('field-period').value);
         // Also in view mode: it's what sets jevLocked when the adjusting JEV is already POSTED, so the
         // Reconciled Balance doesn't count the Per Books Add/Less items twice (they're in the ledger
@@ -1079,7 +1210,6 @@ html.afims-dark[data-bs-theme="dark"] #brModule .br-jev-account-item:hover { bac
             document.getElementById('field-bank-account-id').disabled = true; // opened against a specific row (Reconcile) — bank is fixed, same as Edit
             const now = new Date();
             document.getElementById('field-period').value = now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0'); // local month, not UTC
-            document.getElementById('field-period-from').value = document.getElementById('field-period').value;
             loadLedger(bankAccountId, document.getElementById('field-period').value);
         }
         openModal('m-br-recon');
@@ -1087,130 +1217,9 @@ html.afims-dark[data-bs-theme="dark"] #brModule .br-jev-account-item:hover { bac
     document.getElementById('brAddBtn').addEventListener('click', function () { openReconModal(null, null); });
 
     // ── Adjusting Journal Entry Voucher panel ──────────────────────────
-    let jevBooksLoaded = false;
-    function loadJevBooks() {
-        if (jevBooksLoaded) return Promise.resolve();
-        jevBooksLoaded = true;
-        return fetch('/api/books/all', { headers: authHeaders() })
-            .then(r => r.json())
-            .then(function (json) {
-                const rows = (json && json.data) ? json.data : [];
-                document.getElementById('field-jev-book').innerHTML = rows.map(b => '<option value="' + b.book_id + '">' + escapeHtml(b.name) + '</option>').join('');
-            })
-            .catch(() => {});
-    }
-
-    function jevAccountCellHtml(itemKey, defaultAccount, defaultTitle) {
-        const val = defaultAccount || '';
-        const shown = val ? (defaultTitle ? val + ' — ' + defaultTitle : val) : '';
-        return '<div class="br-jev-account-cell">' +
-            '<input type="hidden" class="jev-account-code" data-item="' + itemKey + '" value="' + escapeHtml(val) + '">' +
-            '<input type="text" class="fims-input fims-input-sm br-jev-account-search" data-item="' + itemKey + '" placeholder="Search GL account…" value="' + escapeHtml(shown) + '">' +
-            '<div class="br-jev-account-dropdown"></div>' +
-            '</div>';
-    }
-
-    // Open the suggestion list below the field, or ABOVE it when the modal body doesn't have room underneath
-    // (the contra rows sit at the bottom of the modal, so a downward list ran off the edge and needed scrolling).
-    function placeJevDropdown(input, dropdown) {
-        const body = input.closest('.fims-modal-body');
-        if (!body) return;
-        const bodyRect = body.getBoundingClientRect(), inRect = input.getBoundingClientRect();
-        const below = bodyRect.bottom - inRect.bottom - 8, above = inRect.top - bodyRect.top - 8;
-        const up = below < 180 && above > below;
-        dropdown.classList.toggle('up', up);
-        dropdown.style.maxHeight = Math.max(110, Math.min(260, up ? above : below)) + 'px';
-    }
-
-    function bindJevAccountSearch(input) {
-        let timer;
-        const wrap = input.closest('.br-jev-account-cell');
-        const dropdown = wrap.querySelector('.br-jev-account-dropdown');
-        const hidden = wrap.querySelector('.jev-account-code');
-        input.addEventListener('input', function () {
-            hidden.value = ''; // typing invalidates the previously picked/defaulted code until a suggestion is clicked
-            const q = input.value.trim();
-            clearTimeout(timer);
-            if (!q) { dropdown.style.display = 'none'; return; }
-            timer = setTimeout(function () {
-                fetch('/api/accounting/coa/search?q=' + encodeURIComponent(q) + '&limit=15', { headers: authHeaders() })
-                    .then(r => r.json())
-                    .then(function (json) {
-                        const rows = (json && json.data) ? json.data : [];
-                        if (!rows.length) {
-                            dropdown.innerHTML = '<div class="br-jev-account-item">No matches.</div>';
-                            dropdown.style.display = 'block';
-                            placeJevDropdown(input, dropdown);
-                            return;
-                        }
-                        dropdown.innerHTML = rows.map(a =>
-                            '<div class="br-jev-account-item" data-code="' + escapeHtml(a.account_code) + '" data-title="' + escapeHtml(a.account_title) + '"><strong>' + escapeHtml(a.account_code) + '</strong> — ' + escapeHtml(a.account_title) + '</div>'
-                        ).join('');
-                        dropdown.style.display = 'block';
-                        placeJevDropdown(input, dropdown);
-                        dropdown.querySelectorAll('.br-jev-account-item[data-code]').forEach(function (item) {
-                            item.addEventListener('click', function () {
-                                hidden.value = this.dataset.code;
-                                input.value = this.dataset.code + ' — ' + this.dataset.title;
-                                dropdown.style.display = 'none';
-                            });
-                        });
-                    })
-                    .catch(() => {});
-            }, 300);
-        });
-        document.addEventListener('click', function (e) { if (!wrap.contains(e.target)) dropdown.style.display = 'none'; });
-    }
-
-    // ── Create-JEV modal (row Actions > Create JEV) ─────────────────────
-    // Opens once a reconciliation has been Submitted. jevModalReconId is the reconciliation it posts for —
-    // deliberately separate from currentReconciliationId (that one belongs to the Edit/View modal).
-    let jevModalReconId = null;
-
-    function postAdjustingJevRequest(reconId, bookId, contraAccounts) {
-        return fetch(API + '/' + reconId + '/post-jev', {
-            method: 'POST', headers: jsonHeaders(),
-            body: JSON.stringify({ book_id: bookId, contra_accounts: contraAccounts }),
-        })
-            .then(r => r.json())
-            .then(function (json) {
-                if (!json || !json.success) { toast((json && json.message) || 'Could not post the adjusting JEV.', true); return; }
-                // Created and SUBMITTED for review — not posted. (submitted:false = created as a Draft but the submit step failed.)
-                toast(json.data.message || ('Adjusting JEV ' + json.data.jev_no + ' submitted for review.'), !json.data.submitted);
-                closeModal('m-br-jev');
-                loadList(); // the row now has its JEV, so "Create JEV" drops out of its Actions menu
-            })
-            .catch(() => toast('Could not reach the server.', true));
-    }
-
-    // Render the entry the way the Journal Entry Voucher shows it: the bank's Cash line first (one net line),
-    // then one line per Per Books item against its contra account. Add items credit the contra / Less items
-    // debit it; Cash takes the net — same as postAdjustingJev().
-    function renderJevEntry(d) {
-        const tbody = document.getElementById('brJevItemsBody');
-        let netCash = 0, totalDr = 0, totalCr = 0;
-        d.items.forEach(it => { netCash += (it.side === 'add' ? 1 : -1) * Number(it.amount); });
-        netCash = Math.round(netCash * 100) / 100;
-        const amtCell = v => '<td class="text-right br-mono">' + (v > 0 ? peso(v) : '') + '</td>';
-        let html = '';
-        if (netCash !== 0) {
-            const cash = d.cash_account || {};
-            const cashDr = netCash > 0 ? netCash : 0, cashCr = netCash < 0 ? -netCash : 0;
-            totalDr += cashDr; totalCr += cashCr;
-            html += '<tr><td>' + (cash.code ? '<strong>' + escapeHtml(cash.code) + '</strong> — ' + escapeHtml(cash.title || '') : '<span class="text-danger">No GL account tagged to this bank account</span>') + '</td>' +
-                '<td>' + escapeHtml(d.cash_particulars || 'Cash in Bank') + '</td>' + amtCell(cashDr) + amtCell(cashCr) + '</tr>';
-        }
-        d.items.forEach(function (it) {
-            const dr = it.side === 'less' ? Number(it.amount) : 0, cr = it.side === 'add' ? Number(it.amount) : 0;
-            totalDr += dr; totalCr += cr;
-            html += '<tr><td>' + jevAccountCellHtml(it.key, it.default_account, it.default_account_title) + '</td>' +
-                '<td>' + escapeHtml(it.label) + '</td>' + amtCell(dr) + amtCell(cr) + '</tr>';
-        });
-        tbody.innerHTML = html;
-        document.getElementById('brJevItemsFoot').innerHTML =
-            '<tr><td colspan="2" class="text-right">Total</td><td class="text-right br-mono">' + peso(totalDr) + '</td><td class="text-right br-mono">' + peso(totalCr) + '</td></tr>';
-        tbody.querySelectorAll('.br-jev-account-search').forEach(bindJevAccountSearch);
-    }
+    // The adjusting JEV itself is created on the standard Journal Entry Voucher page now (row Actions >
+    // Create JEV, see actionsMenu()) — this panel only reports a JEV that already exists (loadJevPanel()
+    // below) and drives its review chain (advanceJev()).
 
     // One step along the adjusting JEV's review chain; the server decides the next status and who may take it.
     function advanceJev(reconId) {
@@ -1220,23 +1229,6 @@ html.afims-dark[data-bs-theme="dark"] #brModule .br-jev-account-item:hover { bac
                 if (!json || !json.success) { toast((json && json.message) || 'Could not move the adjusting JEV to the next step.', true); return; }
                 toast(json.data.message || 'Adjusting JEV updated.');
                 loadList();
-            })
-            .catch(() => toast('Could not reach the server.', true));
-    }
-
-    function openJevModal(reconId) {
-        fetch(API + '/' + reconId + '/jev-preview', { headers: authHeaders() })
-            .then(r => r.json())
-            .then(function (json) {
-                if (!json || !json.success) { toast((json && json.message) || 'Could not load the adjusting JEV preview.', true); return; }
-                const d = json.data;
-                if (d.already_posted) { toast('This reconciliation already has adjusting JEV ' + d.jev_no + '.', true); loadList(); return; }
-                if (!d.items.length) { toast('Nothing to create — every Per Books Add/Less amount is zero.', true); return; }
-                if (d.status !== 'RECONCILED') { toast('Unreconciled — the Adjusted Book and Adjusted Bank balances must match first.', true); return; }
-                jevModalReconId = reconId;
-                document.getElementById('brJevModalSub').textContent = d.period_label ? ('Bank Reconciliation — ' + d.period_label) : '';
-                renderJevEntry(d);
-                loadJevBooks().then(function () { openModal('m-br-jev'); });
             })
             .catch(() => toast('Could not reach the server.', true));
     }
@@ -1270,37 +1262,20 @@ html.afims-dark[data-bs-theme="dark"] #brModule .br-jev-account-item:hover { bac
             .catch(() => toast('Could not reach the server.', true));
     }
 
-    document.getElementById('brPostJevBtn').addEventListener('click', function () {
-        if (!jevModalReconId) return;
-        const bookId = document.getElementById('field-jev-book').value;
-        if (!bookId) { toast('Select a Book.', true); return; }
-        const contraAccounts = {};
-        document.querySelectorAll('#brJevItemsBody .jev-account-code').forEach(function (hidden) {
-            if (hidden.value) contraAccounts[hidden.dataset.item] = hidden.value;
-        });
-
-        this.disabled = true;
-        postAdjustingJevRequest(jevModalReconId, bookId, contraAccounts)
-            .finally(() => { document.getElementById('brPostJevBtn').disabled = false; });
-    });
-
     // Save as Draft (thenSubmit = false), or Submit (true): save, then mark it Prepared so it enters the review chain.
+    // Returns a promise resolving true on a successful save (and, if thenSubmit, a successful submit too),
+    // false otherwise — so a caller like openManualLineModal() can save-then-proceed instead of just erroring.
     function saveRecon(thenSubmit) {
         const bankAccountId = document.getElementById('field-bank-account-id').value;
         const period = document.getElementById('field-period').value;
-        if (!bankAccountId) { toast('Select a Bank.', true); return; }
-        if (!period) { toast('Select the reconciliation month.', true); return; }
-        const fromPeriod = document.getElementById('field-period-from').value || period;
-        if (fromPeriod > period) { toast('The From month cannot be after the To month.', true); return; }
+        if (!bankAccountId) { toast('Select a Bank.', true); return Promise.resolve(false); }
+        if (!period) { toast('Select the reconciliation month.', true); return Promise.resolve(false); }
         const [year, month] = period.split('-').map(Number);
-        const [fromYear, fromMonth] = fromPeriod.split('-').map(Number);
 
         const payload = {
             bank_account_id: bankAccountId,
             period_year: year,
             period_month: month,
-            period_from_year: fromYear,
-            period_from_month: fromMonth,
             book_balance: amtVal('field-book-balance'),
             add_unrecorded_deposit: amtVal('field-add-unrecorded-deposit'),
             add_credit_memo: amtVal('field-add-credit-memo'),
@@ -1317,10 +1292,10 @@ html.afims-dark[data-bs-theme="dark"] #brModule .br-jev-account-item:hover { bac
         };
 
         setSaveButtons(true);
-        fetch(API + '/save', { method: 'POST', headers: jsonHeaders(), body: JSON.stringify(payload) })
+        return fetch(API + '/save', { method: 'POST', headers: jsonHeaders(), body: JSON.stringify(payload) })
             .then(r => r.json())
             .then(function (json) {
-                if (!json || !json.success) { toast((json && json.message) || 'Save failed.', true); return null; }
+                if (!json || !json.success) { toast((json && json.message) || 'Save failed.', true); return false; }
                 currentReconciliationId = json.data.reconciliation_id;
                 dirty = false;
                 document.getElementById('field-bank-account-id').disabled = true; // now an existing record
@@ -1328,7 +1303,7 @@ html.afims-dark[data-bs-theme="dark"] #brModule .br-jev-account-item:hover { bac
                 if (!thenSubmit) {
                     toast(json.data.approval_reset ? 'Saved as draft — the Prepared sign-off was cleared because the reconciliation changed.' : 'Saved as draft.');
                     loadList();
-                    return refreshApproval(currentReconciliationId);
+                    return refreshApproval(currentReconciliationId).then(() => true);
                 }
                 // Submit: the draft is saved; now mark it Prepared (the server checks it is Reconciled and who may prepare).
                 return fetch(API + '/' + currentReconciliationId + '/workflow', { method: 'POST', headers: jsonHeaders(), body: JSON.stringify({ action: 'prepare' }) })
@@ -1338,9 +1313,9 @@ html.afims-dark[data-bs-theme="dark"] #brModule .br-jev-account-item:hover { bac
                         toast('Saved as draft, but not submitted: ' + ((w && w.message) || 'it could not be marked Prepared.'), true);
                         return refreshApproval(currentReconciliationId);
                     })
-                    .then(() => loadList());
+                    .then(() => { loadList(); return true; });
             })
-            .catch(() => toast('Could not reach the server.', true))
+            .catch(() => { toast('Could not reach the server.', true); return false; })
             .finally(() => setSaveButtons(false));
     }
     function setSaveButtons(busy) {

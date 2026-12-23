@@ -283,7 +283,7 @@ class FundTrackingAllocationService
      * The projects that already belong to a SARO, a Trust Fund or an NDRRMC record (any of the three), other than $exceptFundId: project_code => { fund_id, reference_id, label } — the first such fund;
      * `label` is that fund's own kind ("SARO" / "Trust Fund" / "NDRRMC record").
      * A project belongs to a fund when it is in the fund's Part 2 (fims.fund_tracking_allocation), is the project_code of a fund that has no Part 2 (saved before there was one), or was
-     * given to it by an approved Fund Adjustment of THAT fund (fims.fund_adjustment_line — left out when table 62 has not been run). A deleted fund does not, nor does an NCA / OR. A project belongs to one fund record only, whatever its type.
+     * given to it by an approved Fund Adjustment of THAT fund (fims.fund_adjustment_line — left out when table 62 has not been run; for a Fund Transfer the TO project is the receiving SARO's). A deleted fund does not, nor does an NCA / OR. A project belongs to one fund record only, whatever its type.
      * Used by prepare() (the Part 2 save), by Fund Adjustment (FundAdjustmentService) and by GET /fund_tracking/projects-held (what the Part 2 pickers leave out).
      *
      * @return array<string, array{fund_id:int,reference_id:string,label:string}>
@@ -298,7 +298,11 @@ class FundTrackingAllocationService
               WHERE COALESCE(TRIM(f.project_code), '') <> '' AND NOT EXISTS (SELECT 1 FROM {$this->tableAlloc} a WHERE a.fund_tracking_id = f.id)",
         ];
         if ((int) App\ExecuteScalar("SELECT CASE WHEN to_regclass('fims.fund_adjustment') IS NOT NULL AND to_regclass('fims.fund_adjustment_line') IS NOT NULL THEN 1 ELSE 0 END", 'DB') === 1) {
-            $legs[] = "SELECT TRIM(l.project_code), x.fund_tracking_id FROM fims.fund_adjustment_line l JOIN fims.fund_adjustment x ON x.id = l.fund_adjustment_id
+            // A project handed over by an approved Fund TRANSFER (SARO to SARO) belongs to the SARO it was given TO (to_fund_tracking_id), not the one the request was filed on. Only once the
+            // column exists (alter 111) — until then the plain line, so a database that has not been updated yet keeps saving SARO / Trust Fund / NDRRMC forms.
+            $hasTo = (int) App\ExecuteScalar("SELECT CASE WHEN EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'fims' AND table_name = 'fund_adjustment' AND column_name = 'to_fund_tracking_id') THEN 1 ELSE 0 END", 'DB') === 1;
+            $holder = $hasTo ? "CASE WHEN x.adjustment_type = 'TRANSFER' AND l.line_role = 'TO' THEN x.to_fund_tracking_id ELSE x.fund_tracking_id END" : 'x.fund_tracking_id';
+            $legs[] = "SELECT TRIM(l.project_code), {$holder} FROM fims.fund_adjustment_line l JOIN fims.fund_adjustment x ON x.id = l.fund_adjustment_id
                         WHERE x.status = 'APPROVED' AND x.deleted_at IS NULL AND COALESCE(TRIM(l.project_code), '') <> ''";
         }
         $out = [];
